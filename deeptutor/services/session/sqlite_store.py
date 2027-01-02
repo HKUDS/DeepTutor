@@ -4532,6 +4532,7 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Commit the evidence event and its latest-card projection together.
 
@@ -4548,8 +4549,24 @@ class SQLiteSessionStore:
         repair_revision = int(attempt.get("repair_revision") or 0)
         void_repair = repair_revision > 0 and item["result"] == "voided"
         origin_key = (origin_type, origin_ref, turn_id, question_id)
+        path_id = str(attempt.get("mastery_path_id") or "")
+        is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+        is_withdrawal = (
+            is_mastery and attempt.get("result") == "voided" and attempt_id.startswith("withdraw:")
+        )
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            # Opt-out still allows repairs to existing cards. Check the original
+            # path in the same transaction so a concurrent delete cannot be undone.
+            if not allow_new_entry and not is_withdrawal:
+                card = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND COALESCE(NULLIF(mastery_path_id, ''), material_id, '') = ?",
+                    (*origin_key, path_id),
+                ).fetchone()
+                if card is None:
+                    return 0, False, False
             existing = conn.execute(
                 "SELECT assessment_json, notebook_entry_id FROM assessment_attempts "
                 "WHERE attempt_id = ?",
@@ -4627,13 +4644,6 @@ class SQLiteSessionStore:
                 if repair_revision or latest["repair_revision"]
                 else occurred_at >= float(latest["occurred_at"])
             )
-            path_id = str(attempt.get("mastery_path_id") or "")
-            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
-            is_withdrawal = (
-                is_mastery
-                and attempt.get("result") == "voided"
-                and attempt_id.startswith("withdraw:")
-            )
             prior_withdrawal = (
                 is_mastery
                 and conn.execute(
@@ -4676,7 +4686,7 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
-            if is_withdrawal and latest is not None:
+            if is_withdrawal and (not allow_new_entry or latest is not None):
                 projection_exists = conn.execute(
                     "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
                     "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
@@ -4692,9 +4702,11 @@ class SQLiteSessionStore:
                 # card. Update just its status and verify the stored provenance.
                 upserted = conn.execute(
                     "UPDATE notebook_entries SET result = 'voided', is_correct = 0, "
+                    "ai_judgment = '', ai_verdict_json = '', "
+                    "quiz_attempt_id = CASE WHEN quiz_attempt_id IS NULL THEN NULL ELSE ? END, "
                     "resolved = 1, updated_at = ? WHERE origin_type = ? AND origin_ref = ? "
                     "AND turn_id = ? AND question_id = ?",
-                    (time.time(), *origin_key),
+                    (str(uuid.uuid4()), time.time(), *origin_key),
                 ).rowcount
             elif is_latest:
                 upserted = self._upsert_notebook_entries_in_conn(conn, session_id, [item])
@@ -4719,9 +4731,12 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Atomically append one assessment and refresh its Question Bank card."""
-        return await self._run(self._record_assessment_sync, session_id, item, attempt)
+        return await self._run(
+            self._record_assessment_sync, session_id, item, attempt, allow_new_entry
+        )
 
     def _get_assessment_attempt_sync(self, attempt_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

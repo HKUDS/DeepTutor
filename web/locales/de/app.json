@@ -7577,5 +7577,8 @@
   "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen.",
   "All topics": "Alle Themen",
   "Edit folders for {{name}}": "Ordner für {{name}} bearbeiten",
-  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte."
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte.",
+  "Manage automatic Question Bank synchronization.": "Automatische Synchronisierung der Fragensammlung verwalten.",
+  "Automatically add Mastery Path questions to the Question Bank": "Fragen aus dem Lernpfad automatisch zur Fragensammlung hinzufügen",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Wenn deaktiviert, erstellen neue Bewertungen im Lernpfad keine Karten in der Fragensammlung. Lernfortschritt, Wiederholungsplanung und vorhandene Karten bleiben erhalten."
 }

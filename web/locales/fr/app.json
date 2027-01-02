@@ -7595,5 +7595,8 @@
   "Cards changed. Refresh and review again.": "Les fiches ont changé. Actualisez et vérifiez à nouveau.",
   "All topics": "Tous les sujets",
   "Edit folders for {{name}}": "Modifier les dossiers de {{name}}",
-  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Seul ce dossier sera supprimé. Les parcours conservent leurs autres dossiers, leurs conversations et leur progression."
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Seul ce dossier sera supprimé. Les parcours conservent leurs autres dossiers, leurs conversations et leur progression.",
+  "Manage automatic Question Bank synchronization.": "Gérer la synchronisation automatique de la banque de questions.",
+  "Automatically add Mastery Path questions to the Question Bank": "Ajouter automatiquement les questions du parcours de maîtrise à la banque de questions",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Si cette option est désactivée, les nouvelles évaluations du parcours de maîtrise ne créent pas de fiches dans la banque de questions. La progression, le calendrier de révision et les fiches existantes sont conservés."
 }

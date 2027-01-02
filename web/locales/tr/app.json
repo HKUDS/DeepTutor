@@ -7577,5 +7577,8 @@
   "Cards changed. Refresh and review again.": "Kartlar değişti. Yenileyip tekrar kontrol edin.",
   "All topics": "Tüm konular",
   "Edit folders for {{name}}": "{{name}} klasörlerini düzenle",
-  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Yalnızca bu klasör kaldırılır. Öğrenme yollarının diğer klasörleri, konuşmaları ve ilerleme durumu korunur."
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Yalnızca bu klasör kaldırılır. Öğrenme yollarının diğer klasörleri, konuşmaları ve ilerleme durumu korunur.",
+  "Manage automatic Question Bank synchronization.": "Soru bankasının otomatik eşitlemesini yönetin.",
+  "Automatically add Mastery Path questions to the Question Bank": "Ustalık yolundaki soruları otomatik olarak soru bankasına ekle",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kapalıyken, yeni ustalık yolu değerlendirmeleri soru bankası kartları oluşturmaz. Öğrenme ilerlemesi, tekrar planı ve mevcut kartlar korunur."
 }

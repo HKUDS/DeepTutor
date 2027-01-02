@@ -627,6 +627,7 @@
     "/api/settings/harness",
     "/api/settings/language",
     "/api/settings/llm-options",
+    "/api/settings/mastery",
     "/api/settings/mcp",
     "/api/settings/mcp/servers/{name}",
     "/api/settings/mcp/test",

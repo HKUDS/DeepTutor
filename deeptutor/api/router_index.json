@@ -13,7 +13,7 @@
       "sha256": "ccf9d4db44b19a2899e38bf6452f47fc115910c75053c167c3db36ef767ae29e"
     },
     "auth.py": {
-      "sha256": "8324fd5fc6acbd17d1643f18b7048cee42ab593e2be90f8a88a5e163bbdeb703"
+      "sha256": "1617d5f65b29b19bb9b82a63f93afa486d9f41cd59b918c6c7c1d34f9de8fea4"
     },
     "book.py": {
       "sha256": "c36b9f352f37a23c4d6f04c8381479ac98e18eca87cd9f4a3d9e7f9b030019ea"
@@ -115,7 +115,7 @@
       "sha256": "103d54962a92cd7acff20f6a8cffed7696514e2da845574470def8ec3c5f1b82"
     },
     "settings.py": {
-      "sha256": "b169b0d24b414f5c3428f23d58ddf22109852b6bf49f4d9b259be4c36df26abc"
+      "sha256": "f8064acbf05be630d2f4eab568d51ddddaac0476ed90005efb31ea963ede4721"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -4679,6 +4679,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "get_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "update_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

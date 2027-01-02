@@ -18,6 +18,7 @@ export const EXTENSION_ENDPOINTS = {
   tools: "/api/settings/enabled-tools",
   workspace: "/api/settings/workspace",
   "video-learning": "/api/settings/video-learning",
+  mastery: "/api/settings/mastery",
   "learner-profile": "/api/auth/profile/learner-profile",
   "document-parsing": "/api/settings/document-parsing",
   mineru: "/api/settings/mineru",

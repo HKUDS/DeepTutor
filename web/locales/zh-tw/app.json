@@ -7577,5 +7577,8 @@
   "Cards changed. Refresh and review again.": "題卡已變更，請重新整理後再確認。",
   "All topics": "全部主題",
   "Edit folders for {{name}}": "編輯「{{name}}」所屬的資料夾",
-  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "僅刪除此資料夾，保留路徑所屬的其他資料夾、對話和學習進度。"
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "僅刪除此資料夾，保留路徑所屬的其他資料夾、對話和學習進度。",
+  "Manage automatic Question Bank synchronization.": "管理題庫自動同步。",
+  "Automatically add Mastery Path questions to the Question Bank": "自動將精通之路中的題目加入題庫",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "關閉後，精通之路的新評估不會建立題庫卡片。掌握進度、複習計畫和現有題卡均會保留。"
 }
