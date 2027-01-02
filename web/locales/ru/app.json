@@ -2169,6 +2169,7 @@
   "Could not load settings from the backend.": "Не удалось загрузить настройки с бэкенда.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Убедитесь, что бэкенд запущен, а NEXT_PUBLIC_API_BASE указывает на доступный хост. Для Docker см. data/user/settings/system.json.",
   "Delete this turn?": "Удалить этот ход?",
+  "Couldn't confirm the deletion. Try again.": "Не удалось подтвердить удаление. Попробуйте ещё раз.",
   "Failed to load GeoGebra": "Не удалось загрузить GeoGebra",
   "GeoGebra rejected {{count}} command(s)": "GeoGebra отклонил команды: {{count}}",
   "Loading GeoGebra...": "Загрузка GeoGebra...",
@@ -7622,5 +7623,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Одинаковые тип, варианты и ответ · Сходство текста {{score}}%",
   "Ask for feedback": "Попросить разбор",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Отправьте вопрос, образец ответа и свой ответ ИИ-репетитору. Повторение сохранится только после вашей оценки.",
-  "Feedback unavailable. You can still rate your recall.": "Разбор недоступен. Вы всё равно можете оценить, что запомнили."
+  "Feedback unavailable. You can still rate your recall.": "Разбор недоступен. Вы всё равно можете оценить, что запомнили.",
+  "bankImport.restoreResults": "Банк вопросов с результатами",
+  "bankImport.restoreHint": "Восстановить ответы, оценки, статус решения и даты из экспорта DeepTutor. Текущие оценки сохранятся, график повторений будет составлен заново."
 }

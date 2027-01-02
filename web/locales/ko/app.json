@@ -1770,6 +1770,8 @@
   "Ask for feedback": "피드백 요청",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "문제, 모범 답안, 내 답변을 AI 튜터에게 보냅니다. 직접 평가해야 복습이 기록됩니다.",
   "Feedback unavailable. You can still rate your recall.": "피드백을 받을 수 없습니다. 직접 평가는 계속할 수 있습니다.",
+  "bankImport.restoreResults": "문제 은행과 풀이 결과",
+  "bankImport.restoreHint": "DeepTutor 내보내기 파일에서 답안, 채점 결과, 해결 상태 및 날짜를 복원합니다. 기존 성적은 유지되며 복습 일정은 새로 설정됩니다.",
   "Speech synthesis and transcription models with saved providers.": "저장된 제공업체의 음성 합성 및 음성 인식 모델입니다.",
   "Image and video generation models with saved providers.": "저장된 제공업체의 이미지 및 동영상 생성 모델입니다.",
   "Model names, context windows, capabilities, and connection tests.": "모델 이름, 컨텍스트 창, 기능, 연결 테스트입니다.",

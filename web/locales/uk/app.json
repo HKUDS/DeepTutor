@@ -2002,6 +2002,7 @@
   "Could not load settings from the backend.": "Не вдалося завантажити налаштування з бекенду.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Перевірте, що бекенд запущено, а NEXT_PUBLIC_API_BASE вказує на доступний хост. Для Docker див. data/user/settings/system.json.",
   "Delete this turn?": "Видалити цей хід?",
+  "Couldn't confirm the deletion. Try again.": "Не вдалося підтвердити видалення. Спробуйте ще раз.",
   "Failed to load GeoGebra": "Не вдалося завантажити GeoGebra",
   "Loading GeoGebra...": "Завантаження GeoGebra...",
   "HTML visualization": "HTML-візуалізація",
@@ -7622,5 +7623,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%",
   "Ask for feedback": "Попросити відгук",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Надішліть запитання, зразок відповіді та свою відповідь ШІ-викладачу. Повторення збережеться лише після вашої оцінки.",
-  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали."
+  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали.",
+  "bankImport.restoreResults": "Банк запитань із результатами",
+  "bankImport.restoreHint": "Відновіть відповіді, оцінки, стан розв’язання й дати з експорту DeepTutor. Наявні оцінки збережуться, а повторення буде заплановано заново."
 }

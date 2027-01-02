@@ -96,13 +96,15 @@ import {
 import { normalizeMessageContent } from "@/lib/message-content";
 import {
   buildVisiblePath,
+  isTranscriptMessage,
+  type BranchMessage,
   type BranchSelections,
   type MessageId,
   normalizeBranchSelections,
   persistedBranchSelections,
   selectChildBranch,
+  pruneHiddenLeaves,
   spliceRemovedRows,
-  tipMessageId,
 } from "@/lib/message-branches";
 import {
   isPersistedMessageId,
@@ -447,10 +449,11 @@ export interface ReadingSelectionSnapshot {
   locator: number;
 }
 
-export interface MessageItem {
-  id?: MessageId;
+export interface MessageItem extends BranchMessage {
   role: "user" | "assistant" | "system";
   content: string;
+  /** A persisted direct reply was omitted from the transcript tree. */
+  hasPrunedAssistantReply?: boolean;
   /** Original model text accumulated during a live stream. Kept separate from
    * `content`, which may be Markdown-normalized for display. */
   rawContent?: string;
@@ -459,8 +462,6 @@ export interface MessageItem {
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
   trace?: MessageTraceMetadata;
-  /** Edit-branching: id of the message this row continues. */
-  parentMessageId?: MessageId | null;
   /** This submission never reached the server (#1594). Rendered with an
    *  "unsent" marker; its requestSnapshot drives the retry. */
   failedSubmission?: boolean;
@@ -1851,7 +1852,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           ...state.sessions,
           [action.key]: {
             ...session,
-            messages: nextMessages,
+            messages: pruneHiddenLeaves(nextMessages),
             status: session.isStreaming ? session.status : "idle",
             updatedAt: Date.now(),
           },
@@ -2515,53 +2516,35 @@ export function ChatStateAdapterProvider({
 
   const hydrateMessages = useCallback(
     (messages: SessionMessage[]): MessageItem[] => {
-      return messages
-        .filter((message) => message.role !== "system")
-        // A row with no text, no attachments and no events has nothing to
-        // render — it comes out as an empty bubble. Worse, it still counts as
-        // a message, so a conversation holding only such a row shows neither
-        // a transcript nor the surface's own empty state: the reading
-        // companion went blank, the chat page lost its opening suggestions.
-        // A turn interrupted before its first token leaves exactly this
-        // behind. A streaming assistant message is not affected: it is built
-        // locally as events arrive, never hydrated from the server.
-        .filter(
-          (message) =>
-            normalizeMessageContent(message.content as unknown).trim() !== "" ||
-            (message.attachments?.length ?? 0) > 0 ||
-            (Array.isArray(message.events) && message.events.length > 0),
-        )
-        .map((message) => {
-          const raw = normalizeMessageContent(message.content as unknown);
-          const attachments = hydrateMessageAttachments(message.attachments);
-          const requestSnapshot = hydrateRequestSnapshot(
-            message,
-            raw,
-            attachments,
-          );
-          return {
-            id: message.id,
-            role: message.role,
-            content:
-              message.role === "assistant"
-                ? normalizeMarkdownForDisplay(raw)
-                : raw,
-            capability: message.capability || "",
-            events: Array.isArray(message.events) ? message.events : [],
-            attachments,
-            trace: message.trace,
-            parentMessageId:
-              message.parent_message_id === undefined
-                ? null
-                : message.parent_message_id,
-            ...(requestSnapshot ? { requestSnapshot } : {}),
-            ...(typeof message.metadata?.client_submission_id === "string"
-              ? { failedSubmissionId: message.metadata.client_submission_id } : {}),
-            ...(message.role === "user" && message.metadata?.orphaned_failed_turn
-              ? { orphanedFailedTurn: message.metadata.orphaned_failed_turn }
-              : {}),
-          };
-        });
+      const rows = messages.map((message): MessageItem => {
+        const { id, role } = message;
+        const parentMessageId = message.parent_message_id ?? null;
+        const raw = normalizeMessageContent(message.content);
+        const events = Array.isArray(message.events) ? message.events : [];
+        if (role === "system" || !(raw.trim() || message.attachments?.length || events.length)) {
+          return { id, role, parentMessageId, content: "", hiddenFromTranscript: true };
+        }
+        const attachments = hydrateMessageAttachments(message.attachments);
+        const requestSnapshot = hydrateRequestSnapshot(message, raw, attachments);
+        return {
+          id,
+          role,
+          parentMessageId,
+          content: role === "assistant" ? normalizeMarkdownForDisplay(raw) : raw,
+          capability: message.capability || "",
+          events,
+          attachments,
+          trace: message.trace,
+          ...(requestSnapshot ? { requestSnapshot } : {}),
+          ...(typeof message.metadata?.client_submission_id === "string"
+            ? { failedSubmissionId: message.metadata.client_submission_id } : {}),
+          ...(role === "user" && message.metadata?.orphaned_failed_turn
+            ? { orphanedFailedTurn: message.metadata.orphaned_failed_turn }
+            : {}),
+        };
+      });
+
+      return pruneHiddenLeaves(rows);
     },
     [],
   );
@@ -3377,10 +3360,10 @@ export function ChatStateAdapterProvider({
             ...restoredMessages,
             restoredFailedMessage(
               failedRecord,
-              tipMessageId(buildVisiblePath(
+              buildVisiblePath(
                 restoredMessages,
                 normalizeBranchSelections(session.preferences?.selected_branches),
-              ).messages),
+              ).tipId,
             ),
           ];
           restoredStatus = "failed";
@@ -3394,10 +3377,10 @@ export function ChatStateAdapterProvider({
               restoredMessages.some(message => message.failedSubmissionId === local.failedSubmissionId)) continue;
           restoredMessages = [...restoredMessages, {
             ...local,
-            parentMessageId: tipMessageId(buildVisiblePath(
+            parentMessageId: buildVisiblePath(
               restoredMessages,
               normalizeBranchSelections(session.preferences?.selected_branches),
-            ).messages),
+            ).tipId,
           }];
           restoredStatus = "failed";
         }
@@ -3982,17 +3965,16 @@ export function ChatStateAdapterProvider({
           ? { watchingTurnFields: effectiveWatchingTurnFields }
           : {}),
       };
-      // Default the new message's parent to the tip of the currently-
-      // visible path so the local chat tree stays connected during
+      // Default the new message's parent to the tip of the selected
+      // branch so the local chat tree stays connected during
       // streaming. The wire-level ``parent_message_id`` is computed
       // separately further down: only persisted ids or an
       // explicit ``null`` (root edit) are sent — optimistic negative ids
       // would be meaningless to the server.
-      const visible = buildVisiblePath(
+      const { tipId } = buildVisiblePath(
         session.messages,
         visibleBranchSelections(session),
-      ).messages;
-      const tipId = tipMessageId(visible);
+      );
       const localParentId =
         options?.parentMessageId !== undefined
           ? options.parentMessageId
@@ -5286,6 +5268,7 @@ export function ChatStateAdapterProvider({
       if (
         !target ||
         !isPersistedMessageId(target.id) ||
+        target.hasPrunedAssistantReply ||
         generation !== runtimeGeneration.current
       ) {
         return empty();
@@ -5296,7 +5279,7 @@ export function ChatStateAdapterProvider({
           generation !== runtimeGeneration.current)) return empty();
       try {
         const result = await deleteMessage(session.sessionId, effectiveId);
-        if (generation !== runtimeGeneration.current) return empty();
+        if (generation !== runtimeGeneration.current || !result.deletedMessageIds.length) return empty();
         dispatch({
           type: "DELETE_TURN",
           key,
@@ -5307,8 +5290,7 @@ export function ChatStateAdapterProvider({
         // to this bus, so marker/popover/context state refresh together.
         notifySessionsChanged();
         return result;
-      } catch (err) {
-        console.error("Failed to delete turn:", err);
+      } catch {
         return empty();
       }
     },

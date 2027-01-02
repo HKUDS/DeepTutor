@@ -2173,6 +2173,7 @@
   "Could not load settings from the backend.": "No se pudo cargar la configuración desde el backend.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Comprueba que el backend esté en ejecución y que NEXT_PUBLIC_API_BASE apunte a un host accesible. Para Docker, consulta data/user/settings/system.json.",
   "Delete this turn?": "¿Eliminar este turno?",
+  "Couldn't confirm the deletion. Try again.": "No se pudo confirmar la eliminación. Inténtalo de nuevo.",
   "Failed to load GeoGebra": "No se pudo cargar GeoGebra",
   "GeoGebra rejected {{count}} command(s)": "Comandos rechazados por GeoGebra: {{count}}",
   "Loading GeoGebra...": "Cargando GeoGebra...",
@@ -7604,5 +7605,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Mismo tipo, opciones y respuesta · Similitud del texto {{score}}%",
   "Ask for feedback": "Pedir comentarios",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envía la pregunta, la solución de referencia y tu respuesta al tutor de IA. El repaso solo se guarda cuando lo calificas.",
-  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas."
+  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas.",
+  "bankImport.restoreResults": "Banco de preguntas con resultados",
+  "bankImport.restoreHint": "Recupera respuestas, notas, estado de resolución y fechas de una exportación de DeepTutor. Se conservan las notas existentes y se programan de nuevo los repasos."
 }

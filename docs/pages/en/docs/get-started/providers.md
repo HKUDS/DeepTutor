@@ -60,6 +60,8 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | Requesty                | `requesty`            | `https://router.requesty.ai/v1`                           |
 | <img src="/provider-icons/siliconcloud-color.svg" alt="" width="16" height="16" /> SiliconFlow | `siliconflow` | `https://api.siliconflow.cn/v1`                          |
 | <img src="/provider-icons/stepfun-color.svg" alt="" width="16" height="16" /> Step Fun | `stepfun` | `https://api.stepfun.com/v1`                             |
+| OpenCode Zen | `opencode_zen` | `https://opencode.ai/inference/openai/v1` |
+| OpenCode Go | `opencode_go` | `https://opencode.ai/inference/go/openai/v1` |
 | Standard Compute | `standardcompute` | `https://api.stdcmpt.com/v1` |
 | Unifically              | `unifically`          | `https://api.unifically.com/v1`                          |
 | <img src="/provider-icons/vllm-color.svg" alt="" width="16" height="16" /> vLLM | `vllm` | — (configure explicitly)                                 |
@@ -69,6 +71,8 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | xAI (Grok)              | `xai`                 | `https://api.x.ai/v1`                                    |
 | Y-API                   | `y_api`               | `https://api.y-api.bestvirtualgoods.com/v1`               |
 | <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu AI (GLM) | `zhipu` | `https://open.bigmodel.cn/api/paas/v4`                   |
+
+For general learning requests, use [OpenCode Zen](https://opencode.ai/docs/console/models/). [OpenCode Go](https://opencode.ai/docs/console/go/) is designed for coding agent workloads. Select its dedicated provider for those sessions. DeepTutor identifies the client and sends a separate routing ID per conversation.
 
 ### Configuration
 

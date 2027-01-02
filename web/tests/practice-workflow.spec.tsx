@@ -470,3 +470,19 @@ it.each([false, true])("offers optional feedback without recording a rating (off
   await waitFor(()=> expect(api.savePracticeReview).toHaveBeenCalledTimes(1))
   expect(api.savePracticeReview).toHaveBeenCalledWith(8,expect.objectContaining({rating:"hard",answer:"Protons move"}),"source")
 })
+
+it("binds restoration of exported grades to an explicit import preview", async () => {
+  vi.mocked(api.previewPracticeImport).mockResolvedValue({
+    token: "backup", total: 1, valid: 1, errors: [], samples: [],
+  });
+  render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
+  const target = screen.getByRole("combobox");
+  expect(target).toHaveValue("bank");
+  fireEvent.change(target, { target: { value: "restore" } });
+  fireEvent.change(screen.getByLabelText(/Choose a question file/), {
+    target: { files: [new File(["[]"], "backup.json")] },
+  });
+  await waitFor(() => expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "restore"));
+  fireEvent.change(target, { target: { value: "bank" } });
+  expect(screen.queryByText("backup.json")).not.toBeInTheDocument();
+});

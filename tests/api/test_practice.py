@@ -1850,3 +1850,95 @@ def test_mastery_feedback_is_explicit_scoped_and_read_only(bank, monkeypatch, mo
         assert not asked
     if mode != "changed":
         assert repo.state(eid) == before
+
+
+@pytest.mark.parametrize("fmt", ["json", "csv", "xlsx"])
+def test_restore_exported_results_is_opt_in_and_idempotent(bank, fmt):
+    store, repo, client = bank
+    first = seed(store)
+    seed(
+        store,
+        question_id="q2",
+        question="Four?",
+        user_answer="B",
+        result="correct",
+        is_correct=True,
+    )
+    seed(store, question_id="q3", question="Pending?", user_answer="", result="ungraded")
+    with repo.connect() as conn:
+        conn.execute("UPDATE notebook_entries SET resolved=1 WHERE id=?", (first["id"],))
+    data = client.post("/practice/export", json={"format": fmt}).content
+    response = client.post(
+        "/practice/import/preview",
+        files={"file": ("backup." + fmt, data)},
+        data={"target": "restore"},
+    )
+    staged = response.json()
+    assert not staged["errors"], staged
+
+    def commit(token):
+        return client.post("/practice/import/commit", json={"token": token}).json()
+
+    result = commit(staged["token"])
+    assert result["created"] == 3 and result == commit(staged["token"])
+    with repo.connect() as conn:
+        rows = {
+            r["question"]: r
+            for r in conn.execute(
+                "SELECT * FROM notebook_entries WHERE origin_type='external_import'"
+            )
+        }
+        wrong = rows["2 + 2?"]
+        assert wrong["resolved"] and wrong["user_answer"] == "A" and wrong["result"] == "incorrect"
+        assert wrong["created_at"] == pytest.approx(first["created_at"], abs=0.001, rel=0)
+        assert rows["Four?"]["is_correct"] and rows["Four?"]["result"] == "correct"
+        assert rows["Pending?"]["result"] == "ungraded"
+        assert (
+            conn.execute(
+                "SELECT count(*) FROM practice_review_state WHERE entry_id IN (?,?)",
+                (rows["Four?"]["id"], rows["Pending?"]["id"]),
+            ).fetchone()[0]
+            == 0
+        )
+        conn.execute("UPDATE notebook_entries SET resolved=0 WHERE id=?", (wrong["id"],))
+    staged = client.post(
+        "/practice/import/preview",
+        files={"file": ("backup." + fmt, data)},
+        data={"target": "restore"},
+    ).json()
+    assert commit(staged["token"])["duplicates"] == 3
+    with repo.connect() as conn:
+        assert not conn.execute(
+            "SELECT resolved FROM notebook_entries WHERE id=?", (wrong["id"],)
+        ).fetchone()[0]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"created_at": "NaN"}, {"result": "incorrect"}, {"resolved": "maybe"}, {"created_at": 1e80}],
+)
+def test_restore_refuses_invalid_grades_without_changing_standard_import(bank, overrides):
+    _, repo, client = bank
+    data = json.dumps(
+        [
+            {
+                "question": "A?",
+                "correct_answer": "Yes",
+                "is_correct": True,
+                "result": "correct",
+                "resolved": True,
+                "created_at": 1700000000,
+                **overrides,
+            }
+        ]
+    )
+    files = {"file": ("questions.json", data)}
+    bad = client.post("/practice/import/preview", files=files, data={"target": "restore"}).json()
+    assert bad["errors"] and not bad["token"]
+    good = client.post("/practice/import/preview", files=files).json()
+    assert (
+        client.post("/practice/import/commit", json={"token": good["token"]}).json()["created"] == 1
+    )
+    with repo.connect() as conn:
+        row = conn.execute("SELECT result,is_correct,resolved FROM notebook_entries").fetchone()
+        assert tuple(row) == ("ungraded", 0, 0)

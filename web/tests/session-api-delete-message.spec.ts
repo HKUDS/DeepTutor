@@ -57,3 +57,12 @@ it("returns no threads when an older server omits the list", async () => {
     deletedMessageIds: [7],
   });
 });
+
+it("does not manufacture a deletion receipt when the server reports no deletion", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ deleted: false })));
+
+  await expect(deleteMessage("session-1", 7)).resolves.toEqual({
+    detachedThreadIds: [],
+    deletedMessageIds: [],
+  });
+});

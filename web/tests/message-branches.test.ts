@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildVisiblePath,
+  pruneHiddenLeaves,
   spliceRemovedRows,
   latestChildId,
   normalizeBranchSelections,
@@ -55,7 +56,9 @@ test('an unselected short branch does not hide the longest continuation', () => 
     visible.messages.some(message => message.id === 9000),
     false
   )
-  assert.deepEqual(visible.siblingsByMessageId.get(250)?.siblingIds, [250, 9000])
+  assert.deepEqual(visible.branchPoints, [
+    { visibleIndex: 249, total: 2, index: 1, siblingIds: [250, 9000], parentId: 249 },
+  ])
 })
 
 test('an explicit branch selection still overrides the deepest path', () => {
@@ -64,7 +67,9 @@ test('an explicit branch selection still overrides the deepest path', () => {
 
   assert.equal(visible.messages.length, 250)
   assert.equal(visible.messages.at(-1)?.content, 'accidental branch')
-  assert.deepEqual(visible.siblingsByMessageId.get(9000)?.siblingIds, [250, 9000])
+  assert.deepEqual(visible.branchPoints, [
+    { visibleIndex: 249, total: 2, index: 2, siblingIds: [250, 9000], parentId: 249 },
+  ])
 })
 
 
@@ -126,12 +131,31 @@ test("PocketBase string ids keep an explicit branch selection", () => {
   const visible = buildVisiblePath(messages, { root: 'right' })
   assert.equal(latestChildId(messages, 'root'), 'right')
   assert.equal(latestChildId(messages.slice().reverse(), 'root'), 'left')
+  assert.equal(visible.tipId, 'tail')
   assert.equal(tipMessageId(visible.messages), 'tail')
-  assert.deepEqual(visible.siblingsByMessageId.get('right')?.siblingIds, ['left', 'right'])
+  assert.deepEqual(visible.branchPoints[0]?.siblingIds, ['left', 'right'])
   assert.deepEqual(
     visible.messages.map(message => message.content),
     ['root', 'right', 'tail'],
   )
+})
+
+test("consecutive hidden forks keep both selections at the next visible message", () => {
+  const rows = [
+    { id: 1, parentMessageId: null },
+    { id: 2, parentMessageId: 1 },
+    { id: 3, parentMessageId: 1, hiddenFromTranscript: true },
+    { id: 4, parentMessageId: 3 },
+    { id: 5, parentMessageId: 3, hiddenFromTranscript: true },
+    { id: 6, parentMessageId: 5 },
+  ]
+  const selected = buildVisiblePath(rows, { 1: 3, 3: 5 })
+  assert.deepEqual(selected.messages.map(({ id }) => id), [1, 6])
+  assert.equal(selected.tipId, 6)
+  assert.deepEqual(selected.branchPoints, [
+    { visibleIndex: 1, total: 2, index: 2, siblingIds: [2, 3], parentId: 1 },
+    { visibleIndex: 1, total: 2, index: 2, siblingIds: [4, 5], parentId: 3 },
+  ])
 })
 
 test("branch selection normalization keeps PocketBase ids and drops optimistic rows", () => {
@@ -153,4 +177,19 @@ test("branch selection normalization keeps PocketBase ids and drops optimistic r
     }),
     { null: 'right' },
   )
+})
+
+
+test('deleting the last visible descendants restores the same parent as reloading', () => {
+  const rows = [
+    { id: 1, role: 'user', content: 'Q1', parentMessageId: null },
+    { id: 2, role: 'assistant', content: 'A1', parentMessageId: 1 },
+    { id: 3, role: 'assistant', content: '', parentMessageId: 1, hiddenFromTranscript: true },
+    { id: 4, role: 'user', content: 'Q2', parentMessageId: 3 },
+    { id: 5, role: 'assistant', content: 'A2', parentMessageId: 4 },
+  ]
+  const remaining = pruneHiddenLeaves(spliceRemovedRows(rows, [4, 5]))
+  assert.deepEqual(remaining.map(row => row.id), [1, 2])
+  assert.equal(tipMessageId(buildVisiblePath(remaining, { '1': 3 }).messages), 2)
+  assert.deepEqual(pruneHiddenLeaves([rows[2]]), [])
 })

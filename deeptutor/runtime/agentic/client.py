@@ -31,6 +31,7 @@ from deeptutor.services.llm.exceptions import (
     LLMProviderTransportError,
 )
 from deeptutor.services.llm.openai_http_client import (
+    apply_session_header,
     openai_sdk_client_kwargs,
     sanitize_invalid_ssl_env,
 )
@@ -206,10 +207,12 @@ def _build_openai_client(
                 **sdk_kwargs,
             )
         )
-    return _sanitize_chat_client(AsyncOpenAI(**sdk_kwargs))
+    return _sanitize_chat_client(
+        AsyncOpenAI(**sdk_kwargs), session_header=spec.session_header if spec else ""
+    )
 
 
-def _sanitize_chat_client(client: Any) -> Any:
+def _sanitize_chat_client(client: Any, *, session_header: str = "") -> Any:
     """Project internal replay state before a raw SDK request crosses the wire.
 
     Agent loops call the SDK directly, bypassing the services provider's
@@ -225,7 +228,8 @@ def _sanitize_chat_client(client: Any) -> Any:
         )
 
         request = dict(kwargs)
-        request.pop("deeptutor_session_id", None)
+        session_id = request.pop("deeptutor_session_id", None)
+        apply_session_header(request, session_header, session_id)
         if "messages" in request:
             request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
         return await create(**request)
