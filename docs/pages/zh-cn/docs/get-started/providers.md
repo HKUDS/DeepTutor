@@ -147,6 +147,7 @@ Dimension: 3072
 | Kagi | `kagi` | API key | 返回搜索结果 |
 | You.com | `you` | API key | 搜索结果，附相关段落 |
 | Firecrawl | `firecrawl` | API key | 可附带整页抽取 |
+| Olostep | `olostep` | API key | 带描述的排序链接 |
 | Serper | `serper` | API key | Google 结果；网页与 Scholar |
 | Serply | `serply` | API key | Google 结果；网页、News 与 Scholar |
 | SerpApi | `serpapi` | API key | Google 结果 |

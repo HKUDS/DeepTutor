@@ -147,6 +147,7 @@ Changing the embedding model after creating a knowledge base will cause a mismat
 | Kagi | `kagi` | API key | Ranked results |
 | You.com | `you` | API key | Results with passages |
 | Firecrawl | `firecrawl` | API key | Optional page extraction |
+| Olostep | `olostep` | API key | Ranked links with descriptions |
 | Serper | `serper` | API key | Google results; web and Scholar |
 | Serply | `serply` | API key | Google results; web, News and Scholar |
 | SerpApi | `serpapi` | API key | Google results |
