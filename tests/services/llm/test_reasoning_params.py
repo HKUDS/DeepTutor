@@ -668,3 +668,43 @@ async def test_openai_compat_provider_e2e_maps_openrouter_reasoning_to_low_for_g
     assert len(captured) == 1
     assert "reasoning_effort" not in captured[0]
     assert captured[0].get("extra_body") == {"reasoning": {"effort": "low"}}
+
+
+@pytest.mark.parametrize("binding", ["custom", "openai_compatible"])
+@pytest.mark.parametrize(
+    "model", ["GLM-4.5", "glm-4.5-air", "glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "z-ai/glm-5.2"]
+)
+def test_custom_glm_report_off_uses_native_switch(binding, model):
+    from types import SimpleNamespace
+
+    spec = SimpleNamespace(name=binding, backend="openai_compat")
+
+    def params(effort):
+        return build_openai_compatible_reasoning_kwargs(
+            spec=spec, binding=binding, model=model, reasoning_effort=effort
+        )
+
+    assert params("none") == {"extra_body": {"thinking": {"type": "disabled"}}}
+    assert params(None) == {}
+    assert params("high") == {"reasoning_effort": "high"}
+
+
+@pytest.mark.parametrize("model", ["my-glm-4.5", "glm-5.1-preview", "glm-5.39", "glm-4.5v"])
+def test_unrecognized_custom_glm_model_does_not_acquire_native_switch(model):
+    assert build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="custom", model=model, reasoning_effort="none"
+    ) == {"reasoning_effort": "none"}
+
+
+def test_glm_report_off_respects_explicit_style_and_gateway():
+    from types import SimpleNamespace
+
+    kwargs = dict(model="glm-4.5", reasoning_effort="none")
+    assert build_openai_compatible_reasoning_kwargs(
+        spec=SimpleNamespace(name="custom", thinking_style="enable_thinking"),
+        binding="custom",
+        **kwargs,
+    ) == {"extra_body": {"enable_thinking": False}}
+    assert build_openai_compatible_reasoning_kwargs(spec=None, binding="openrouter", **kwargs) == {
+        "extra_body": {"reasoning": {"effort": "none", "exclude": True}}
+    }

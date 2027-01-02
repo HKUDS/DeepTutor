@@ -21,6 +21,7 @@ from deeptutor.learning.policy import (
     QUALITATIVE_TYPES,
     find_knowledge_point,
     is_assessed_mastered,
+    is_mastered,
     mastery_source,
     visual_achievements,
 )
@@ -303,7 +304,47 @@ def prerequisite_check_view(progress: LearningProgress) -> dict | None:
     }
 
 
+def select_study_point(
+    store: LearningStore,
+    path_id: str,
+    *,
+    session_id: str,
+    knowledge_point_id: str,
+    expected_revision: int,
+) -> None:
+    """A new waypoint never answers a question or clears a mastery gate."""
+
+    def change(tx):
+        progress = tx.progress
+        if tx.base_revision != expected_revision:
+            raise ValueError("The learning path changed. Refresh and try again.")
+        if tx.active_interaction() or progress.pending_question:
+            raise ValueError("Finish or explicitly skip the pending question first.")
+        if prerequisite_check_view(progress):
+            raise ValueError("Finish or cancel the prerequisite check first.")
+        point, _, _ = find_knowledge_point(progress, knowledge_point_id)
+        if not point or is_mastered(progress, point) or point.id in progress.deferred_objectives:
+            raise ValueError("Select an available, unmastered knowledge point.")
+        progress.study_selections[session_id] = point.id
+        tx.emit("objective.selected", {"knowledge_point_id": point.id}, session_id=session_id)
+
+    store.mutate(path_id, change)
+
+
 def study_focus_id(progress: LearningProgress, session_id: str = "") -> str:
+    if progress.pending_question:
+        return ""
+    focus = prerequisite_focus_id(progress, session_id)
+    if focus:
+        return focus
+    selected = getattr(progress, "study_selections", {}).get(session_id)
+    if not selected or selected in progress.deferred_objectives:
+        return ""
+    point, _, _ = find_knowledge_point(progress, selected)
+    return selected if point and not is_mastered(progress, point) else ""
+
+
+def prerequisite_focus_id(progress: LearningProgress, session_id: str = "") -> str:
     check = prerequisite_check_view(progress)
     if not check or not check["focus_id"]:
         return ""

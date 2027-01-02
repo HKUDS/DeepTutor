@@ -60,9 +60,10 @@ export function StudyOutline({
   justMasteredId,
   collapsed,
   onToggleCollapsed,
+  onSelectPoint,
 }: {
   topic: MasteryTopic;
-  /** The waypoint the tutor is on — highlighted, never a link. */
+  onSelectPoint?: (pointId: string) => void;
   currentPointId: string;
   /** Knowledge point that just cleared its gate, for the arrival animation. */
   justMasteredId?: string | null;
@@ -138,10 +139,17 @@ export function StudyOutline({
               {module.knowledge_points.map((point) => {
                 const current = point.id === currentPointId;
                 const justMastered = point.id === justMasteredId;
+                const selectable = Boolean(
+                  onSelectPoint && !current && !point.deferred && point.status !== "mastered",
+                );
                 return (
                   <li key={point.id} className="relative">
-                    <div
-                      className={`flex items-start gap-2 rounded-md py-[5px] pl-[18px] pr-2 ${
+                    <button
+                      type="button"
+                      aria-current={current ? "step" : undefined}
+                      disabled={!selectable}
+                      onClick={() => onSelectPoint?.(point.id)}
+                      className={`flex w-full items-start gap-2 rounded-md text-left enabled:cursor-pointer enabled:hover:bg-[var(--muted)] disabled:cursor-default py-[5px] pl-[18px] pr-2 ${
                         justMastered
                           ? "mastery-just-mastered-row"
                           : current
@@ -173,7 +181,7 @@ export function StudyOutline({
                       >
                         {point.name}
                       </span>
-                    </div>
+                    </button>
                   </li>
                 );
               })}

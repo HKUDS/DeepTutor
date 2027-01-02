@@ -2,7 +2,7 @@ import type { MasteryEvent, MasteryTopic } from "@/lib/learning-api";
 import type { MasteryMode } from "@/lib/mastery-mode";
 
 export function masteryStudyWaypoint(
-  { next, map, reviews, prerequisite_check }: Pick<MasteryTopic, "next" | "map" | "reviews" | "prerequisite_check">,
+  { next, map, reviews, prerequisite_check, study_selections }: Pick<MasteryTopic, "next" | "map" | "reviews" | "prerequisite_check" | "study_selections">,
   fallback: string,
   mode: MasteryMode,
   sessionId: string | null,
@@ -51,6 +51,9 @@ export function masteryStudyWaypoint(
   // Only current study candidates can be revived by a historical explanation.
   const availablePoints = openPoints.filter((point) => !point.deferred);
   const availableById = new Map(availablePoints.map((point) => [point.id, point]));
+  const selected = sessionId && !pending ? study_selections?.[sessionId] : undefined;
+  const choice = selected && availableById.get(selected);
+  if (choice) return { id: choice.id, name: choice.name };
   const explained = sessionId
     ? events.findLast((event) =>
         event.session_id === sessionId &&

@@ -922,6 +922,8 @@ class LearningProgress(BaseModel):
     # Temporarily skipped objectives. These never count as mastered; routing
     # just prefers any other eligible waypoint until only deferred ones remain.
     deferred_objectives: dict[str, DeferredObjective] = Field(default_factory=dict)
+    # Learner-selected waypoints are local to the study session, never grades.
+    study_selections: dict[str, str] = Field(default_factory=dict)
     prerequisite_check: PrerequisiteCheck | None = None
     explained_objectives: dict[str, dict[str, Any]] = Field(default_factory=dict)
     # A single outstanding question; grading reads its expected answer so the

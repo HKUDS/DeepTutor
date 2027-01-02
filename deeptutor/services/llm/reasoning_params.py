@@ -62,6 +62,13 @@ _MINIMAL_NOT_OFF_PATTERNS: dict[str, tuple[str, ...]] = {
 _NONE_OFF_MINIMAL_REJECTED_PATTERNS: dict[str, tuple[str, ...]] = {
     "gemini": ("gemini-3.8",),
 }
+# A custom GLM endpoint may reject reasoning_effort="none" on report turns.
+# Only infer the native off switch for these known hybrid models. Forced
+# thinking models use vendor_levels, while gateways can own their own protocol.
+# https://docs.bigmodel.cn/cn/guide/capabilities/thinking-mode
+_GLM_HYBRID_MODELS = frozenset(
+    {"glm-4.5", "glm-4.5-air", "glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2"}
+)
 _CUSTOM_MODEL_THINKING_STYLES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("qwen4", "qwen3", "qwen-3", "qwq", "qwen-plus"), "enable_thinking"),
     (("deepseek-v4-pro", "deepseek-reasoner", "deepseek-r1"), "thinking_type"),
@@ -253,6 +260,13 @@ def build_openai_compatible_reasoning_kwargs(
 
     if not thinking_style:
         thinking_style = _PROVIDER_THINKING_STYLES.get(provider_name, "")
+    if (
+        not thinking_style
+        and provider_name in {"custom", "openai_compatible"}
+        and (reasoning_effort or "").strip().lower() == "none"
+        and model_name.lower().removeprefix("z-ai/") in _GLM_HYBRID_MODELS
+    ):
+        thinking_style = "thinking_type"
     if not patterns:
         patterns = _PROVIDER_REASONING_PATTERNS.get(provider_name, ())
     # Infer style from the model id when the binding has none of its own —
