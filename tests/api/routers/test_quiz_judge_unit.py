@@ -1247,7 +1247,15 @@ class TestJudgeAccounting:
             captured["source"] = collector.source if collector else None
             captured["turn_id"] = collector.turn_id if collector else None
             if collector is not None:
-                collector.calls.append({"call_id": "call-judge-1"})
+                collector.calls.append(
+                    {
+                        "call_id": "call-judge-1",
+                        "prompt_tokens": 120,
+                        "completion_tokens": 8,
+                        "total_tokens": 128,
+                        "estimated": False,
+                    }
+                )
             outcome.usage = {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128}
             outcome.finish_reason = "stop"
             yield "✅ Correct — 4."
@@ -1282,7 +1290,15 @@ class TestJudgeAccounting:
 
         async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
             collector = current_usage.get()
-            collector.calls.append({"call_id": "call-judge-failed"})
+            collector.calls.append(
+                {
+                    "call_id": "call-judge-failed",
+                    "prompt_tokens": 50,
+                    "completion_tokens": 0,
+                    "total_tokens": 50,
+                    "estimated": False,
+                }
+            )
             outcome.usage = {"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50}
             outcome.finish_reason = "error"
             raise RuntimeError("judge backend exploded")
@@ -1338,3 +1354,201 @@ class TestJudgeAccounting:
         assert frames[-1] == {"type": "done"}
         assert captured["source"] == "quiz_judge"
         assert isinstance(captured["turn_id"], str) and captured["turn_id"]
+
+    def test_retried_judgment_sums_measured_attempts_and_lists_call_ids(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            collector = current_usage.get()
+            collector.calls.extend(
+                [
+                    {
+                        "call_id": "call-attempt-1",
+                        "prompt_tokens": 100,
+                        "completion_tokens": 40,
+                        "total_tokens": 140,
+                        "estimated": False,
+                    },
+                    {
+                        "call_id": "call-attempt-2",
+                        "prompt_tokens": 80,
+                        "completion_tokens": 25,
+                        "total_tokens": 105,
+                        "estimated": False,
+                    },
+                ]
+            )
+            # The provider's outcome only describes the final attempt.
+            outcome.usage = {"prompt_tokens": 80, "completion_tokens": 25, "total_tokens": 105}
+            outcome.finish_reason = "stop"
+            yield "✅ Correct — 4."
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        socket = _FakeJudgeSocket(_judge_payload(request_id="req-retry"))
+
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+
+        done = socket.sent[-1]
+        assert done["type"] == "done"
+        assert done["request_id"] == "req-retry"
+        assert done["usage"] == {
+            "prompt_tokens": 180,
+            "completion_tokens": 65,
+            "total_tokens": 245,
+        }
+        assert done["call_ids"] == ["call-attempt-1", "call-attempt-2"]
+        assert "call_id" not in done
+        assert done["finish_reason"] == "stop"
+
+    def test_retried_judgment_omits_total_when_an_attempt_was_estimated(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            collector = current_usage.get()
+            collector.calls.extend(
+                [
+                    {
+                        "call_id": "call-estimated",
+                        "prompt_tokens": 90,
+                        "completion_tokens": 3,
+                        "total_tokens": 93,
+                        "estimated": True,
+                    },
+                    {
+                        "call_id": "call-measured",
+                        "prompt_tokens": 80,
+                        "completion_tokens": 25,
+                        "total_tokens": 105,
+                        "estimated": False,
+                    },
+                ]
+            )
+            outcome.usage = {"prompt_tokens": 80, "completion_tokens": 25, "total_tokens": 105}
+            outcome.finish_reason = "stop"
+            yield "✅ Correct — 4."
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        socket = _FakeJudgeSocket(_judge_payload())
+
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+
+        done = socket.sent[-1]
+        assert done["type"] == "done"
+        assert "usage" not in done
+        assert done["call_ids"] == ["call-estimated", "call-measured"]
+        assert "call_id" not in done
+        assert "request_id" not in done
+        assert done["finish_reason"] == "stop"
+
+    def test_without_request_id_still_reports_provider_accounting(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            current_usage.get().calls.append(
+                {
+                    "call_id": "call-no-request-id",
+                    "prompt_tokens": 30,
+                    "completion_tokens": 4,
+                    "total_tokens": 34,
+                    "estimated": False,
+                }
+            )
+            outcome.usage = {"prompt_tokens": 30, "completion_tokens": 4, "total_tokens": 34}
+            outcome.finish_reason = "stop"
+            yield "✅ Correct — 4."
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        socket = _FakeJudgeSocket(_judge_payload())
+
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+
+        assert socket.sent[-1] == {
+            "type": "done",
+            "usage": {"prompt_tokens": 30, "completion_tokens": 4, "total_tokens": 34},
+            "finish_reason": "stop",
+            "call_id": "call-no-request-id",
+        }
+
+    def test_timeout_error_frame_reports_accounting(self, ws_token, reset_spy, monkeypatch):
+        from deeptutor.services.llm.metrics import current_usage
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            current_usage.get().calls.append(
+                {
+                    "call_id": "call-timeout",
+                    "prompt_tokens": 70,
+                    "completion_tokens": 2,
+                    "total_tokens": 72,
+                    "estimated": False,
+                }
+            )
+            outcome.usage = {"prompt_tokens": 70, "completion_tokens": 2, "total_tokens": 72}
+            outcome.finish_reason = "error"
+            raise TimeoutError()
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        socket = _FakeJudgeSocket(_judge_payload(request_id="req-timeout"))
+
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+
+        assert socket.sent[-1] == {
+            "type": "error",
+            "content": "AI judge timed out. Please try again.",
+            "request_id": "req-timeout",
+            "usage": {"prompt_tokens": 70, "completion_tokens": 2, "total_tokens": 72},
+            "finish_reason": "error",
+            "call_id": "call-timeout",
+        }
+
+    def test_client_disconnect_closes_stream_and_writes_ledger_row(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from contextlib import nullcontext
+
+        from deeptutor.services.llm import factory, usage_ledger
+        from deeptutor.services.llm.config import LLMConfig
+        from deeptutor.services.llm.metrics import current_usage
+        from deeptutor.services.llm.provider_core.base import LLMProvider
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, **kwargs):
+                raise AssertionError("expected a streamed call")
+
+            async def chat_stream(self, *, on_content_delta, **kwargs):
+                await on_content_delta("partial answer")
+                await asyncio.Event().wait()
+
+        config = LLMConfig(
+            model="test-model", api_key="test", binding="openai", provider_name="openai"
+        )
+        monkeypatch.setattr(factory, "get_llm_config", lambda: config)
+        monkeypatch.setattr(factory, "acquire_runtime_provider", lambda _: nullcontext(Provider()))
+        monkeypatch.setattr(factory, "chain_configured", lambda: False)
+        socket = _FakeJudgeSocket(_judge_payload(request_id="req-disc"), ok_sends=1)
+
+        async def run():
+            await asyncio.wait_for(quiz_judge.websocket_quiz_judge(socket), 5)
+            assert current_usage.get() is None
+            # Closed by the handler itself, not later by loop shutdown.
+            assert len(usage_ledger.usage_records(0, 9999999999)) == 1
+
+        asyncio.run(run())
+        rows = usage_ledger.usage_records(0, 9999999999)
+        assert len(rows) == 1
+        assert rows[0]["turn_id"] == "req-disc"
+        assert rows[0]["source"] == "quiz_judge"
+        call = rows[0]["summaries"][0]["call_details"][0]
+        assert call["status"] == "interrupted"
+        assert call["estimated"] is True
