@@ -2026,6 +2026,7 @@
   "Could not load settings from the backend.": "Không thể tải cài đặt từ backend.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Hãy kiểm tra backend đang chạy và NEXT_PUBLIC_API_BASE trỏ đến máy chủ có thể truy cập. Với Docker, xem data/user/settings/system.json.",
   "Delete this turn?": "Xóa lượt này?",
+  "Couldn't confirm the deletion. Try again.": "Không thể xác nhận thao tác xóa. Hãy thử lại.",
   "Failed to load GeoGebra": "Không thể tải GeoGebra",
   "GeoGebra rejected {{count}} command(s)": "GeoGebra đã từ chối {{count}} lệnh",
   "Loading GeoGebra...": "Đang tải GeoGebra...",

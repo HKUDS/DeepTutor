@@ -2148,6 +2148,7 @@
   "Could not load settings from the backend.": "Nem sikerült betölteni a beállításokat a háttérrendszerből.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Ellenőrizze, hogy a háttérszolgáltatás fut, és hogy a NEXT_PUBLIC_API_BASE elérhető hosztra mutat. Docker esetén lásd: data/user/settings/system.json.",
   "Delete this turn?": "Törli ezt a kört?",
+  "Couldn't confirm the deletion. Try again.": "A törlést nem sikerült megerősíteni. Próbálja újra.",
   "Failed to load GeoGebra": "A GeoGebra betöltése nem sikerült",
   "GeoGebra rejected {{count}} command(s)": "A GeoGebra {{count}} parancsot utasított el",
   "Loading GeoGebra...": "GeoGebra betöltése...",

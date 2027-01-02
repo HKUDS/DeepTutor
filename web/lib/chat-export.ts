@@ -1,3 +1,5 @@
+import { isTranscriptMessage, type TranscriptVisibility } from "./message-branches";
+
 /**
  * Minimal message/attachment shape the markdown exporter needs. Product chat's
  * `MessageItem` satisfies it structurally, and partner conversations map into
@@ -9,7 +11,7 @@ export interface ExportableAttachment {
   mime_type?: string;
 }
 
-export interface ExportableMessage {
+export interface ExportableMessage extends TranscriptVisibility {
   role: string;
   content: string;
   /** Optional human-readable author for multi-speaker conversations. */
@@ -55,6 +57,7 @@ export function buildChatMarkdown(
   const exportedAt = (options.exportedAt ?? new Date()).toISOString();
   const header = `# ${title}\n\n_Exported: ${exportedAt}_\n\n---\n\n`;
   const body = messages
+    .filter(isTranscriptMessage)
     .map((msg) => {
       const role = messageHeading(msg);
       const cap = msg.capability ? ` _(${msg.capability})_` : "";
@@ -78,7 +81,7 @@ export function downloadChatMarkdown(
   messages: ExportableMessage[],
   options: BuildChatMarkdownOptions = {},
 ): void {
-  if (!messages.length) return;
+  if (!messages.some(isTranscriptMessage)) return;
   const markdown = buildChatMarkdown(messages, options);
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
