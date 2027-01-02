@@ -208,6 +208,41 @@
       "url": "https://www.searchapi.io/favicon.svg",
       "sha256": "5ef13fedc55abb407621cb0219a563ab400735b8ba6228b52d0629990d922ca0",
       "source": "Official website favicon; verified 2026-11-14"
+    },
+    "deepgram.svg": {
+      "url": "https://unpkg.com/simple-icons@16.42.0/icons/deepgram.svg",
+      "sha256": "1ca35951598146a3ed69dc5791a3574c9a837e1e8685285858c1f38b51f59190",
+      "source": "Simple Icons 16.42.0 (CC0-1.0)",
+      "note": "Final newline added for pre-commit. SHA-256 covers the bundled file."
+    },
+    "kagi.svg": {
+      "url": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/kagi.svg",
+      "sha256": "6ad25db7a19a0a0e451f40fb01f159ab87f6de329e799ed5f39ee7d4397c9e05",
+      "source": "@lobehub/icons-static-svg 1.107.0 (MIT)",
+      "note": "Final newline added for pre-commit. SHA-256 covers the bundled file."
+    },
+    "linkup.svg": {
+      "url": "https://www.linkup.so/_next/static/immutable/media/logo-mark.0ik9azgcc90iz.svg",
+      "sha256": "49088ad12dce50e3582da8f3cb2f7ddf47000f5af4e841a54784a8a96d8d0328",
+      "source": "Official website asset"
+    },
+    "litellm.svg": {
+      "url": "https://docs.litellm.ai/img/brand/litellm-favicon.svg",
+      "sha256": "7aee79a7971dafdbff269a3bbbf1b28cbb0621ff365e3b8a51fee03430a5cc6f",
+      "source": "Official website asset",
+      "note": "Final newline added for pre-commit. SHA-256 covers the bundled file."
+    },
+    "opencode.svg": {
+      "url": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/opencode.svg",
+      "sha256": "f3a0c0250a98228067b8a6d2e82a4a098473835b9631d30b48853f3e7aaf3551",
+      "source": "@lobehub/icons-static-svg 1.107.0 (MIT)",
+      "note": "Final newline added for pre-commit. SHA-256 covers the bundled file."
+    },
+    "xai.svg": {
+      "url": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/xai.svg",
+      "sha256": "0410d14cf99a22d55d34712e9db5e4d0b8b156baa31e7d8c561848847e542edc",
+      "source": "@lobehub/icons-static-svg 1.107.0 (MIT)",
+      "note": "Final newline added for pre-commit. SHA-256 covers the bundled file."
     }
   },
   "chinese_names": {
