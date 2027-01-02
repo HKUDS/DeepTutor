@@ -7605,5 +7605,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Même type, mêmes choix et même réponse · Similarité du texte {{score}}%",
   "Ask for feedback": "Demander un avis",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envoyez la question, le corrigé et votre réponse au tuteur IA. Seule votre évaluation enregistre la révision.",
-  "Feedback unavailable. You can still rate your recall.": "Avis indisponible. Vous pouvez toujours évaluer votre mémorisation."
+  "Feedback unavailable. You can still rate your recall.": "Avis indisponible. Vous pouvez toujours évaluer votre mémorisation.",
+  "bankImport.restoreResults": "Banque de questions avec résultats",
+  "bankImport.restoreHint": "Restaurez les réponses, les notes, le statut de résolution et les dates depuis un export DeepTutor. Les notes existantes sont conservées et les révisions replanifiées."
 }

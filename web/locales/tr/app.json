@@ -7587,5 +7587,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Aynı tür, seçenekler ve yanıt · Metin benzerliği {{score}}%",
   "Ask for feedback": "Geri bildirim iste",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Soruyu, örnek yanıtı ve yanıtını yapay zekâ öğretmenine gönder. Tekrar yalnızca kendi değerlendirmenle kaydedilir.",
-  "Feedback unavailable. You can still rate your recall.": "Geri bildirim alınamadı. Ne kadar hatırladığını yine de değerlendirebilirsin."
+  "Feedback unavailable. You can still rate your recall.": "Geri bildirim alınamadı. Ne kadar hatırladığını yine de değerlendirebilirsin.",
+  "bankImport.restoreResults": "Sonuçlarla birlikte soru bankası",
+  "bankImport.restoreHint": "DeepTutor dışa aktarımından yanıtları, notları, çözüm durumunu ve tarihleri geri yükleyin. Mevcut notlar korunur ve tekrarlar yeniden planlanır."
 }

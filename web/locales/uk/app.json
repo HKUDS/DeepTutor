@@ -7623,5 +7623,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%",
   "Ask for feedback": "Попросити відгук",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Надішліть запитання, зразок відповіді та свою відповідь ШІ-викладачу. Повторення збережеться лише після вашої оцінки.",
-  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали."
+  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали.",
+  "bankImport.restoreResults": "Банк запитань із результатами",
+  "bankImport.restoreHint": "Відновіть відповіді, оцінки, стан розв’язання й дати з експорту DeepTutor. Наявні оцінки збережуться, а повторення буде заплановано заново."
 }

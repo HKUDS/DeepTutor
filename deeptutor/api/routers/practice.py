@@ -468,13 +468,17 @@ async def import_template(format: Literal["csv", "xlsx"] = "csv"):
 @router.post("/import/preview")
 async def import_preview(
     file: UploadFile = File(...),
-    target: Literal["bank", "mistakes"] = Form("bank"),
+    target: Literal["bank", "mistakes", "restore"] = Form("bank"),
     skip_invalid: bool = Form(False),
 ):
     try:
         data = await file.read(MAX_BYTES + 1)
         parsed = await asyncio.to_thread(
-            preview, data, file.filename or "", skip_invalid=skip_invalid
+            preview,
+            data,
+            file.filename or "",
+            skip_invalid=skip_invalid,
+            restore_results=target == "restore",
         )
     except (ValueError, UnicodeError, OSError, zipfile.BadZipFile, KeyError, ParseError) as exc:
         raise HTTPException(422, str(exc)) from exc

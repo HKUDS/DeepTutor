@@ -7587,5 +7587,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "問題形式・選択肢・正解が一致 · 問題文の類似度 {{score}}%",
   "Ask for feedback": "講評を依頼",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "問題、解答例、あなたの回答を AI チューターに送信します。復習は自己評価を送信したときだけ記録されます。",
-  "Feedback unavailable. You can still rate your recall.": "講評を取得できません。自己評価は引き続き可能です。"
+  "Feedback unavailable. You can still rate your recall.": "講評を取得できません。自己評価は引き続き可能です。",
+  "bankImport.restoreResults": "問題集（解答結果を復元）",
+  "bankImport.restoreHint": "DeepTutor のエクスポートから解答、採点結果、解決済みの状態、日付を復元します。既存の成績は変更せず、復習日程は新しく設定します。"
 }

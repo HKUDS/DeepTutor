@@ -7587,5 +7587,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Azonos típus, lehetőségek és válasz · Szöveghasonlóság {{score}}%",
   "Ask for feedback": "Visszajelzés kérése",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Küldd el a kérdést, a mintaválaszt és a válaszod az MI-oktatónak. Az ismétlést csak a saját értékelésed menti.",
-  "Feedback unavailable. You can still rate your recall.": "A visszajelzés nem érhető el. Az önértékelés továbbra is elérhető."
+  "Feedback unavailable. You can still rate your recall.": "A visszajelzés nem érhető el. Az önértékelés továbbra is elérhető.",
+  "bankImport.restoreResults": "Kérdésbank eredményekkel",
+  "bankImport.restoreHint": "A válaszok, értékelések, megoldási állapotok és dátumok visszaállítása DeepTutor-exportból. A meglévő értékelések megmaradnak, az ismétlések új ütemezést kapnak."
 }

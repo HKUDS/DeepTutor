@@ -14035,7 +14035,7 @@ export interface components {
        * @default bank
        * @enum {string}
        */
-      readonly target: "bank" | "mistakes";
+      readonly target: "bank" | "mistakes" | "restore";
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {

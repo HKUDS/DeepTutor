@@ -7587,5 +7587,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "题型、选项和答案一致 · 题干相似度 {{score}}%",
   "Ask for feedback": "请导师点评",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "将题干、参考答案和你的作答发送给 AI 导师。只有提交自评才会记录复习。",
-  "Feedback unavailable. You can still rate your recall.": "暂时无法获取点评，你仍可自评。"
+  "Feedback unavailable. You can still rate your recall.": "暂时无法获取点评，你仍可自评。",
+  "bankImport.restoreResults": "题库（恢复作答结果）",
+  "bankImport.restoreHint": "从 DeepTutor 导出文件恢复作答、判分、已解决状态和日期。保留已有成绩，重新安排复习。"
 }
