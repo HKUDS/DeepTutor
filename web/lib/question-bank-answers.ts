@@ -46,14 +46,15 @@ export function questionBankAnswerKeys(
 
   let sequence: string[] = [];
   if (mode !== "single") {
-    const delimited = needle.split(/[,;，；\s]+/);
+    const delimited = needle.split(/[,;，、；\s]+/);
     const parts = delimited.length === 1 ? [...needle] : delimited;
-    if (parts.length > 1 && parts.length <= choices.length) {
+    // A repeated label is not a sequence. It may be a literal legacy option body.
+    if (parts.length > 1 && parts.length <= choices.length && new Set(parts).size === parts.length) {
       const keys = parts.map(part => {
         const matches = choices.filter(({ label }) => label === part);
         return matches.length === 1 ? matches[0].key : undefined;
       });
-      if (keys.every(key => key !== undefined)) sequence = [...new Set(keys)];
+      if (keys.every(key => key !== undefined)) sequence = keys;
     }
   }
   if (mode === "explicit-multiple" && sequence.length) return sequence;
