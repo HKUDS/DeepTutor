@@ -3283,6 +3283,469 @@ def test_summarize_tool_result_truncation_boundaries_and_dispatch_disclosure(
 
 
 # ---------------------------------------------------------------------------
+# Explore dispatch — bounded concurrent summarization & deterministic backfill
+# ---------------------------------------------------------------------------
+
+
+def test_explore_dispatch_summarizes_in_parallel_with_bounded_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multiple valid tool results summarize concurrently up to
+    ``TOOL_SUMMARIZER_MAX_CONCURRENCY`` rather than waiting serially."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+    from deeptutor.agents.question.pipeline import _BaseLoopHost, _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    monkeypatch.setattr(pipeline_mod, "TOOL_SUMMARIZER_MAX_CONCURRENCY", 2)
+
+    pipeline = _make_pipeline()
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=StreamBus(),
+        context=UnifiedContext(user_message="quiz"),
+        client=object(),
+    )
+
+    active = 0
+    peak_active = 0
+    wave_full = asyncio.Event()
+
+    async def _bounded_summarize(
+        *,
+        tool_name: str,
+        tool_result: str,
+        iteration: int,
+        stream: Any,
+        client: Any,
+    ) -> str:
+        nonlocal active, peak_active
+        active += 1
+        peak_active = max(peak_active, active)
+        if active == 2:
+            wave_full.set()
+        try:
+            # Blocks until at least 2 calls overlap in flight; would time out if serial.
+            await asyncio.wait_for(wave_full.wait(), timeout=2.0)
+            await asyncio.sleep(0)
+            return f"sum:{tool_result}"
+        finally:
+            active -= 1
+
+    pipeline._summarize_tool_result = _bounded_summarize  # type: ignore[method-assign]
+
+    base_outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": f"tc-{i}", "name": "rag", "content": f"raw-{i}"}
+            for i in range(5)
+        ],
+        tool_call_statuses={f"tc-{i}": "ok" for i in range(5)},
+    )
+    tool_calls = [{"id": f"tc-{i}", "name": "rag", "arguments": {}} for i in range(5)]
+
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+        outcome = asyncio.run(
+            asyncio.wait_for(host.dispatch_tools(iteration=1, tool_calls=tool_calls), timeout=2.0)
+        )
+
+    assert peak_active == 2
+    assert [m["content"] for m in outcome.tool_messages] == [f"sum:raw-{i}" for i in range(5)]
+
+
+def test_explore_dispatch_preserves_order_and_outcome_fields_on_out_of_order_completion() -> None:
+    """When concurrent summaries finish in reverse order alongside non-``ok``
+    statuses, ``tool_messages`` order, ``model_messages`` anchoring, and all
+    ``DispatchOutcome`` fields must remain deterministically preserved."""
+    from deeptutor.agents.question.pipeline import _BaseLoopHost, _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.messages import with_transient_model_messages
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    pipeline = _make_pipeline()
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=StreamBus(),
+        context=UnifiedContext(user_message="quiz"),
+        client=object(),
+    )
+
+    completion_order: list[str] = []
+    started = 0
+    all_started = asyncio.Event()
+    gates = {f"raw-{i}": asyncio.Event() for i in range(4)}
+
+    async def _reverse_order_summarize(
+        *,
+        tool_name: str,
+        tool_result: str,
+        iteration: int,
+        stream: Any,
+        client: Any,
+    ) -> str:
+        nonlocal started
+        started += 1
+        if started == 4:
+            all_started.set()
+            gates["raw-3"].set()
+        await asyncio.wait_for(all_started.wait(), timeout=2.0)
+        await asyncio.wait_for(gates[tool_result].wait(), timeout=2.0)
+        completion_order.append(tool_result)
+        idx = int(tool_result.split("-")[1])
+        if idx > 0:
+            gates[f"raw-{idx - 1}"].set()
+        return f"summary:{tool_name}:{tool_result}"
+
+    pipeline._summarize_tool_result = _reverse_order_summarize  # type: ignore[method-assign]
+
+    img_0 = {"type": "image_url", "image_url": {"url": "data:image/png;base64,IMG0"}}
+    img_2 = {"type": "image_url", "image_url": {"url": "data:image/png;base64,IMG2"}}
+    base_outcome = DispatchOutcome(
+        sources=[{"type": "rag", "title": "doc-a"}],
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-0", "name": "rag", "content": "raw-0"},
+            {"role": "tool", "tool_call_id": "tc-err", "name": "web_search", "content": "err msg"},
+            {"role": "tool", "tool_call_id": "tc-1", "content": "raw-1"},
+            {"role": "tool", "tool_call_id": "tc-dup", "name": "rag", "content": "dup notice"},
+            {"role": "tool", "tool_call_id": "tc-2", "name": "paper_search", "content": "raw-2"},
+            {"role": "tool", "tool_call_id": "tc-skip", "name": "rag", "content": "skipped notice"},
+            {"role": "tool", "tool_call_id": "tc-3", "name": "rag", "content": "raw-3"},
+        ],
+        model_messages=[
+            {"role": "user", "content": [img_0], "_after_tool_call_id": "tc-0"},
+            {"role": "user", "content": [img_2], "_after_tool_call_id": "tc-2"},
+        ],
+        tool_metadata_by_id={"tc-0": {"kb": "kb-0"}, "tc-2": {"paper": "p-2"}},
+        terminate=True,
+        terminate_payload={"tool_name": "rag", "content": "done"},
+        pause=True,
+        pause_payload={"tool_name": "ask_user"},
+        pause_tool_call_id="tc-2",
+        tool_call_statuses={
+            "tc-0": "ok",
+            "tc-err": "error",
+            "tc-1": "ok",
+            "tc-dup": "duplicate",
+            "tc-2": "ok",
+            "tc-skip": "skipped",
+            "tc-3": "ok",
+        },
+    )
+    tool_calls = [
+        {"id": "tc-0", "name": "rag", "arguments": {}},
+        {"id": "tc-err", "name": "web_search", "arguments": {}},
+        {"id": "tc-1", "name": "fallback_tool", "arguments": {}},
+        {"id": "tc-dup", "name": "rag", "arguments": {}},
+        {"id": "tc-2", "name": "paper_search", "arguments": {}},
+        {"id": "tc-skip", "name": "rag", "arguments": {}},
+        {"id": "tc-3", "name": "rag", "arguments": {}},
+    ]
+
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+        outcome = asyncio.run(
+            asyncio.wait_for(host.dispatch_tools(iteration=2, tool_calls=tool_calls), timeout=2.0)
+        )
+
+    assert completion_order == ["raw-3", "raw-2", "raw-1", "raw-0"]
+    assert [m["tool_call_id"] for m in outcome.tool_messages] == [
+        "tc-0",
+        "tc-err",
+        "tc-1",
+        "tc-dup",
+        "tc-2",
+        "tc-skip",
+        "tc-3",
+    ]
+    assert [m["content"] for m in outcome.tool_messages] == [
+        "summary:rag:raw-0",
+        "err msg",
+        "summary:fallback_tool:raw-1",
+        "dup notice",
+        "summary:paper_search:raw-2",
+        "skipped notice",
+        "summary:rag:raw-3",
+    ]
+    assert outcome.sources == base_outcome.sources
+    assert outcome.model_messages == base_outcome.model_messages
+    assert outcome.tool_metadata_by_id == base_outcome.tool_metadata_by_id
+    assert outcome.tool_call_statuses == base_outcome.tool_call_statuses
+    assert outcome.terminate is True
+    assert outcome.terminate_payload == base_outcome.terminate_payload
+    assert outcome.pause is True
+    assert outcome.pause_payload == base_outcome.pause_payload
+    assert outcome.pause_tool_call_id == "tc-2"
+
+    merged = with_transient_model_messages(
+        [{"role": "assistant", "content": "", "tool_calls": tool_calls}, *outcome.tool_messages],
+        outcome.model_messages,
+    )
+    assert merged[-2:] == [
+        {"role": "user", "content": [img_0]},
+        {"role": "user", "content": [img_2]},
+    ]
+
+
+def test_explore_dispatch_isolates_single_summary_failure_and_tracks_concurrent_usage() -> None:
+    """Single-item failure degrades only that message to raw output without
+    disrupting sibling summaries, across both real ``_summarize_tool_result``
+    provider failures and unexpected exceptions; concurrent ``UsageTracker``
+    totals and breakdown remain exact."""
+    from deeptutor.agents.question.pipeline import _BaseLoopHost, _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    # Part A: Real _summarize_tool_result path with concurrent streams,
+    # duplicate tool names, one failing call, and UsageTracker verification.
+    pipeline = _make_pipeline()
+    baseline = _seed_baseline_usage(pipeline)
+    bus = _make_thinking_bus()
+
+    async def _create(**kwargs: Any):
+        user_msg = kwargs["messages"][1]["content"]
+        if "RAW_FAIL" in user_msg:
+            raise RuntimeError("upstream 503")
+        if "RAW_A" in user_msg:
+
+            async def _gen_a():
+                await asyncio.sleep(0)
+                yield _stream_chunk("Summary A.", usage=_usage_frame(10, 4))
+
+            return _gen_a()
+
+        async def _gen_c():
+            yield _stream_chunk("Summary C.", usage=_usage_frame(20, 6))
+
+        return _gen_c()
+
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=bus,  # type: ignore[arg-type]
+        context=UnifiedContext(user_message="quiz"),
+        client=_client_with_create(_create),
+    )
+    base_outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-a", "name": "rag", "content": "RAW_A"},
+            {"role": "tool", "tool_call_id": "tc-b", "name": "web_search", "content": "RAW_FAIL"},
+            {"role": "tool", "tool_call_id": "tc-c", "name": "rag", "content": "RAW_C"},
+        ],
+        tool_call_statuses={"tc-a": "ok", "tc-b": "ok", "tc-c": "ok"},
+    )
+    tool_calls = [
+        {"id": "tc-a", "name": "rag", "arguments": {}},
+        {"id": "tc-b", "name": "web_search", "arguments": {}},
+        {"id": "tc-c", "name": "rag", "arguments": {}},
+    ]
+
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+        outcome = asyncio.run(
+            asyncio.wait_for(host.dispatch_tools(iteration=1, tool_calls=tool_calls), timeout=2.0)
+        )
+
+    assert [m["content"] for m in outcome.tool_messages] == [
+        "Summary A.",
+        "RAW_FAIL",
+        "Summary C.",
+    ]
+    assert _usage_delta(baseline, _usage_snapshot(pipeline)) == (2, 30, 10, 40)
+    summarizer_rows = [
+        row for row in pipeline.usage.breakdown() if row["agent_name"] == "tool_summarizer"
+    ]
+    assert len(summarizer_rows) == 1
+    assert summarizer_rows[0]["stage"] == "tool:rag"
+    assert summarizer_rows[0]["calls"] == 2
+    assert summarizer_rows[0]["total_tokens"] == 40
+
+    # Three distinct reflection call_ids, two complete and one error.
+    states_by_call: dict[str, list[str | None]] = {}
+    for ev in bus.progress_events:
+        cid = str(ev["metadata"].get("call_id") or "")
+        states_by_call.setdefault(cid, []).append(ev["metadata"].get("call_state"))
+    assert len(states_by_call) == 3
+    assert sorted(states_by_call.values()) == [
+        ["running", "complete"],
+        ["running", "complete"],
+        ["running", "error"],
+    ]
+
+    # Part B: Unexpected Exception escaping _summarize_tool_result directly
+    # (both multi-item concurrent path and single-item fast path).
+    pipeline_b = _make_pipeline()
+    host_b = _ExploreLoopHost(
+        pipeline=pipeline_b,
+        stream=StreamBus(),
+        context=UnifiedContext(user_message="quiz"),
+        client=object(),
+    )
+
+    async def _raising_summarize(
+        *,
+        tool_name: str,
+        tool_result: str,
+        iteration: int,
+        stream: Any,
+        client: Any,
+    ) -> str:
+        if tool_result == "BOOM":
+            raise RuntimeError("unexpected summarizer crash")
+        return f"ok:{tool_result}"
+
+    pipeline_b._summarize_tool_result = _raising_summarize  # type: ignore[method-assign]
+
+    multi_outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-1", "name": "rag", "content": "A"},
+            {"role": "tool", "tool_call_id": "tc-2", "name": "rag", "content": "BOOM"},
+            {"role": "tool", "tool_call_id": "tc-3", "name": "rag", "content": "C"},
+        ],
+        tool_call_statuses={"tc-1": "ok", "tc-2": "ok", "tc-3": "ok"},
+    )
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=multi_outcome)):
+        res_multi = asyncio.run(
+            host_b.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": f"tc-{i}", "name": "rag", "arguments": {}} for i in (1, 2, 3)],
+            )
+        )
+    assert [m["content"] for m in res_multi.tool_messages] == ["ok:A", "BOOM", "ok:C"]
+
+    single_outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-only", "name": "rag", "content": "BOOM"}
+        ],
+        tool_call_statuses={"tc-only": "ok"},
+    )
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=single_outcome)):
+        res_single = asyncio.run(
+            host_b.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": "tc-only", "name": "rag", "arguments": {}}],
+            )
+        )
+    assert res_single.tool_messages[0]["content"] == "BOOM"
+
+
+def test_explore_dispatch_cancellation_drains_stream_close_and_skips_queued_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """External ``CancelledError`` cancels active sibling summaries, lets an
+    active stream's ``finally`` async ``close()`` finish without double-cancel,
+    prevents semaphore-queued tasks from starting, and propagates cancellation."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+    from deeptutor.agents.question.pipeline import _BaseLoopHost, _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+
+    monkeypatch.setattr(pipeline_mod, "TOOL_SUMMARIZER_MAX_CONCURRENCY", 2)
+
+    async def _run() -> None:
+        pipeline = _make_pipeline()
+        baseline = _seed_baseline_usage(pipeline)
+        bus = _make_thinking_bus()
+
+        fast_in_read = asyncio.Event()
+        slow_in_read = asyncio.Event()
+        create_calls = 0
+
+        class _FastCancelStream:
+            def __init__(self) -> None:
+                self.closed = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                fast_in_read.set()
+                await asyncio.Event().wait()
+                raise AssertionError("unreachable")
+
+            async def close(self) -> None:
+                self.closed = True
+
+        class _SlowCloseStream:
+            def __init__(self) -> None:
+                self.close_started = False
+                self.close_completed = False
+                self.close_cancelled = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                slow_in_read.set()
+                await asyncio.Event().wait()
+                raise AssertionError("unreachable")
+
+            async def close(self) -> None:
+                self.close_started = True
+                try:
+                    # Yield across multiple ticks so a duplicate cancel from
+                    # dispatch_tools would interrupt cleanup if not guarded.
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    self.close_completed = True
+                except asyncio.CancelledError:
+                    self.close_cancelled = True
+                    raise
+
+        fast_stream = _FastCancelStream()
+        slow_stream = _SlowCloseStream()
+
+        async def _create(**kwargs: Any):
+            nonlocal create_calls
+            create_calls += 1
+            user_msg = kwargs["messages"][1]["content"]
+            if "ITEM_0" in user_msg:
+                return fast_stream
+            if "ITEM_1" in user_msg:
+                return slow_stream
+            raise AssertionError("queued semaphore task should never start after cancellation")
+
+        host = _ExploreLoopHost(
+            pipeline=pipeline,
+            stream=bus,  # type: ignore[arg-type]
+            context=UnifiedContext(user_message="quiz"),
+            client=_client_with_create(_create),
+        )
+        base_outcome = DispatchOutcome(
+            tool_messages=[
+                {"role": "tool", "tool_call_id": f"tc-{i}", "name": "rag", "content": f"ITEM_{i}"}
+                for i in range(4)
+            ],
+            tool_call_statuses={f"tc-{i}": "ok" for i in range(4)},
+        )
+        tool_calls = [{"id": f"tc-{i}", "name": "rag", "arguments": {}} for i in range(4)]
+
+        with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+            dispatch_task = asyncio.create_task(
+                host.dispatch_tools(iteration=1, tool_calls=tool_calls)
+            )
+            try:
+                await asyncio.wait_for(fast_in_read.wait(), timeout=2.0)
+                await asyncio.wait_for(slow_in_read.wait(), timeout=2.0)
+                dispatch_task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(dispatch_task, timeout=2.0)
+            finally:
+                if not dispatch_task.done():
+                    dispatch_task.cancel()
+                    await asyncio.gather(dispatch_task, return_exceptions=True)
+
+        assert create_calls == 2
+        assert fast_stream.closed is True
+        assert slow_stream.close_started is True
+        assert slow_stream.close_completed is True
+        assert slow_stream.close_cancelled is False
+        assert len(bus.progress_events) == 2
+        assert all(ev["metadata"].get("call_state") == "running" for ev in bus.progress_events)
+        assert _usage_delta(baseline, _usage_snapshot(pipeline)) == (0, 0, 0, 0)
+
+    asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
 # Backward-compat helpers that still need to exist for legacy callers
 # ---------------------------------------------------------------------------
 
