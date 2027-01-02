@@ -34,7 +34,7 @@
       "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
     },
     "dashboard.py": {
-      "sha256": "2a8af42596b98dbfcca6a8d2005ca1f36948c7b86520b317d401d81aaf5de64f"
+      "sha256": "b26f14f4e1b3fe9a72c77e94c575ed3cae9ade5f1dad0b606b74e6e3462f09bb"
     },
     "feedback.py": {
       "sha256": "cfaaefb0c6a96595e26bccdfb4f051b23e394275c25d7e94167ac9a8b50304c6"
@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "90dba3ff0e002cf3637a525ad8b67c6097486cb271ffc254026586a9b75ed99c"
+      "sha256": "69b0b2b65dd0ea60b4a1941821aa953312fb6d8f91fb3303c2041edfcabda81c"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -1540,6 +1540,14 @@
       {
         "path": "/topics/{path_id}/sources",
         "name": "edit_topic_sources",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/archive",
+        "name": "archive_topic",
         "kind": "http",
         "methods": [
           "PUT"

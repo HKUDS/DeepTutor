@@ -477,7 +477,7 @@ class SpacedRepetitionScheduler:
 
     def get_due_tasks(self, progress: LearningProgress, max_tasks: int = 5) -> list[ReviewTask]:
         now = time.time()
-        due = [t for t in progress.review_queue if t.due_at <= now]
+        due = [t for t in progress.active_review_queue if t.due_at <= now]
         due.sort(key=lambda t: review_sort_key(t, now=now))
         return due[:max_tasks]
 

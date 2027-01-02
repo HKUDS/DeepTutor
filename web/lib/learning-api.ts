@@ -522,6 +522,7 @@ export interface TopicReview {
 }
 
 export interface MasteryReviewSettings {
+  paused: boolean;
   desired_retention: number;
   scope: "path";
   strategy?: ReviewStrategy | null;
@@ -551,7 +552,9 @@ export interface MasteryTopic extends LearningOrigin {
   path_id: string;
   name: string;
   metadata: TopicMetadata;
-  /** Name of the folder in ``metadata.folder_id``; "" when Uncategorized. */
+  /** Memberships travel with the topic for the learning sidebar. */
+  folders?: Pick<MasteryFolder, "folder_id" | "name">[];
+  /** First membership for single-folder clients. */
   folder_name?: string;
   sources: TopicSource[];
   path_revision: number;
@@ -681,8 +684,8 @@ export interface CreateTopicInput extends Omit<GenerateTopicInput, "name"> {
   emoji?: string;
   /** Empty when the outline is to be designed in the goal's first session. */
   modules: ModuleInit[];
-  /** Folder to file the new path in; "" means Uncategorized. */
-  folder_id?: string;
+  /** Empty selection means Uncategorized. */
+  folder_ids?: string[];
 }
 
 /** Mirrors deeptutor/learning/models.py LearnerProfile. */
@@ -814,18 +817,33 @@ export function fetchMasteryTopic(
   );
 }
 
+export function setMasteryTopicArchived(
+  pathId: string,
+  archived: boolean,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/archive`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    },
+    "update topic archive status",
+  );
+}
+
 export function updateMasteryReviewSettings(
   pathId: string,
-  desiredRetention: number,
+  settings: { desired_retention: number } | { paused: boolean },
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/review-settings`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ desired_retention: desiredRetention }),
+      body: JSON.stringify(settings),
     },
-    "update review target",
+    "update review settings",
   );
 }
 
@@ -1082,17 +1100,17 @@ export function deleteMasteryFolder(
   );
 }
 
-/** File a path into a folder ("" = Uncategorized); its learning state is untouched. */
-export function moveMasteryTopicToFolder(
+/** Replace only the topic's folder memberships. */
+export function setMasteryTopicFolders(
   pathId: string,
-  folderId: string,
+  folderIds: string[],
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/folder`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder_id: folderId }),
+      body: JSON.stringify({ folder_ids: folderIds }),
     },
     "move topic",
   );

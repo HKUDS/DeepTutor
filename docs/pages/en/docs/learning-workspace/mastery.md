@@ -8,6 +8,12 @@ For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-scho
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 
+## Keep a topic in several folders
+
+For a topic you study in two courses, select both folders when you create it. Use **Folders** on the card or the topic page to change the selection. Each folder opens the same path, with the same conversations, progress and review schedule.
+
+**All topics** shows the path once. The learning sidebar also lists it once under **All** and in each selected folder under **Mastery Path**. Removing one folder leaves the others intact. With no folders left, the path appears under **Uncategorized**.
+
 ## Follow one topic until it is recorded
 
 1. Open **Learning → Mastery Path** and create a **New mastery goal**.
@@ -63,6 +69,12 @@ Each answer still uses its original assessment rules and updates the relevant kn
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.
+
+## Archive a topic or pause reviews
+
+Choose **Archive** from the topic card menu to hide it from the active list. Open **Archived topics** to study it or choose **Restore**. Its folder, conversations and progress stay with it. Archiving suspends scheduled reviews. Restoring a topic brings back its original schedule unless you had already paused reviews.
+
+Choose **Pause reviews** from the card menu or the topic’s **Review plan** to stop reminders. You can still study manually. **Resume reviews** keeps the original schedule, so overdue points appear immediately.
 
 ## How a result is recorded
 

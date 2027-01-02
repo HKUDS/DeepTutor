@@ -3505,6 +3505,20 @@
             "title": "Folder Id",
             "type": "string"
           },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
+          },
           "goal": {
             "maxLength": 2000,
             "minLength": 1,
@@ -9662,13 +9676,27 @@
         "type": "object"
       },
       "MoveTopicFolderRequest": {
-        "description": "File a path into a folder; an empty folder_id means Uncategorized.",
+        "description": "Replace memberships. Legacy clients can still send a single folder_id.",
         "properties": {
           "folder_id": {
             "default": "",
             "maxLength": 64,
             "title": "Folder Id",
             "type": "string"
+          },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
           }
         },
         "title": "MoveTopicFolderRequest",
@@ -12781,18 +12809,33 @@
         "type": "object"
       },
       "ReviewSettingsRequest": {
-        "description": "A per-path recall target; higher values schedule shorter intervals.",
+        "description": "Update either setting independently without rescheduling on pause or resume.",
         "properties": {
           "desired_retention": {
-            "maximum": 0.99,
-            "minimum": 0.7,
-            "title": "Desired Retention",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.7,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Retention"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
           }
         },
-        "required": [
-          "desired_retention"
-        ],
         "title": "ReviewSettingsRequest",
         "type": "object"
       },
@@ -15010,6 +15053,19 @@
           "enabled_optional_tools"
         ],
         "title": "ToolsListResponse",
+        "type": "object"
+      },
+      "TopicArchiveRequest": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "title": "TopicArchiveRequest",
         "type": "object"
       },
       "TopicFolderRequest": {
@@ -37379,7 +37435,7 @@
     },
     "/api/mastery-paths/folders/{folder_id}": {
       "delete": {
-        "description": "Delete a folder. Its paths move to Uncategorized; none are deleted.",
+        "description": "Delete a folder and only its memberships. Other folders and paths remain.",
         "operationId": "delete_topic_folder_api_mastery_paths_folders__folder_id__delete",
         "parameters": [
           {
@@ -39184,6 +39240,16 @@
         "operationId": "list_topics_api_mastery_paths_topics_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -39517,6 +39583,88 @@
           }
         },
         "summary": "Get Topic",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/archive": {
+      "put": {
+        "operationId": "archive_topic_api_mastery_paths_topics__path_id__archive_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Topic",
         "tags": [
           "mastery-path"
         ]
