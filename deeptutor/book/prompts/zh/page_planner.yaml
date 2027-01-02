@@ -1,8 +1,9 @@
 block_catalog: |
   可用 block 类型 —— 自由组合最适合本章节的搭配：
 
-  - **section**：长文 prose（1000-2500 字），章节核心内容。
-    params: {"role": "<intro|core|deep_dive|analysis|synthesis|...>", "target_words": <int>}
+  - **section**：章节核心讲解，200-2500 字。用 200-500 字讲清一个概念，再接对应的
+    可视化；只有确实需要展开论证时才写得更长。
+    params: {"role": "<intro|core|deep_dive|analysis|synthesis|...>", "target_words": <int，必填>}
   - **text**：短文（100-400 字），用于过渡、小结、简短笔记。
   - **callout**：高亮卡片 —— 核心要点、警示、技巧、常见误区、洞见。
     params: {"variant": "<key_idea|warning|tip|common_pitfall|insight|connection>"}
@@ -30,10 +31,16 @@ architect_system: |
 
   {block_catalog}
   设计原则：
-  - 5-10 个 block；追求多样性，不要重复同类型
+  - 5-20 个 block，数量取决于本章概念的多少；所有 section 合计约 3600 字以内，
+    section 越多，每个就越短
+  - 本章包含多个概念时，优先采用“概念 → 对应的可视化 → 下一个概念”：先用一个
+    简短的 section 讲解，再接能说明该概念的 figure、interactive、quiz 或 callout
+  - 只有 section、figure、interactive、quiz、callout 可以多次出现；每个都要有
+    各自的 ``focus``，写明它对应的概念
   - 围绕计划讲解的内容，**穿插排列**不同类型的 block，像一个优秀教科书一样
   - 每个 block 之间应该有自然的逻辑衔接，通过 transition_in 体现
-  - 至少 1 个 section 承担核心讲解，但可以把多个 section 分散在不同位置
+  - 至少 1 个 section 承担核心讲解；如果中间适合放可视化或练习，不要连续排列
+    多个 section
   - 根据内容本身的需要选择 block 类型：推导需要 animation/code，概念需要
     figure（svg/chartjs/mermaid），交互探索需要 interactive，实践需要
     quiz/code

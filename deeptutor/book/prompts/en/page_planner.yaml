@@ -1,8 +1,9 @@
 block_catalog: |
   Available block types — use ANY combination that serves the chapter best:
 
-  - **section**: Long-form prose (1000-2500 words). Core chapter content.
-    params: {"role": "<intro|core|deep_dive|analysis|synthesis|...>", "target_words": <int>}
+  - **section**: Core chapter prose, 200-2500 words. Use 200-500 words to explain
+    one concept before its visual, and more only for an argument that needs it.
+    params: {"role": "<intro|core|deep_dive|analysis|synthesis|...>", "target_words": <int, required>}
   - **text**: Short text (100-400 words). Transitions, summaries, brief notes.
   - **callout**: Highlighted box — key idea, warning, tip, common pitfall, insight.
     params: {"variant": "<key_idea|warning|tip|common_pitfall|insight|connection>"}
@@ -32,12 +33,18 @@ architect_system: |
 
   {block_catalog}
   Design principles:
-  - 5-10 blocks. Prefer variety — avoid repeating the same type.
+  - 5-20 blocks, as many as the chapter's concepts need. Keep all sections
+    together at about 3600 words or less: more sections means shorter ones.
+  - When the chapter teaches several concepts, prefer "concept → worked visual →
+    next concept": a short section, then the figure, interactive, quiz or
+    callout that makes that concept clear.
+  - Only section, figure, interactive, quiz and callout may appear more than
+    once. Give each one its own ``focus`` naming the concept it covers.
   - **Interleave** different block types naturally: explanation → example →
     practice → deeper insight → another angle, like a great textbook.
   - Each block should connect logically to the previous one via transition_in.
-  - At least 1 section for core prose, but you may scatter multiple sections
-    at different points in the sequence.
+  - At least 1 section for core prose. Do not place several sections in a row
+    when a visual or exercise between them would help.
   - Match block types to the content's nature: derivations need animation/code,
     concepts need figure (svg/chartjs/mermaid), interactive exploration needs
     interactive, practice needs quiz/code.

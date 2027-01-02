@@ -8,6 +8,9 @@ user_template: |
   Chapter: {chapter_title}
   Summary: {chapter_summary}
   Objectives: {objectives_inline}
-  Callout variant: {variant} ({label})
+  Callout variant: {variant} ({label}){focus_clause}
 
   Write the callout body.
+
+# Quoted on purpose: the clause starts on its own line of the user message.
+focus_clause: "\nThis callout covers only: {focus}"

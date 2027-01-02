@@ -35,6 +35,8 @@ class CalloutGenerator(BlockGenerator):
         chapter_summary = params.get("chapter_summary", ctx.chapter.summary)
         objectives = params.get("objectives") or ctx.chapter.learning_objectives
 
+        focus = str(params.get("focus") or "").strip()
+
         prompts = load_book_prompts("callout", ctx.language)
         none_label = "(无)" if ctx.language == "zh" else "(none)"
         user_prompt = get_book_prompt(prompts, "user_template").format(
@@ -43,6 +45,11 @@ class CalloutGenerator(BlockGenerator):
             objectives_inline="; ".join(objectives) or none_label,
             variant=variant,
             label=label,
+            focus_clause=(
+                get_book_prompt(prompts, "focus_clause").rstrip().format(focus=focus)
+                if focus
+                else ""
+            ),
         )
         body = await llm_text(
             user_prompt=user_prompt,
