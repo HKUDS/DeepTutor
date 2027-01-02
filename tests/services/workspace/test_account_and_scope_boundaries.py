@@ -104,6 +104,65 @@ def test_knowledge_library_lists_only_the_viewing_workspace(account, monkeypatch
         knowledge.library_request.reset(request)
 
 
+def test_knowledge_library_includes_mounted_account_resources(account):
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.services.workspace import knowledge
+
+    knowledge_access.current_kb_manager().register_connected_entry(
+        "account-notes", {"type": "obsidian", "vault_path": "/unused-account"}
+    )
+    with workspace_context(""):
+        knowledge_access.current_kb_manager().register_connected_entry(
+            "unmounted-notes", {"type": "obsidian", "vault_path": "/unused-unmounted"}
+        )
+    workspace_id = account.create_workspace("Research")["workspace_id"]
+    with workspace_context(workspace_id):
+        knowledge_access.current_kb_manager().register_connected_entry(
+            "workspace-notes", {"type": "obsidian", "vault_path": "/unused-workspace"}
+        )
+    other_id = account.create_workspace("Other")["workspace_id"]
+    with workspace_context(other_id):
+        knowledge_access.current_kb_manager().register_connected_entry(
+            "other-notes", {"type": "obsidian", "vault_path": "/unused-other"}
+        )
+
+    account_kb_id = knowledge.qualified_kb_id("account-notes")
+    unmounted_kb_id = knowledge.qualified_kb_id("unmounted-notes")
+    workspace_kb_id = knowledge.qualified_kb_id("workspace-notes", workspace_id)
+    other_kb_id = knowledge.qualified_kb_id("other-notes", other_id)
+    account.update_workspace(
+        workspace_id,
+        resources={"knowledge_bases": [account_kb_id, workspace_kb_id]},
+    )
+
+    catalog_ids = {row["id"] for row in knowledge.knowledge_catalog()}
+    assert {account_kb_id, unmounted_kb_id, workspace_kb_id, other_kb_id} <= catalog_ids
+
+    request = knowledge.library_request.set(True)
+    try:
+        account_resource = knowledge_access.resolve_kb(account_kb_id)
+        assert account_resource.id == account_kb_id
+
+        token = knowledge.library_viewer.set(workspace_id)
+        try:
+            visible = knowledge_access.list_visible_knowledge_bases()
+        finally:
+            knowledge.library_viewer.reset(token)
+        assert {row["id"] for row in visible} == {account_kb_id, workspace_kb_id}
+        assert {row["id"]: row["provenance_label"] for row in visible}[
+            account_kb_id
+        ] == "Account library"
+
+        token = knowledge.library_viewer.set("")
+        try:
+            visible = knowledge_access.list_visible_knowledge_bases()
+        finally:
+            knowledge.library_viewer.reset(token)
+        assert {row["id"] for row in visible} == {account_kb_id, unmounted_kb_id}
+    finally:
+        knowledge.library_request.reset(request)
+
+
 def test_learning_journal_moves_with_workspace_data(account):
     from deeptutor.services.path_service import get_path_service
     from deeptutor.services.workspace.data_migration import FEATURES, _feature_path
