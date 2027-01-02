@@ -14,7 +14,9 @@ export type PreviewKind =
   | "pdf"
   | "image"
   | "video"
+  | "audio"
   | "svg"
+  | "html"
   | "markdown"
   | "code"
   | "text"
@@ -91,6 +93,16 @@ const RASTER_IMAGE_EXTS = new Set([
   ".avif",
 ]);
 export const VIDEO_EXTS: ReadonlySet<string> = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+export const AUDIO_MIME_BY_EXT: ReadonlyMap<string, string> = new Map([
+  [".mp3", "audio/mpeg"],
+  [".wav", "audio/wav"],
+  [".m4a", "audio/mp4"],
+  [".aac", "audio/aac"],
+  [".ogg", "audio/ogg"],
+  [".oga", "audio/ogg"],
+  [".opus", "audio/ogg"],
+  [".flac", "audio/flac"],
+]);
 
 /** Heuristic: does *source* refer to an image we can render via <img>? */
 function isImage(source: FilePreviewSource, ext: string): boolean {
@@ -111,7 +123,15 @@ export function previewKindFor(source: FilePreviewSource): PreviewKind {
   if (ext === ".pdf" || mime === "application/pdf") return "pdf";
   if (ext === ".svg" || mime === "image/svg+xml") return "svg";
   if (isImage(source, ext)) return "image";
+  // An audio MIME wins over containers that can hold either (.webm, .mp4).
+  if (mime.startsWith("audio/")) return "audio";
   if (VIDEO_EXTS.has(ext) || mime.startsWith("video/")) return "video";
+  if (AUDIO_MIME_BY_EXT.has(ext)) return "audio";
+  // HTML gets its own renderer: static by default, with an explicit
+  // opt-in to run its scripts in an opaque-origin sandbox (#3604). This
+  // must precede the code-language check, which maps .html to markup.
+  if (ext === ".html" || ext === ".htm" || mime === "text/html")
+    return "html";
   if (MARKDOWN_EXTS.has(ext) || mime === "text/markdown") return "markdown";
   if (
     DOCX_EXTS.has(ext) ||

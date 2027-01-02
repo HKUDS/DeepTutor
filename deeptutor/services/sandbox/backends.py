@@ -32,6 +32,7 @@ from deeptutor.services.sandbox.spec import (
     ExecResult,
     IsolationLevel,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 
 class SandboxBackend:
@@ -80,7 +81,8 @@ class RunnerSidecarBackend(SandboxBackend):
         self._base_url = base_url.rstrip("/")
         self._connect_timeout_s = connect_timeout_s
 
-    async def exec(self, request: ExecRequest) -> ExecResult:
+    async def _exec_with_health(self, request: ExecRequest) -> tuple[ExecResult, bool]:
+        """Run *request* and report whether a transport/5xx failure occurred."""
         payload = {
             # Both spellings travel. A runner that understands ``argv`` prefers
             # it and runs without a shell; an older image ignores the unknown
@@ -116,15 +118,40 @@ class RunnerSidecarBackend(SandboxBackend):
                 resp = await client.post(f"{self._base_url}/exec", json=payload)
                 resp.raise_for_status()
                 data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            if 500 <= exc.response.status_code < 600:
+                return (
+                    ExecResult(error=f"runner unavailable: {type(exc).__name__}: {exc}"),
+                    True,
+                )
+            return (
+                ExecResult(error=f"runner request error: {type(exc).__name__}: {exc}"),
+                False,
+            )
+        except httpx.TransportError as exc:
+            return (
+                ExecResult(error=f"runner unavailable: {type(exc).__name__}: {exc}"),
+                True,
+            )
         except httpx.HTTPError as exc:
-            return ExecResult(error=f"runner unavailable: {type(exc).__name__}: {exc}")
-        return ExecResult(
-            stdout=str(data.get("stdout", "")),
-            stderr=str(data.get("stderr", "")),
-            exit_code=int(data.get("exit_code", 0)),
-            timed_out=bool(data.get("timed_out", False)),
-            error=str(data.get("error", "")),
+            return (
+                ExecResult(error=f"runner request error: {type(exc).__name__}: {exc}"),
+                False,
+            )
+        return (
+            ExecResult(
+                stdout=str(data.get("stdout", "")),
+                stderr=str(data.get("stderr", "")),
+                exit_code=int(data.get("exit_code", 0)),
+                timed_out=bool(data.get("timed_out", False)),
+                error=str(data.get("error", "")),
+            ),
+            False,
         )
+
+    async def exec(self, request: ExecRequest) -> ExecResult:
+        result, _ = await self._exec_with_health(request)
+        return result
 
     async def health(self) -> tuple[bool, str]:
         try:
@@ -255,6 +282,7 @@ class BwrapBackend(SandboxBackend):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=sys.platform != "win32",
+                **no_window_kwargs(),
             )
         except FileNotFoundError:
             return ExecResult(error="bwrap not found on host")
@@ -290,8 +318,10 @@ class RestrictedSubprocessBackend(SandboxBackend):
 
     # USERPROFILE/TEMP/TMP are the Windows HOME/TMPDIR: without them Path.home()
     # raises, "~" stays unexpanded, and temp files land in C:\Windows\Temp.
+    # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+    # Microsoft Store drop a "%SystemDrive%" folder into the workdir.
     _SAFE_ENV_KEYS = (
-        *("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"),
+        *("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMDRIVE", "SYSTEMROOT"),
         *("USERPROFILE", "TEMP", "TMP"),
     )
 
@@ -380,6 +410,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
             elif sys.platform == "win32":
                 process = await asyncio.create_subprocess_exec(
@@ -393,6 +424,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
             else:
                 process = await asyncio.create_subprocess_shell(
@@ -402,6 +434,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
         except Exception as exc:
             return ExecResult(error=f"{type(exc).__name__}: {exc}")
@@ -482,6 +515,7 @@ async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
             "/F",
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
+            **no_window_kwargs(),
         )
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(killer.wait(), timeout=5.0)

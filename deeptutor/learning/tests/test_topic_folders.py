@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers.mastery_path import router
+from deeptutor.learning.models import LearningProgress, TopicMetadata
 from deeptutor.learning.storage import LearningStore
 
 BASE = "/api/mastery-paths"
@@ -168,7 +169,42 @@ def test_topic_payload_names_its_folder(client):
     assert client.get(f"{BASE}/topics/{filed['path_id']}").json()["folder_name"] == ""
 
 
-def test_existing_database_gains_folder_column(tmp_path):
+def test_pin_only_changes_atlas_metadata(client, tmp_path):
+    created = _create_topic(client, "Decorators")
+    path_id = created["path_id"]
+    assert created["metadata"]["pinned"] is False
+    url = f"{BASE}/topics/{path_id}"
+    before = client.get(url).json()
+    for _ in range(2):
+        assert client.put(f"{url}/pin", json={"pinned": True}).json() == {"pinned": True}
+    [listed] = client.get(f"{BASE}/topics").json()["topics"]
+    assert listed["metadata"] == {**before["metadata"], "pinned": True}
+    for field in ("updated_at", "path_revision", "map", "reviews"):
+        assert listed[field] == before[field]
+
+    # Filing and source edits must leave the pin in place.
+    folder = _create_folder(client, "Python")
+    moved = client.put(f"{url}/folder", json={"folder_id": folder["folder_id"]}).json()
+    assert moved["metadata"]["pinned"]
+    edited = client.put(f"{url}/sources", json={"sources": []}).json()
+    assert edited["metadata"]["pinned"]
+    other = LearningStore(root=tmp_path / "other")
+    other.save(LearningProgress(book_id=path_id, name="Another workspace"))
+    assert not other.put_topic(TopicMetadata(path_id=path_id), []).metadata.pinned
+    assert other.set_topic_pinned(path_id, False)
+    assert client.get(url).json()["metadata"]["pinned"]
+    assert client.put(f"{url}/pin", json={"pinned": False}).status_code == 200
+    assert not client.get(url).json()["metadata"]["pinned"]
+
+
+def test_pin_requires_an_existing_topic_and_boolean(client):
+    url = f"{BASE}/topics/topic_missing/pin"
+    assert client.put(url, json={"pinned": True}).status_code == 404
+    for body in ({}, {"pinned": "false"}, {"pinned": 1}):
+        assert client.put(url, json=body).status_code == 422
+
+
+def test_existing_database_gains_organization_columns(tmp_path):
     db_path = tmp_path / LearningStore._DB_FILENAME
     with sqlite3.connect(db_path) as conn:
         conn.executescript(
@@ -183,12 +219,109 @@ def test_existing_database_gains_folder_column(tmp_path):
                 map_seed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
                 created_at REAL NOT NULL, updated_at REAL NOT NULL
             );
+            INSERT INTO mastery_topic_meta (path_id, created_at, updated_at)
+            VALUES ('legacy', 1, 2);
             """
         )
 
     store = LearningStore(root=tmp_path)
 
     with sqlite3.connect(store.db_path) as conn:
+        assert conn.execute("SELECT * FROM mastery_topic_memberships").fetchall() == []
         columns = {row[1] for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")}
-    assert "folder_id" in columns
+        assert conn.execute(
+            "SELECT pinned, updated_at FROM mastery_topic_meta WHERE path_id = 'legacy'"
+        ).fetchone() == (0, 2)
+    assert "pinned" in columns
     assert store.list_topic_folders() == []
+
+
+def test_multi_folder_creation_replace_and_delete_keep_one_path(client, tmp_path):
+    a = _create_folder(client, "Agents")["folder_id"]
+    b = _create_folder(client, "RAG")["folder_id"]
+    topic = _create_topic(client, "LangChain", folder_ids=[a, b, a])
+    path = topic["path_id"]
+    store = LearningStore(root=tmp_path)
+    store.bind_session(path, "study")
+    before = store.load(path)
+    url = f"{BASE}/topics/{path}"
+    assert topic["folders"] == [{"folder_id": a, "name": "Agents"}, {"folder_id": b, "name": "RAG"}]
+    assert topic["metadata"]["folder_id"] == a
+    assert topic["folder_name"] == "Agents"
+    assert [row["path_count"] for row in client.get(f"{BASE}/folders").json()["folders"]] == [1, 1]
+    [listed] = client.get(f"{BASE}/topics").json()["topics"]
+    assert listed["folders"] == topic["folders"]
+    assert (
+        client.put(url + "/folder", json={"folder_ids": [a]}).json()["folders"]
+        == topic["folders"][:1]
+    )
+    assert client.put(url + "/folder", json={"folder_ids": [b, a]}).status_code == 200
+    assert client.delete(f"{BASE}/folders/{a}").status_code == 200
+    remaining = client.get(url).json()
+    assert remaining["folders"] == [{"folder_id": b, "name": "RAG"}]
+    assert remaining["folder_name"] == "RAG"
+    assert client.delete(f"{BASE}/folders/{b}").status_code == 200
+    assert client.get(url).json()["folders"] == []
+    assert _listed_folder_ids(client) == {path: ""}
+    assert store.list_session_ids(path) == ["study"]
+    assert store.load(path) == before
+
+
+def test_rejected_folder_selection_is_atomic(client, tmp_path):
+    folder_id = _create_folder(client, "Local")["folder_id"]
+    other = LearningStore(root=tmp_path / "other").create_topic_folder("Other")
+    path = _create_topic(client, "Existing", folder_ids=[folder_id])["path_id"]
+    bad = {"folder_ids": [folder_id, other.folder_id]}
+    assert (
+        client.post(f"{BASE}/topics", json={"name": "New", "goal": "Learn", **bad}).status_code
+        == 404
+    )
+    url = f"{BASE}/topics/{path}/folder"
+    assert client.put(url, json=bad).status_code == 404
+    assert client.put(url, json={"folder_ids": [""]}).status_code == 422
+    assert client.put(url, json={"folder_id": folder_id, "folder_ids": []}).status_code == 422
+    assert _listed_folder_ids(client) == {path: folder_id}
+    assert client.put(url, json={"folder_ids": []}).json()["folders"] == []
+
+
+def test_memberships_migrate_once_and_rollback_together(client, tmp_path):
+    from deeptutor.learning.storage import _initialized_db_paths
+
+    folder_id = _create_folder(client, "Legacy")["folder_id"]
+    path, loose, dangling = [_create_topic(client, name)["path_id"] for name in ("A", "B", "C")]
+    db = LearningStore(root=tmp_path).db_path
+    with sqlite3.connect(db) as conn:
+        conn.executescript("""
+            DROP TABLE mastery_topic_memberships;
+            DELETE FROM mastery_schema_migrations WHERE name = 'mastery_topic_memberships_v1';
+            ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT '';
+            CREATE TRIGGER fail_marker BEFORE INSERT ON mastery_schema_migrations
+                WHEN NEW.name = 'mastery_topic_memberships_v1'
+                BEGIN SELECT RAISE(ABORT, 'marker failed'); END;
+        """)
+        conn.executemany(
+            "UPDATE mastery_topic_meta SET folder_id=? WHERE path_id=?",
+            [(folder_id, path), ("gone", dangling)],
+        )
+
+    _initialized_db_paths.discard(db.resolve())
+    with pytest.raises(sqlite3.IntegrityError, match="marker failed"):
+        LearningStore(root=tmp_path).list_topic_folders()
+    with sqlite3.connect(db) as conn:
+        assert not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='mastery_topic_memberships'"
+        ).fetchone()
+        conn.execute("DROP TRIGGER fail_marker")
+
+    assert _listed_folder_ids(client) == {path: folder_id, loose: "", dangling: ""}
+    assert client.put(f"{BASE}/topics/{path}/folder", json={"folder_ids": []}).status_code == 200
+    _initialized_db_paths.discard(db.resolve())
+    assert _listed_folder_ids(client) == {path: "", loose: "", dangling: ""}
+    with sqlite3.connect(db) as conn:
+        assert (
+            conn.execute(
+                "SELECT folder_id FROM mastery_topic_meta WHERE path_id=?", (path,)
+            ).fetchone()[0]
+            == folder_id
+        )
+        assert conn.execute("SELECT COUNT(*) FROM mastery_topic_memberships").fetchone()[0] == 0

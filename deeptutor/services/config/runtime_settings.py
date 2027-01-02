@@ -17,6 +17,13 @@ from deeptutor.services.path_service import get_path_service
 
 from .catalog_lock import catalog_lock
 from .image_description import normalize_image_description_model
+from .mineru_backends import (
+    MINERU_DEFAULT_LOCAL_BACKEND,
+    MINERU_MODE_CLOUD,
+    MINERU_MODE_LOCAL,
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from .origins import normalize_origins
 
 logger = logging.getLogger(__name__)
@@ -57,6 +64,13 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # Bounds are in HARNESS_LIMIT_RANGES. Edited in Settings → Model
     # configuration and read per call, so a change needs no restart.
     "llm_stream_idle_timeout_seconds": 90,
+    # The other three limits of one HTTP request — opening the connection,
+    # sending the request, and waiting for a free pooled connection. Only
+    # providers that make their own HTTP calls read them; SDK-backed ones keep
+    # the timeouts their SDK picks.
+    "llm_connect_timeout_seconds": 60,
+    "llm_write_timeout_seconds": 60,
+    "llm_pool_timeout_seconds": 60,
     "llm_chat_max_retries": 2,
     "llm_task_max_retries": 8,
     "imagegen_timeout_seconds": 300,
@@ -135,6 +149,9 @@ CHAT_ATTACHMENT_CHARS_RANGE = (10_000, 5_000_000)
 
 HARNESS_LIMIT_RANGES: dict[str, tuple[int, int]] = {
     "llm_stream_idle_timeout_seconds": (30, 1800),
+    "llm_connect_timeout_seconds": (5, 300),
+    "llm_write_timeout_seconds": (5, 300),
+    "llm_pool_timeout_seconds": (5, 300),
     "llm_chat_max_retries": (0, 10),
     "llm_task_max_retries": (0, 10),
     "imagegen_timeout_seconds": (30, 3600),
@@ -191,14 +208,11 @@ DEFAULT_INTEGRATIONS_SETTINGS: dict[str, Any] = {
 DOCUMENT_PARSING_SETTINGS_NAME = "document_parsing"
 _LEGACY_DOCUMENT_PARSING_SETTINGS_NAME = "mineru"
 
-MINERU_MODE_LOCAL = "local"
-MINERU_MODE_CLOUD = "cloud"
 _MINERU_MODES = frozenset({MINERU_MODE_LOCAL, MINERU_MODE_CLOUD})
 
 DOCLING_MODE_LOCAL = "local"
 DOCLING_MODE_REMOTE = "remote"
 _DOCLING_MODES = frozenset({DOCLING_MODE_LOCAL, DOCLING_MODE_REMOTE})
-_MINERU_MODEL_VERSIONS = frozenset({"pipeline", "vlm"})
 _MINERU_DOWNLOAD_SOURCES = frozenset({"huggingface", "modelscope"})
 
 DOCUMENT_PARSING_ENGINE_TEXT_ONLY = "text_only"
@@ -248,7 +262,7 @@ _DEFAULT_MINERU_ENGINE: dict[str, Any] = {
     # empty = the source's official address.
     "model_download_source": "huggingface",
     "model_download_endpoint": "",
-    "model_version": "pipeline",
+    "model_version": MINERU_DEFAULT_LOCAL_BACKEND,
     # "auto" lets MinerU auto-detect; any other value is forwarded verbatim
     # as the API ``language`` hint (e.g. "ch", "en").
     "language": "auto",
@@ -1214,6 +1228,12 @@ class RuntimeSettingsService:
             payload["web_fetch_backend"] = value
         if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
             payload["llm_stream_idle_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_CONNECT_TIMEOUT_SECONDS"):
+            payload["llm_connect_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_WRITE_TIMEOUT_SECONDS"):
+            payload["llm_write_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_POOL_TIMEOUT_SECONDS"):
+            payload["llm_pool_timeout_seconds"] = value
         if value := self._process_env_value("LLM_RETRY__MAX_RETRIES"):
             payload["llm_task_max_retries"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):
@@ -1566,9 +1586,10 @@ class RuntimeSettingsService:
         mode = _string(settings.get("mode")).lower()
         if mode not in _MINERU_MODES:
             mode = MINERU_MODE_LOCAL
-        model_version = _string(settings.get("model_version")).lower()
-        if model_version not in _MINERU_MODEL_VERSIONS:
-            model_version = "pipeline"
+        try:
+            model_version = canonical_mineru_backend(mode, settings.get("model_version", ""))
+        except ValueError:
+            model_version = default_mineru_backend(mode)
         download_source = _string(settings.get("model_download_source")).lower()
         if download_source not in _MINERU_DOWNLOAD_SOURCES:
             download_source = "huggingface"

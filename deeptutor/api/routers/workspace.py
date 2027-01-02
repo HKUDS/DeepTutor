@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+import tempfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
@@ -26,6 +27,7 @@ from deeptutor.services.workspace import (
     WorkspaceItem,
     get_content_workspace_service,
 )
+from deeptutor.services.workspace.activity import run_workspace_operation
 from deeptutor.services.workspace.models import MAX_WORKSPACE_INSTRUCTIONS_CHARS
 from deeptutor.services.workspace.public import (
     public_data_operation,
@@ -122,10 +124,9 @@ class KnowledgeMovePayload(BaseModel):
 
 async def _data_operation(function, *args, **kwargs):
     _assert_migration_access()
-    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return public_data_operation(await asyncio.shield(task))
+        result = await run_workspace_operation(asyncio.to_thread(function, *args, **kwargs))
+        return public_data_operation(result)
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=public_workspace_error(exc)) from exc
 
@@ -227,6 +228,83 @@ async def download_workspace_export(operation_id: str) -> FileResponse:
         raise HTTPException(status_code=404, detail=public_workspace_error(exc)) from exc
 
 
+class DataImportPayload(BaseModel):
+    preview_id: str = Field(min_length=32, max_length=32)
+    workspace_name: str = Field(min_length=1, max_length=100)
+
+
+async def _limited_body(request: Request, limit: int):
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > limit:
+            raise HTTPException(status_code=413, detail="The ZIP is larger than 1 GiB.")
+        yield chunk
+
+
+@settings_router.post(
+    "/data/import/preview",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def preview_workspace_import(request: Request) -> dict:
+    """Validate an export ZIP into a private preview; the body streams to disk."""
+    from starlette.datastructures import UploadFile
+    from starlette.formparsers import MultiPartException, MultiPartParser
+
+    from deeptutor.services.workspace.data_import import preview_import
+    from deeptutor.services.workspace.migration_bundle import MAX_UPLOAD_BYTES, assert_free_space
+
+    _assert_migration_access()
+    # Multipart framing adds a little to the file itself.
+    limit = MAX_UPLOAD_BYTES + 1024 * 1024
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="The ZIP is larger than 1 GiB.")
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        raise HTTPException(status_code=415, detail="Upload the ZIP as multipart form data.")
+    # The multipart parser spools the file into the system temporary folder.
+    try:
+        assert_free_space(
+            Path(tempfile.gettempdir()), int(declared) if declared.isdigit() else limit
+        )
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
+    parser = MultiPartParser(
+        request.headers, _limited_body(request, limit), max_files=1, max_fields=0
+    )
+    try:
+        form = await parser.parse()
+    except MultiPartException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    try:
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile):
+            raise HTTPException(status_code=400, detail="Choose a ZIP file to import.")
+        return await _data_operation(preview_import, upload.file)
+    finally:
+        await form.close()
+
+
+@settings_router.post("/data/import")
+async def import_workspace_data(payload: DataImportPayload) -> dict:
+    from deeptutor.services.workspace.data_import import import_bundle
+
+    return await _data_operation(import_bundle, payload.preview_id, payload.workspace_name)
+
+
 @settings_router.get("/registrations")
 async def list_workspaces() -> dict:
     capabilities = _capabilities()
@@ -276,13 +354,8 @@ async def _migrate_workspaces(path: str, workspace_id: str | None = None) -> dic
                 return await asyncio.to_thread(service.migrate_root, path)
             return await asyncio.to_thread(service.migrate_workspace, workspace_id, path)
 
-    # A disconnected browser must not abandon a copy midway or release the
-    # migration guard while its worker is still copying files.
-    task = asyncio.create_task(perform())
-    # Retrieve a late error even if the requesting client has disconnected.
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -371,6 +444,45 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
     return {"workspace": _public_edit_result(workspace)}
+
+
+class WorkspaceRemovalPayload(BaseModel):
+    display_name: str
+    path: str
+    conversations: int = Field(ge=0)
+    files: int = Field(ge=0)
+
+
+def _check_removal_scope(workspace_id: str, request: Request) -> None:
+    _require_workspace_edit()
+    # The preview includes a server path and a file count.
+    _require_storage_access()
+    # Settings requests are account scoped, so check the tab's selection explicitly.
+    if workspace_id in (
+        request.query_params.get("dt_workspace"),
+        request.headers.get("x-deeptutor-workspace"),
+    ):
+        raise HTTPException(
+            status_code=409, detail="Switch to another workspace before removing this one."
+        )
+
+
+@settings_router.get("/registrations/{workspace_id}/removal-preview")
+async def preview_workspace_removal(workspace_id: str, request: Request) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().preview_workspace_removal, workspace_id
+    )
+
+
+@settings_router.post("/registrations/{workspace_id}/remove")
+async def remove_registered_workspace(
+    workspace_id: str, payload: WorkspaceRemovalPayload, request: Request
+) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().remove_workspace, workspace_id, payload.model_dump()
+    )
 
 
 @settings_router.get("")

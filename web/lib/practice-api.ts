@@ -84,6 +84,12 @@ export const getPracticeSummary = () =>
   request<PracticeSummary>(`/summary?${params()}`)
 export const getPracticeQueue = () =>
   request<PracticeQuestion[]>(`/queue?${params()}`)
+export const getMasteryPracticeQueue = (pathId: string, limit: number) => {
+  const query = new URLSearchParams(params())
+  query.set('mastery_path_id', pathId)
+  query.set('limit', String(limit))
+  return request<PracticeQuestion[]>(`/queue?${query}`)
+}
 export const getPracticeQuestion = (id: number, workspaceId?: string) =>
   request<PracticeQuestion>(`/questions/${id}`, undefined, workspaceId)
 export interface BankQuestionInput {
@@ -100,8 +106,22 @@ export const createBankQuestion = (payload: BankQuestionInput) =>
   request<NotebookEntry>('/questions', json(payload))
 export const updateBankQuestion = (id: number, payload: BankQuestionInput) =>
   request<NotebookEntry>(`/questions/${id}`, { ...json(payload), method: 'PUT' })
-export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string) =>
-  request<{ correct: boolean | null }>(`/questions/${id}/check`, json({ answer }), workspaceId)
+export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string, questionBank = false) =>
+  request<{ correct: boolean | null }>(
+    `/questions/${id}/check${questionBank ? '?question_bank=true' : ''}`,
+    json({ answer }),
+    workspaceId
+  )
+export interface PracticeFeedback {
+  result: 'correct' | 'partial' | 'incorrect'
+  feedback: string
+  missing: string
+}
+export const getPracticeFeedback = (
+  id: number, version: number, answer: string, workspaceId?: string, signal?: AbortSignal
+) => request<PracticeFeedback>(
+  `/questions/${id}/feedback`, { ...json({ version, answer }), signal }, workspaceId
+)
 export const savePracticeReview = (
   id: number,
   body: {
@@ -111,14 +131,15 @@ export const savePracticeReview = (
     answer: string
     self_report?: boolean
   },
-  workspaceId?: string
+  workspaceId?: string,
+  questionBank = false
 ) =>
   request<{ due_at: number; correct: boolean | null; rating: PracticeRating; is_mistake: boolean }>(
-    `/questions/${id}/review`,
+    `/questions/${id}/review${questionBank ? '?question_bank=true' : ''}`,
     json(body),
     workspaceId
   )
-export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
+export function previewPracticeImport(file: File, target: 'bank' | 'mistakes' | 'restore') {
   const data = new FormData()
   data.append('file', file)
   data.append('target', target)
@@ -128,7 +149,7 @@ export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
 }
 export const commitPracticeImport = (token: string) =>
   request<{ created: number; duplicates: number; skipped_invalid?: number }>('/import/commit', json({ token }))
-export type BankExportFormat = 'csv' | 'json' | 'anki'
+export type BankExportFormat = 'csv' | 'xlsx' | 'json' | 'md' | 'anki'
 
 export async function downloadBankExport(
   format: BankExportFormat,
@@ -156,3 +177,53 @@ async function saveDownload(response: Response, filename: string) {
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export type DuplicateScope = Pick<
+  NotebookEntryFilter,
+  | 'category_id'
+  | 'uncategorized'
+  | 'mistakes_only'
+  | 'bookmarked'
+  | 'is_correct'
+  | 'source'
+  | 'material_id'
+  | 'resolved'
+  | 'score_trend'
+  | 'search'
+>
+type CardSource = Pick<NotebookEntry, 'id' | 'source' | 'created_at'> & { title: string }
+export type DuplicateGroup = Pick<
+  NotebookEntry,
+  'question' | 'question_type' | 'options' | 'correct_answer'
+> & {
+  token: string
+  similarity?: number
+  cards: (CardSource & {
+    question?: string
+    bookmarked: boolean
+    attempts: number
+    graded: number
+    correct: number
+    reviews: number
+    due_at: number
+    due: boolean
+  })[]
+}
+export type ArchivedDuplicate = CardSource & { question: string; duplicate_archived_at: number }
+export const previewDuplicates = (scope: DuplicateScope) =>
+  request<DuplicateGroup[]>('/duplicates/preview', json(scope))
+export const previewSimilar = (scope: DuplicateScope) =>
+  request<DuplicateGroup[]>('/duplicates/preview?similar=true', json(scope))
+export const archiveDuplicates = (
+  scope: DuplicateScope,
+  token: string,
+  entry_ids: number[],
+  keep_id?: number
+) =>
+  request<{ archived: number }>('/duplicates/archive', json({ scope, token, entry_ids, keep_id }))
+export const archivedDuplicates = () => request<ArchivedDuplicate[]>('/duplicates/archived')
+export const restoreDuplicate = ({ id, duplicate_archived_at }: ArchivedDuplicate) =>
+  request<{ restored: number }>(
+    '/duplicates/restore',
+    json({ entry_id: id, duplicate_archived_at })
+  )

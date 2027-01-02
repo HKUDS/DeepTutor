@@ -9,6 +9,7 @@ import asyncio
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+import errno
 import json
 import logging
 import mimetypes
@@ -42,6 +43,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
+from deeptutor.api.utils.http_headers import inline_file_sandbox_headers
 from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
 from deeptutor.api.utils.task_id_manager import TaskIDManager
 from deeptutor.api.utils.task_log_stream import capture_task_logs, get_task_stream_manager
@@ -98,6 +100,7 @@ from deeptutor.services.rag.factory import (
     LIGHTRAG_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    get_pipeline,
     normalize_provider_name,
     provider_uses_embedding_versions,
 )
@@ -899,6 +902,29 @@ def _sanitize_rel_subdir(rel_path: str | None) -> str:
         return DocumentValidator.sanitize_relative_dir(rel_path, normalize=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid folder path") from exc
+
+
+def _normalize_source_rel_path(rel_path: str | None) -> str:
+    """Return a safe POSIX relative source path without altering stored names.
+
+    Unlike ``_sanitize_rel_subdir`` (used when creating destination folders),
+    moving an existing entry must preserve leading/trailing spaces, leading
+    dots, exact Unicode spelling, and full filename length so lookup and
+    journal retries address the exact stored path rather than a sibling.
+    """
+    if not rel_path or not str(rel_path).strip():
+        return ""
+    raw = str(rel_path)
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+        raise HTTPException(status_code=400, detail="Invalid source path")
+    parts: list[str] = []
+    for seg in raw.replace("\\", "/").split("/"):
+        if seg in ("", "."):
+            continue
+        if seg.strip() in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid source path")
+        parts.append(seg)
+    return "/".join(parts)
 
 
 def _safe_join_raw(raw_dir: Path, rel_path: str) -> Path:
@@ -3599,10 +3625,18 @@ async def connect_ima_route(payload: ConnectImaRequest):
 
 def _resource_knowledge_bases() -> list[KnowledgeBaseInfo]:
     result = []
+    defaults: dict[Path, str] = {}
     for access in list_visible_kb_access():
         try:
             resource = resolve_kb(access["id"])
-            info = manager_for_resource(resource).get_info(resource.name, refresh_config=False)
+            manager = manager_for_resource(resource)
+            if manager.base_dir not in defaults:
+                # Use the full catalog even for a filtered view. None would trigger
+                # another lookup in get_info, and an empty name cannot be a KB.
+                defaults[manager.base_dir] = manager.get_default() or ""
+            info = manager.get_info(
+                resource.name, refresh_config=False, default_name=defaults[manager.base_dir]
+            )
             result.append(
                 KnowledgeBaseInfo(
                     **{
@@ -4077,7 +4111,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
 
     raw_dir = kb_dir / "raw"
 
-    source_rel = _sanitize_rel_subdir(payload.source)
+    source_rel = _normalize_source_rel_path(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     requested_dest = _sanitize_rel_subdir(payload.dest_folder)
@@ -4100,8 +4134,14 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # A fresh move names its source exactly. Once that path is gone, a
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
-    src = _safe_join_raw(raw_dir, source_rel)
-    if pending is None and src.exists():
+    try:
+        src = _safe_join_raw(raw_dir, source_rel)
+        source_exists = src.exists()
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            raise HTTPException(status_code=404, detail="Source not found") from exc
+        raise
+    if pending is None and source_exists:
         _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
@@ -4177,6 +4217,7 @@ async def serve_kb_raw_file(kb_name: str, filename: str):
         media_type=media_type or "application/octet-stream",
         filename=target.name,
         content_disposition_type="inline",
+        headers=inline_file_sandbox_headers(target.name),
     )
 
 
@@ -4273,47 +4314,132 @@ async def delete_kb_file(kb_name: str, filename: str):
     state — that is the point: a file that failed to parse (e.g. one that
     exceeds the cloud parser's page limit) can be dropped without deleting and
     rebuilding everything. Connected (read-only) and legacy KBs are still
-    rejected. Vectors are not pruned here; ``was_indexed`` tells the caller
-    whether a re-index is needed to purge the file from retrieval.
+    rejected. For compatible indexes the document is pruned immediately.
+    Otherwise, was_indexed tells the caller whether a re-index is needed.
     """
-    manager, resolved_name, _ = _writable_kb(kb_name)
-    kb_entry = _load_kb_entry_or_404(manager, resolved_name)
-    _assert_kb_writable_or_409(resolved_name, kb_entry)
+    manager, resolved_name, base_dir = _writable_kb(kb_name)
+    lease = await _claim_kb_worker(base_dir, resolved_name)
+    try:
+        kb_entry = _load_kb_entry_or_404(manager, resolved_name)
+        _assert_kb_writable_or_409(resolved_name, kb_entry)
+        provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
+        # Serialize with uploads through publication, even if the request is cancelled.
+        return await lease.remove(
+            _delete_kb_file_locked,
+            Path(manager.get_knowledge_base_path(resolved_name)),
+            filename,
+            provider,
+            resolved_name,
+            str(base_dir),
+            kb_entry,
+        )
+    finally:
+        lease.close()
 
-    kb_dir = manager.get_knowledge_base_path(resolved_name)
-    provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
-    return await asyncio.to_thread(
-        _delete_kb_file_locked,
-        Path(kb_dir),
-        filename,
-        provider,
-        resolved_name,
-        str(manager.base_dir),
-    )
+
+def _stage_llamaindex_prune(
+    kb_dir: Path, kb_name: str, base_dir: str, rel_path: str, kb_entry: dict[str, Any]
+):
+    from deeptutor.services.rag.embedding_binding import binding_status
+    from deeptutor.services.rag.embedding_signature import signature_from_config
+
+    try:
+        state, config = binding_status(kb_entry, kb_dir=kb_dir)
+    except (OSError, ValueError):
+        return None
+    if state not in {"legacy", "ready"}:
+        return None
+    options = {"signature_provider": lambda: signature_from_config(config)} if config else {}
+    pipeline = get_pipeline(DEFAULT_PROVIDER, kb_base_dir=base_dir, **options)
+    return asyncio.run(pipeline.stage_remove_document(kb_name, rel_path))
 
 
-def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
-    with _kb_upload_lock(kb_dir / "raw"):
-        target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
-        if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-            from deeptutor.services.rag.factory import get_pipeline
+def _delete_kb_file_locked(
+    kb_dir: Path,
+    filename: str,
+    provider: str,
+    kb_name: str,
+    base_dir: str,
+    kb_entry: dict[str, Any],
+):
+    from contextlib import ExitStack
 
-            asyncio.run(
-                get_pipeline(provider, kb_base_dir=base_dir).remove_document(kb_name, target.name)
-            )
-        removal = remove_raw_document(kb_dir, target)
-        return {
-            "status": "ok",
-            "path": removal.rel_path,
-            "was_indexed": removal.was_indexed,
-        }
+    from deeptutor.knowledge.indexing_run import IndexingBusyError, indexing_lease
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import IndexingStallError
+
+    try:
+        with ExitStack() as stack:
+            if provider == DEFAULT_PROVIDER:
+                stack.enter_context(write_ownership(kb_dir))
+                # CLI uploads take this lease before selecting the index to append to.
+                if not kb_dir.is_dir():
+                    raise HTTPException(status_code=404, detail="File not found")
+                stack.enter_context(indexing_lease(kb_dir))
+            stack.enter_context(_kb_upload_lock(kb_dir / "raw"))
+            target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
+            staged_prune = None
+            if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+                asyncio.run(
+                    get_pipeline(provider, kb_base_dir=base_dir).remove_document(
+                        kb_name, target.name
+                    )
+                )
+            elif provider == DEFAULT_PROVIDER:
+                rel_path = target.resolve().relative_to((kb_dir / "raw").resolve()).as_posix()
+                try:
+                    staged_prune = _stage_llamaindex_prune(
+                        kb_dir, kb_name, base_dir, rel_path, kb_entry
+                    )
+                except IndexingStallError:
+                    raise
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"Failed to remove document from index: {exc}",
+                    ) from exc
+
+            try:
+                removal = remove_raw_document(
+                    kb_dir, target, publish=staged_prune.commit if staged_prune else None
+                )
+                return {
+                    "status": "ok",
+                    "path": removal.rel_path,
+                    "was_indexed": staged_prune is None and removal.was_indexed,
+                }
+            finally:
+                if staged_prune is not None:
+                    staged_prune.abort()
+    except (IndexingBusyError, IndexingPolicyError, IndexingStallError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
     """Delete ``kb_name``, whichever route addressed it."""
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
-        success = manager.delete_knowledge_base(resolved_name, confirm=True)
+        meta = manager.get_metadata(resolved_name) if hasattr(manager, "get_metadata") else None
+        if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=SUBAGENT_KB_TYPE,
+                expected_connection_id=meta.get("connection_id"),
+            )
+        elif isinstance(meta, dict):
+            # Bind to the observed type (None for ordinary or missing config entries)
+            # so a same-name replacement subagent cannot be deleted unconditionally.
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=meta.get("type"),
+            )
+        else:
+            success = manager.delete_knowledge_base(resolved_name, confirm=True)
     except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".
@@ -5421,7 +5547,7 @@ async def get_indexing_readiness(kb_name: str):
     engine = override_engine or get_parse_service().active_engine()
     parser = get_parser(engine)
     config = parser.resolve_config()
-    report = parser.is_ready(config)
+    report = await asyncio.to_thread(parser.is_ready, config)
     embedding = get_embedding_config()
     return {
         "parser": engine,

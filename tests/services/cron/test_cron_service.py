@@ -266,20 +266,20 @@ class TestSchedulerLoop:
         assert service.get_job(job.id) is None  # one-shot removed after run
 
     @pytest.mark.asyncio
-    async def test_failed_run_records_error(self, tmp_path):
+    async def test_failed_run_records_error(self, tmp_path, monkeypatch):
         async def on_job(job):
             raise RuntimeError("boom")
 
         service = CronService(store_path=tmp_path / "jobs.json", on_job=on_job)
-        service.add_job(
+        job = service.add_job(
             name="failing",
             message="x",
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=_chat_owner(),
         )
-        # Force the job due immediately, then run one tick directly.
-        job = service.list_jobs()[0]
-        job.state.next_run_at_ms = _now_ms() - 10
+        monkeypatch.setattr(
+            "deeptutor.services.cron.service._now_ms", lambda: job.state.next_run_at_ms
+        )
         await service._tick()
         refreshed = service.get_job(job.id)
         assert refreshed is not None  # repeating job survives a failure
@@ -907,3 +907,103 @@ async def test_a_missed_one_shot_follows_the_retry_rules(tmp_path, monkeypatch):
     await service._tick()
     assert ran == [job.message]
     assert service.get_job(job.id) is None
+
+
+def _run_now(service: CronService, job) -> None:
+    service.trigger_web_job(job.id, owner_key=job.owner.key, session_key=job.owner.session_key)
+
+
+@pytest.mark.asyncio
+async def test_a_missed_one_shot_keeps_the_time_it_was_due_as_its_occurrence(tmp_path, monkeypatch):
+    """The chat recognises a reminder that it already holds by that time."""
+    clock = _Clock(monkeypatch)
+    store = tmp_path / "jobs.sqlite3"
+    job = _one_shot(CronService(store_path=store), clock.now + 1_000)
+    occurrences: list[int | None] = []
+
+    async def on_job(running):
+        occurrences.append(running.state.pending_occurrence_at_ms)
+        return "undelivered", "model unavailable"
+
+    clock.now += 10_000
+    service = await _restart(store, on_job)
+    for _ in range(3):
+        clock.now = service.get_job(job.id).state.next_run_at_ms
+        await service._tick()
+    assert occurrences == [job.schedule.at_ms] * 3
+
+
+@pytest.mark.asyncio
+async def test_run_now_during_a_one_shot_run_does_not_start_a_second_one(tmp_path, monkeypatch):
+    clock = _Clock(monkeypatch)
+    store = tmp_path / "jobs.sqlite3"
+    web = CronService(store_path=store)
+    job = _one_shot(web, clock.now + 1_000)
+    runs: list[str] = []
+
+    async def on_job(running):
+        runs.append(running.message)
+        _run_now(web, running)
+        return "ok", None
+
+    service = CronService(store_path=store, on_job=on_job)
+    clock.now += 1_000
+    await service._tick()
+    clock.now += 1_000
+    await service._tick()
+    assert runs == ["Call the dentist"]
+    assert service.get_job(job.id) is None
+
+
+@pytest.mark.asyncio
+async def test_an_interrupted_one_shot_runs_again_when_asked_to(tmp_path, monkeypatch):
+    clock = _Clock(monkeypatch)
+    store = tmp_path / "jobs.sqlite3"
+
+    async def dies(_job):
+        raise asyncio.CancelledError
+
+    before = CronService(store_path=store, on_job=dies)
+    job = _one_shot(before, clock.now + 1_000)
+    clock.now += 1_000
+    with pytest.raises(asyncio.CancelledError):
+        await before._tick()
+
+    runs: list[str] = []
+    after = await _restart(store, _recorder(runs))
+    await after._tick()
+    assert runs == []
+    _run_now(after, job)
+    await after._tick()
+    assert runs == ["Call the dentist"]
+    assert after.get_job(job.id) is None
+
+
+@pytest.mark.asyncio
+async def test_a_paused_one_shot_missed_while_down_waits_until_it_is_resumed(tmp_path, monkeypatch):
+    clock = _Clock(monkeypatch)
+    store = tmp_path / "jobs.sqlite3"
+    job = _one_shot(CronService(store_path=store), clock.now + 1_000)
+    runs: list[str] = []
+
+    def set_enabled(service: CronService, enabled: bool) -> None:
+        service.edit_job(
+            job.id,
+            name=job.name,
+            message=job.message,
+            schedule=job.schedule,
+            owner_key=job.owner.key,
+            session_key=job.owner.session_key,
+            enabled=enabled,
+        )
+
+    set_enabled(CronService(store_path=store), False)
+    clock.now += 10_000
+    service = await _restart(store, _recorder(runs))
+    clock.now += 60_000
+    await service._tick()
+    assert runs == []
+
+    set_enabled(service, True)
+    await service._tick()
+    assert runs == ["Call the dentist"]

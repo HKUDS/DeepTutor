@@ -27,3 +27,6 @@ sidebar:
 4. 想把问题清单带去课堂，可导出为 Markdown；想在原 PDF 上保留高亮，选择导出带批注的 PDF。
 
 [查看对话附件与控件说明](/zh-cn/docs/learning-workspace/chat/) · [查看沉浸式阅读完整指南](/zh-cn/docs/learning-workspace/reading/)
+
+
+要对照多份讲义，可以[在课程知识库中跨讲义提问](/zh-cn/manual/university/course-reading-shelf/)。

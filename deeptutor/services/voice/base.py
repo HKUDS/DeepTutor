@@ -66,6 +66,10 @@ class BaseTTSAdapter(ABC):
         """Stream mono PCM16LE samples at PLAYBACK_SAMPLE_RATE when supported."""
         return None
 
+    def stream_mp3(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None] | None:
+        """Stream MP3 bytes for native media playback when supported."""
+        return None
+
     @abstractmethod
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
         """Synthesize ``text`` to audio.
@@ -179,11 +183,15 @@ def join_audio_path(base_url: str, suffix: str) -> str:
     base = (base_url or "").strip()
     if not base:
         raise VoiceProviderError("No endpoint URL configured for this provider.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     if "/audio/" in head or head.rstrip("/").endswith("/" + suffix.strip("/")):
         return base
     joined = f"{head.rstrip('/')}/{suffix.lstrip('/')}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 # Content blocks that should never be spoken aloud, stripped before synthesis.

@@ -682,6 +682,8 @@ _LEARNER_KB_READ_ROUTES = frozenset(
 _PERSONAL_PAGE_ROUTES = frozenset(
     {
         ("GET", "/api/settings/display"),
+        ("GET", "/api/settings/mastery"),
+        ("PUT", "/api/settings/mastery"),
         ("GET", "/api/settings/page-customization"),
         ("PUT", "/api/settings/page-customization/chat"),
         ("PUT", "/api/settings/page-customization/learning"),
@@ -722,6 +724,25 @@ _LEARNER_CHAT_ROUTES = frozenset(
 )
 
 
+_LEARNER_SHELL_READ_ROUTES = frozenset(
+    {
+        # The workspace shell itself, not a learning surface. SettingsStore
+        # reads GET /api/settings on every mount and the status strip reads
+        # /api/system/status, so denying them left every learning account
+        # staring at "Settings fetch failed: HTTP 403" instead of a workspace.
+        # Both handlers are already redacted for a non-admin: GET /api/settings
+        # returns only the caller's own "ui" block (no catalog, providers or
+        # connection targets), and system status drops the model and provider
+        # names. The draft below is the caller's own unapplied document,
+        # resolved through their own path scope; applying it stays
+        # admin-gated in the endpoint.
+        ("GET", "/api/settings"),
+        ("GET", "/api/settings/draft"),
+        ("GET", "/api/system/status"),
+    }
+)
+
+
 def _learning_surface_for_path(
     path: str, method: str = "GET", *, route_path: str | None = None
 ) -> str:
@@ -745,6 +766,8 @@ def _learning_surface_for_path(
         # the router already scopes every record to the current account, so
         # all methods (including progress PATCH/POST) belong to "chat".
         ("/api/mastery-paths", "chat"),
+        # Narration of the learner's own saved video lessons (a chat result).
+        ("/api/video-lessons", "chat"),
     ):
         if normalized == root or normalized.startswith(f"{root}/"):
             return surface
@@ -804,9 +827,15 @@ async def require_learning_surface(
     # Registration changes still require chat access and the route's own checks.
     if request.method == "GET" and route_path == "/api/settings/workspace/registrations":
         return
-    # Personal presentation does not grant a learning surface. Any authenticated
-    # learner may read typography and customize these pages, including reading-only accounts.
+    # Personal preferences does not grant a learning surface. Any authenticated
+    # learner may manage these settings, including reading-only accounts.
     if (request.method, route_path) in _PERSONAL_PAGE_ROUTES:
+        return
+    # The workspace shell reads belong to no learning surface, so they are
+    # admitted for every learning account the same way. Matched on the resolved
+    # route template like the personal pages above: exact equality only, so no
+    # prefix (or unresolved route) can widen it.
+    if (request.method, route_path) in _LEARNER_SHELL_READ_ROUTES:
         return
     # The landing page combines independent learning surfaces (#1987). Admit
     # any granted surface; the handler filters its readers with the same policy.

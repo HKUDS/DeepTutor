@@ -121,6 +121,7 @@ class FigureGenerator(BlockGenerator):
         lang_tag = {
             "svg": "svg",
             "mermaid": "mermaid",
+            "mindmap": "mermaid",
             "chartjs": "javascript",
         }.get(render_type, "svg")
 

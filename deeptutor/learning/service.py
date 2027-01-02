@@ -83,6 +83,21 @@ def _unresolved_choice_reply(question: PendingQuestion, reply: str) -> bool:
     )
 
 
+def _repair_expected_answer(question: PendingQuestion | None, answer: str) -> str:
+    from deeptutor.learning.pending import resolve_choice_repair
+
+    if question is None or question.question_type != "choice":
+        return answer
+    label = resolve_choice_repair(answer, question.choice_map)
+    if not label:
+        raise MasteryInteractionError(
+            "Pass the full option body that uniquely matches a stored choice. "
+            "If the body is the same as a label, enclose the body in backticks (for example `A`). "
+            "If the original options are unavailable, void the question."
+        )
+    return label
+
+
 def _source_page_key(source: dict) -> tuple | None:
     """Conservative physical-page identity, shared by native visual/lesson refs."""
     ref = source.get("source_ref") or source.get("ref") or source
@@ -1034,6 +1049,7 @@ class LearningService:
                     not active.question.questions
                     and active.status == InteractionStatus.ANSWERED
                     and not _unresolved_choice_reply(active.question, active.user_answer)
+                    and not tx.reviewed_clarification(active)
                 ):
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
@@ -1727,6 +1743,7 @@ class LearningService:
                 results.append(self._grade_receipt(stored))
                 continue
             new_results = True
+            interaction._newly_assessed_leaf_ids.add(question.question_id)
             if stored:
                 tx.emit(
                     "assessment.revised",
@@ -2312,6 +2329,7 @@ class LearningService:
         modules: list[LearningModule],
         metadata: TopicMetadata,
         sources: list[TopicSource],
+        folder_ids: list[str] | None = None,
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
     ) -> LearningProgress:
@@ -2322,7 +2340,7 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
-            tx.put_topic(metadata, sources)
+            tx.put_topic(metadata, sources, folder_ids=folder_ids)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(
                 applied_modules,
@@ -3020,10 +3038,12 @@ class LearningService:
             question_type = question.question_type if question is not None else "short"
             previous_expected = original_expected
             previous_is_correct = attempts[0].is_correct if attempts else None
+            new_expected = previous_expected
+            if action_name == "correct":
+                new_expected = _repair_expected_answer(question, str(expected_answer).strip())
             if action_name == "correct" and question is not None and question.visual_context:
                 from deeptutor.learning.visual_practice import prepare_visual
 
-                candidate_answer = str(expected_answer or question.expected_answer)
                 if not question.visual_context.get("pixels_inspected"):
                     raise MasteryInteractionError(_UNINSPECTED_VISUAL_REPAIR)
                 try:
@@ -3033,7 +3053,7 @@ class LearningService:
                             "accepted_answers": [],
                             "key_status": "verified",
                         },
-                        expected_answer=candidate_answer,
+                        expected_answer=new_expected,
                         options=question.choice_map,
                     )
                 except (OSError, ValueError, TypeError) as exc:
@@ -3051,8 +3071,34 @@ class LearningService:
             )
 
             repaired_correct: bool | None = previous_is_correct
-            new_expected = previous_expected
             evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
+            matched_evidence = [tx.progress.learning_evidence[index] for index in evidence_matches]
+            # A repair is performed in a new turn, but the card belongs to the
+            # original assessment. Keep the repair actor for the audit event
+            # and resolve the card's own persisted origin independently.
+            if (
+                interaction is not None
+                and interaction.session_id
+                and (interaction.status == InteractionStatus.GRADED or interaction.result)
+            ):
+                bank_session_id, bank_turn_id = interaction.session_id, interaction.turn_id
+            else:
+                origins = {
+                    (row.session_id, row.turn_id) for row in matched_evidence if row.session_id
+                }
+                bank_session_id, bank_turn_id = (
+                    next(iter(origins)) if len(origins) == 1 else ("", "")
+                )
+            bank_evidence = next(
+                (
+                    row
+                    for row in reversed(matched_evidence)
+                    if (row.session_id, row.turn_id) == (bank_session_id, bank_turn_id)
+                ),
+                None,
+            )
+            repair_revision = tx.base_revision + 1
+            repair_event_at = time.time()
             if action_name == "void":
                 for attempt in attempts:
                     attempt.voided = True
@@ -3072,6 +3118,8 @@ class LearningService:
                         **dict(interaction.result or {}),
                         "voided": True,
                         "reason": note,
+                        "repair_revision": repair_revision,
+                        "repair_event_at": repair_event_at,
                     }
                     tx.put_interaction(interaction)
                 tx.progress.learning_evidence = [
@@ -3081,8 +3129,8 @@ class LearningService:
                 ]
                 repaired_correct = None
             else:
-                new_expected = str(expected_answer or "").strip()
                 from deeptutor.learning.lesson_evidence import LessonUnavailable, validate_evidence
+                from deeptutor.learning.pending import resolve_choice_submission
 
                 try:
                     if _assessment:
@@ -3110,12 +3158,17 @@ class LearningService:
                         if attempt.voided:
                             continue
                         receipt = _assessment.get("receipt") if _assessment else None
+                        learner_answer = str(attempt.user_answer or "")
+                        if question is not None and question_type == "choice":
+                            learner_answer = resolve_choice_submission(
+                                learner_answer, question.choice_map
+                            )
                         is_correct = (
                             receipt["result"] == "correct"
                             if receipt
                             else bool(new_expected)
                             and grade_answer(
-                                str(attempt.user_answer or ""),
+                                learner_answer,
                                 new_expected,
                                 question_type,
                             )
@@ -3174,6 +3227,8 @@ class LearningService:
                         "is_correct": repaired_correct,
                         "corrected": True,
                         "reason": note,
+                        "repair_revision": repair_revision,
+                        "repair_event_at": repair_event_at,
                         **repair_receipt,
                     }
                     if question and question.completes_question_id:
@@ -3234,8 +3289,14 @@ class LearningService:
                 "options": question.choice_map if question is not None else {},
                 "explanation": question.explanation if question is not None else "",
                 "difficulty": question.difficulty if question is not None else "",
+                "visual_context": question.visual_context if question is not None else {},
                 "session_id": session_id or (interaction.session_id if interaction else ""),
                 "turn_id": turn_id or (interaction.turn_id if interaction else ""),
+                "question_bank_session_id": bank_session_id,
+                "question_bank_turn_id": bank_turn_id,
+                "question_bank_evidence": bank_evidence.model_dump() if bank_evidence else {},
+                "repair_revision": repair_revision,
+                "repair_event_at": repair_event_at,
             }
 
         progress, details = self._store.mutate(book_id, repair)
@@ -3688,6 +3749,7 @@ class LearningService:
         kp_id,
         *,
         learner_answer,
+        tutor_prompt="",
         config=None,
         prerequisite_binding: tuple[str, str, str] | None = None,
         **kwargs,
@@ -3702,6 +3764,7 @@ class LearningService:
             validate_qualitative_evidence,
         )
         from deeptutor.learning.policy import find_knowledge_point
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
 
         answer = str(learner_answer or "").strip()
         if not answer or len(answer) > 10000:
@@ -3763,6 +3826,18 @@ class LearningService:
                 ),
             )
             pending, pending_binding = pending_context
+        task_context = {}
+        mode = kwargs.get("mastery_mode", "")
+        if (
+            tutor_prompt
+            and session_id
+            and turn_id
+            and not pending
+            and progress.pending_question is None
+            and lesson_objective_id(progress, mode() if callable(mode) else mode, session_id)
+            == kp_id
+        ):
+            task_context["tutor_prompt"] = tutor_prompt
         turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
             turns = [*pending_turns, answer]
@@ -3774,7 +3849,7 @@ class LearningService:
             pending_binding = None
         # Ordered turns let a later correction supersede an earlier claim; a
         # flat string made a withdrawn claim an open contradiction (#3539).
-        learner_answer_field = (
+        learner_answer_field: dict[str, object] = (
             {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
             if len(turns) > 1
             else {"answer": answer}
@@ -3838,6 +3913,7 @@ class LearningService:
                         "question_id": kp_id,
                         "assessment_type": "qualitative",
                         "prompt": "Explain this objective in your own words: " + kp.name,
+                        **task_context,
                         "expected_answer": expected
                         + " Require only what this objective itself states.",
                         "out_of_scope": out_of_scope,
@@ -4046,21 +4122,12 @@ class LearningService:
                 "Correct an exact stored leaf question_id; otherwise void the unsupported record."
             )
         question = interaction.question.model_copy(deep=True)
-        question.expected_answer = str(kwargs.get("expected_answer") or "").strip()
+        expected_answer = str(kwargs.get("expected_answer") or "").strip()
+        if not expected_answer:
+            raise MasteryInteractionError("Correcting a question requires its answer key.")
+        question.expected_answer = _repair_expected_answer(question, expected_answer)
         if question.expected_answer != interaction.question.expected_answer:
             question.accepted_answers = []
-        if not question.expected_answer:
-            raise MasteryInteractionError("Correcting a question requires its answer key.")
-        if question.question_type == "choice" and question.choice_map:
-            from deeptutor.learning.pending import resolve_choice_submission
-
-            corrected_label = resolve_choice_submission(
-                question.expected_answer, question.choice_map
-            )
-            if not corrected_label:
-                raise MasteryInteractionError("The corrected key must identify one stored option.")
-            question.expected_answer = corrected_label
-            kwargs["expected_answer"] = corrected_label
         answers = {
             str(a.user_answer or "")
             for a in progress.quiz_attempts

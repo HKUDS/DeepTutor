@@ -174,18 +174,31 @@ async def detect_context_window(
             detected_at=detected_at,
         )
 
-    known_window = known_context_window(llm_config.model)
+    base_url = str(llm_config.base_url or llm_config.effective_url or "").strip() or None
+    known_window = known_context_window(
+        llm_config.model, binding=getattr(llm_config, "binding", None), base_url=base_url
+    )
     if known_window is not None:
+        from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+        snapshot_date = get_models_dev_catalog_status().get("snapshot_date") or ""
+        detail = (
+            f"Matched exact model context capacity from models.dev (snapshot {snapshot_date})."
+            if snapshot_date
+            else "Matched exact model context capacity from models.dev."
+        )
         return ContextWindowDetectionResult(
             context_window=known_window,
             source="known_model",
-            detail="Matched exact model context capacity from models.dev (snapshot 2026-09-17).",
+            detail=detail,
             detected_at=detected_at,
         )
 
     fallback = default_context_window_for_model(
         model=llm_config.model,
         max_tokens=llm_config.max_tokens,
+        binding=getattr(llm_config, "binding", None),
+        base_url=base_url,
     )
     return ContextWindowDetectionResult(
         context_window=fallback,

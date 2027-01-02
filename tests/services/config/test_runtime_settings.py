@@ -342,7 +342,7 @@ def test_mineru_defaults_and_normalization(tmp_path: Path) -> None:
 
     defaults = service.load_mineru(include_process_overrides=False)
     assert defaults["mode"] == "local"
-    assert defaults["model_version"] == "pipeline"
+    assert defaults["model_version"] == "hybrid-engine"
     assert defaults["api_token"] == ""
 
     saved = service.save_mineru(
@@ -363,6 +363,14 @@ def test_mineru_defaults_and_normalization(tmp_path: Path) -> None:
     assert saved["language"] == "auto"
     assert saved["enable_formula"] is False
     assert saved["is_ocr"] is True
+    assert (
+        service.save_mineru({"mode": "local", "model_version": "vlm"})["model_version"]
+        == "vlm-engine"
+    )
+    assert (
+        service.save_mineru({"mode": "local", "model_version": "hybrid"})["model_version"]
+        == "hybrid-engine"
+    )
     # Unknown mode falls back to local.
     assert service.save_mineru({"mode": "weird"})["mode"] == "local"
 

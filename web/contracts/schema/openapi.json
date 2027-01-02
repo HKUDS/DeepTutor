@@ -759,6 +759,50 @@
         "title": "ApproveCreationRequest",
         "type": "object"
       },
+      "ArchiveDuplicates": {
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Entry Ids",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "keep_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9.223372036854776e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Id"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DuplicateScope"
+          },
+          "token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "token",
+          "entry_ids"
+        ],
+        "title": "ArchiveDuplicates",
+        "type": "object"
+      },
       "AssetAddRequest": {
         "properties": {
           "knowledge_bases": {
@@ -1105,7 +1149,9 @@
           "format": {
             "enum": [
               "csv",
+              "xlsx",
               "json",
+              "md",
               "anki"
             ],
             "title": "Format",
@@ -1460,7 +1506,8 @@
             "default": "bank",
             "enum": [
               "bank",
-              "mistakes"
+              "mistakes",
+              "restore"
             ],
             "title": "Target",
             "type": "string"
@@ -2186,6 +2233,11 @@
             "title": "Start",
             "type": "string"
           },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
+          },
           "task_id": {
             "anyOf": [
               {
@@ -2470,6 +2522,11 @@
           "start": {
             "title": "Start",
             "type": "string"
+          },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
           },
           "task_id": {
             "anyOf": [
@@ -3461,6 +3518,20 @@
             "maxLength": 64,
             "title": "Folder Id",
             "type": "string"
+          },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
           },
           "goal": {
             "maxLength": 2000,
@@ -4531,6 +4602,28 @@
         "title": "DailyUsage",
         "type": "object"
       },
+      "DataImportPayload": {
+        "properties": {
+          "preview_id": {
+            "maxLength": 32,
+            "minLength": 32,
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "workspace_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Workspace Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "workspace_name"
+        ],
+        "title": "DataImportPayload",
+        "type": "object"
+      },
       "DataMigrationPayload": {
         "properties": {
           "features": {
@@ -4660,6 +4753,18 @@
           "topic"
         ],
         "title": "DeepDiveRequest",
+        "type": "object"
+      },
+      "DefaultPersonaUpdate": {
+        "properties": {
+          "default_persona": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Default Persona",
+            "type": "string"
+          }
+        },
+        "title": "DefaultPersonaUpdate",
         "type": "object"
       },
       "DeferObjectiveRequest": {
@@ -4995,6 +5100,11 @@
             "title": "Applied Suggestion Ids",
             "type": "array"
           },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "blocks": {
             "anyOf": [
               {
@@ -5077,6 +5187,11 @@
       },
       "DocumentSummaryResponse": {
         "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "cover": {
             "default": "",
             "title": "Cover",
@@ -5200,6 +5315,121 @@
           }
         },
         "title": "DuplicateReviewStrategyRequest",
+        "type": "object"
+      },
+      "DuplicateScope": {
+        "additionalProperties": false,
+        "properties": {
+          "bookmarked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookmarked"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "is_correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Correct"
+          },
+          "material_id": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Material Id",
+            "type": "string"
+          },
+          "mistakes_only": {
+            "default": false,
+            "title": "Mistakes Only",
+            "type": "boolean"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
+          },
+          "score_trend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "improved",
+                  "declined",
+                  "unchanged"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Score Trend"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deep_question",
+                  "mastery_path",
+                  "immersive_reading",
+                  "book",
+                  "partner_chat",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Source"
+          },
+          "uncategorized": {
+            "default": false,
+            "title": "Uncategorized",
+            "type": "boolean"
+          }
+        },
+        "title": "DuplicateScope",
         "type": "object"
       },
       "EditRequest": {
@@ -5429,6 +5659,18 @@
             ],
             "title": "Is Correct"
           },
+          "quiz_attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Attempt Id"
+          },
           "resolved": {
             "anyOf": [
               {
@@ -5590,6 +5832,11 @@
             "maxLength": 40,
             "title": "Start",
             "type": "string"
+          },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
           },
           "task_id": {
             "anyOf": [
@@ -5839,6 +6086,32 @@
           "changes"
         ],
         "title": "EventPatchRequest",
+        "type": "object"
+      },
+      "EventTaskAutostartRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "EventTaskAutostartRequest",
         "type": "object"
       },
       "EventTaskRequest": {
@@ -6599,6 +6872,32 @@
             ],
             "title": "Llm Chat Max Retries"
           },
+          "llm_connect_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Connect Timeout Seconds"
+          },
+          "llm_pool_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Pool Timeout Seconds"
+          },
           "llm_stream_idle_timeout_seconds": {
             "anyOf": [
               {
@@ -6624,6 +6923,19 @@
               }
             ],
             "title": "Llm Task Max Retries"
+          },
+          "llm_write_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Write Timeout Seconds"
           },
           "videogen_timeout_seconds": {
             "anyOf": [
@@ -6979,6 +7291,36 @@
         "title": "InsertBlockRequest",
         "type": "object"
       },
+      "InstallAttachedSkillRequest": {
+        "description": "One card shown by ``propose_skill_install``, confirmed by the user.",
+        "properties": {
+          "fallback_description": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Fallback Description",
+            "type": "string"
+          },
+          "folder": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Folder",
+            "type": "string"
+          },
+          "rename_to": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Rename To",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "title": "InstallAttachedSkillRequest",
+        "type": "object"
+      },
       "InstallPayload": {
         "description": "Install a catalog entry, optionally under a different local name.",
         "properties": {
@@ -7050,6 +7392,37 @@
           "ref"
         ],
         "title": "InstallSkillRequest",
+        "type": "object"
+      },
+      "InstalledAttachedSkill": {
+        "properties": {
+          "added_to_workspace": {
+            "title": "Added To Workspace",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "skipped",
+          "added_to_workspace"
+        ],
+        "title": "InstalledAttachedSkill",
         "type": "object"
       },
       "InvidiousSettings": {
@@ -8686,6 +9059,17 @@
         "title": "MasteryCardSkip",
         "type": "object"
       },
+      "MasteryQuestionBankSettings": {
+        "properties": {
+          "mastery_question_bank_sync": {
+            "default": true,
+            "title": "Mastery Question Bank Sync",
+            "type": "boolean"
+          }
+        },
+        "title": "MasteryQuestionBankSettings",
+        "type": "object"
+      },
       "MaterialDetail": {
         "properties": {
           "annotation_count": {
@@ -9030,11 +9414,7 @@
             "type": "string"
           },
           "model_version": {
-            "default": "pipeline",
-            "enum": [
-              "pipeline",
-              "vlm"
-            ],
+            "default": "",
             "title": "Model Version",
             "type": "string"
           }
@@ -9310,16 +9690,63 @@
         "type": "object"
       },
       "MoveTopicFolderRequest": {
-        "description": "File a path into a folder; an empty folder_id means Uncategorized.",
+        "description": "Replace memberships. Legacy clients can still send a single folder_id.",
         "properties": {
           "folder_id": {
             "default": "",
             "maxLength": 64,
             "title": "Folder Id",
             "type": "string"
+          },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
           }
         },
         "title": "MoveTopicFolderRequest",
+        "type": "object"
+      },
+      "NarrationVoice": {
+        "properties": {
+          "billed": {
+            "title": "Billed",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "label",
+          "model",
+          "voice",
+          "billed"
+        ],
+        "title": "NarrationVoice",
         "type": "object"
       },
       "NavigationSession": {
@@ -9663,6 +10090,18 @@
             "title": "Question Type",
             "type": "string"
           },
+          "quiz_attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Attempt Id"
+          },
           "resolved": {
             "default": false,
             "title": "Resolved",
@@ -9944,6 +10383,11 @@
           "start": {
             "title": "Start",
             "type": "string"
+          },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
           },
           "task_id": {
             "anyOf": [
@@ -10426,6 +10870,17 @@
       },
       "PartnerTaskBody": {
         "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
           "message": {
             "minLength": 1,
             "title": "Message",
@@ -10483,6 +10938,96 @@
           "book_id"
         ],
         "title": "PauseBookRequest",
+        "type": "object"
+      },
+      "PdfHighlightPayload": {
+        "description": "One page of a multi-page PDF highlight, with a client-stable identity.",
+        "properties": {
+          "annotation_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "color": {
+            "default": "yellow",
+            "enum": [
+              "yellow",
+              "green",
+              "blue",
+              "pink",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "locator": {
+            "minimum": 1.0,
+            "title": "Locator",
+            "type": "integer"
+          },
+          "quote": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "rects": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Rects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotation_id",
+          "locator",
+          "quote",
+          "rects"
+        ],
+        "title": "PdfHighlightPayload",
+        "type": "object"
+      },
+      "PdfHighlightsPayload": {
+        "properties": {
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/PdfHighlightPayload"
+            },
+            "maxItems": 100,
+            "minItems": 2,
+            "title": "Highlights",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "highlights"
+        ],
+        "title": "PdfHighlightsPayload",
+        "type": "object"
+      },
+      "PinTopicRequest": {
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "title": "PinTopicRequest",
         "type": "object"
       },
       "PositionInfo": {
@@ -10650,6 +11195,54 @@
           "date"
         ],
         "title": "PracticeDailyCounts",
+        "type": "object"
+      },
+      "PracticeFeedback": {
+        "properties": {
+          "feedback": {
+            "title": "Feedback",
+            "type": "string"
+          },
+          "missing": {
+            "default": "",
+            "title": "Missing",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "correct",
+              "partial",
+              "incorrect"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "feedback"
+        ],
+        "title": "PracticeFeedback",
+        "type": "object"
+      },
+      "PracticeFeedbackRequest": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PracticeFeedbackRequest",
         "type": "object"
       },
       "PracticeQuestion": {
@@ -11734,6 +12327,23 @@
         "title": "RebuildBookRequest",
         "type": "object"
       },
+      "RecordNarrationRequest": {
+        "properties": {
+          "scope": {
+            "enum": [
+              "missing",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "RecordNarrationRequest",
+        "type": "object"
+      },
       "RegenerateBlockRequest": {
         "properties": {
           "block_id": {
@@ -12083,6 +12693,27 @@
         "title": "RestoreBody",
         "type": "object"
       },
+      "RestoreDuplicate": {
+        "properties": {
+          "duplicate_archived_at": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duplicate Archived At",
+            "type": "number"
+          },
+          "entry_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Entry Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "duplicate_archived_at"
+        ],
+        "title": "RestoreDuplicate",
+        "type": "object"
+      },
       "ResumeBookRequest": {
         "properties": {
           "book_id": {
@@ -12240,18 +12871,33 @@
         "type": "object"
       },
       "ReviewSettingsRequest": {
-        "description": "A per-path recall target; higher values schedule shorter intervals.",
+        "description": "Update either setting independently without rescheduling on pause or resume.",
         "properties": {
           "desired_retention": {
-            "maximum": 0.99,
-            "minimum": 0.7,
-            "title": "Desired Retention",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.7,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Retention"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
           }
         },
-        "required": [
-          "desired_retention"
-        ],
         "title": "ReviewSettingsRequest",
         "type": "object"
       },
@@ -13065,6 +13711,169 @@
         "title": "SettingsProfileImportPayload",
         "type": "object"
       },
+      "ShareCard": {
+        "description": "The catalog entry as its author approved it.",
+        "properties": {
+          "category": {
+            "enum": [
+              "academics",
+              "skills-interests",
+              "educators",
+              "companions"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "license": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "name_zh": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name Zh",
+            "type": "string"
+          },
+          "summaries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summaries",
+            "type": "object"
+          },
+          "summary": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "summary",
+          "category",
+          "license"
+        ],
+        "title": "ShareCard",
+        "type": "object"
+      },
+      "ShareReview": {
+        "description": "What sharing would publish, and what stands in the way.",
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "fits": {
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "files",
+          "left_out",
+          "keys",
+          "origin",
+          "license",
+          "fits"
+        ],
+        "title": "ShareReview",
+        "type": "object"
+      },
+      "ShareSuggestion": {
+        "description": "A first version of the entry, for its author to check and change.",
+        "properties": {
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "name_zh": {
+            "default": "",
+            "title": "Name Zh",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "summaries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summaries",
+            "type": "object"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "ShareSuggestion",
+        "type": "object"
+      },
       "SidebarDescriptionUpdate": {
         "properties": {
           "description": {
@@ -13330,6 +14139,34 @@
         "title": "StatusColors",
         "type": "object"
       },
+      "StudyPointRequest": {
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "knowledge_point_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Knowledge Point Id",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "knowledge_point_id",
+          "expected_revision"
+        ],
+        "title": "StudyPointRequest",
+        "type": "object"
+      },
       "SubagentMessageRequest": {
         "properties": {
           "chat_session_id": {
@@ -13506,6 +14343,19 @@
           "status"
         ],
         "title": "SubmissionTurn",
+        "type": "object"
+      },
+      "SuggestCardRequest": {
+        "properties": {
+          "language": {
+            "default": "en",
+            "maxLength": 20,
+            "pattern": "^[A-Za-z-]*$",
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "SuggestCardRequest",
         "type": "object"
       },
       "SupplementRequest": {
@@ -14295,6 +15145,19 @@
         "title": "ToolsListResponse",
         "type": "object"
       },
+      "TopicArchiveRequest": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "title": "TopicArchiveRequest",
+        "type": "object"
+      },
       "TopicFolderRequest": {
         "properties": {
           "name": {
@@ -14873,6 +15736,11 @@
             ],
             "default": null,
             "title": "Research Restart Of"
+          },
+          "select_branch_on_success": {
+            "default": false,
+            "title": "Select Branch On Success",
+            "type": "boolean"
           },
           "selection_tutor_context": {
             "anyOf": [
@@ -15545,6 +16413,11 @@
       },
       "UpdateDocumentRequest": {
         "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "blocks": {
             "anyOf": [
               {
@@ -16403,6 +17276,11 @@
             "title": "Source",
             "type": "string"
           },
+          "start_quiz_attempt": {
+            "default": false,
+            "title": "Start Quiz Attempt",
+            "type": "boolean"
+          },
           "turn_id": {
             "default": "",
             "title": "Turn Id",
@@ -16770,6 +17648,58 @@
           }
         },
         "title": "VideoLearningSettingsRequest",
+        "type": "object"
+      },
+      "VideoLessonNarration": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "missing": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "recording": {
+            "title": "Recording",
+            "type": "boolean"
+          },
+          "scenes": {
+            "default": 0,
+            "title": "Scenes",
+            "type": "integer"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NarrationVoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "recording"
+        ],
+        "title": "VideoLessonNarration",
         "type": "object"
       },
       "VoiceAutoplayUpdate": {
@@ -17166,6 +18096,36 @@
           }
         },
         "title": "WorkspacePathPayload",
+        "type": "object"
+      },
+      "WorkspaceRemovalPayload": {
+        "properties": {
+          "conversations": {
+            "minimum": 0.0,
+            "title": "Conversations",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "files": {
+            "minimum": 0.0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "path",
+          "conversations",
+          "files"
+        ],
+        "title": "WorkspaceRemovalPayload",
         "type": "object"
       },
       "WorkspaceReorderRequest": {
@@ -24083,6 +25043,91 @@
           }
         },
         "summary": "Add Event Task",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/calendar/events/{id}/task/autostart": {
+      "put": {
+        "description": "Turn \"move to In progress at start\" on or off for an instance's card.\n\nArgs:\n    id: The event row. Like unlinking, an instance with a card of its own\n        changes alone; a card linked to the whole series changes on every\n        instance that shares it. Unlinked instances return 400, and so does\n        turning it on for an all-day instance.",
+        "operationId": "set_event_task_autostart_api_calendar_events__id__task_autostart_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventTaskAutostartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarRevision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Event Task Autostart",
         "tags": [
           "calendar"
         ]
@@ -36480,7 +37525,7 @@
     },
     "/api/mastery-paths/folders/{folder_id}": {
       "delete": {
-        "description": "Delete a folder. Its paths move to Uncategorized; none are deleted.",
+        "description": "Delete a folder and only its memberships. Other folders and paths remain.",
         "operationId": "delete_topic_folder_api_mastery_paths_folders__folder_id__delete",
         "parameters": [
           {
@@ -38285,6 +39330,16 @@
         "operationId": "list_topics_api_mastery_paths_topics_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -38618,6 +39673,88 @@
           }
         },
         "summary": "Get Topic",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/archive": {
+      "put": {
+        "operationId": "archive_topic_api_mastery_paths_topics__path_id__archive_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Topic",
         "tags": [
           "mastery-path"
         ]
@@ -39145,6 +40282,89 @@
         ]
       }
     },
+    "/api/mastery-paths/topics/{path_id}/pin": {
+      "put": {
+        "description": "Pin or unpin a topic in the current workspace's atlas.",
+        "operationId": "set_topic_pinned_api_mastery_paths_topics__path_id__pin_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinTopicRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Topic Pinned",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
     "/api/mastery-paths/topics/{path_id}/review-settings": {
       "get": {
         "operationId": "get_review_settings_api_mastery_paths_topics__path_id__review_settings_get",
@@ -39622,6 +40842,89 @@
           }
         },
         "summary": "Edit Topic Sources",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/study-point": {
+      "put": {
+        "description": "Select a study waypoint in this session without changing the learner's grades.",
+        "operationId": "update_study_point_api_mastery_paths_topics__path_id__study_point_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyPointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Study Point",
         "tags": [
           "mastery-path"
         ]
@@ -48988,6 +50291,85 @@
       }
     },
     "/api/partners/{partner_id}/scheduled-tasks": {
+      "get": {
+        "operationId": "list_partner_tasks_api_partners__partner_id__scheduled_tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_key",
+            "required": true,
+            "schema": {
+              "title": "Session Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partner Tasks",
+        "tags": [
+          "partners"
+        ]
+      },
       "post": {
         "operationId": "schedule_partner_task_api_partners__partner_id__scheduled_tasks_post",
         "parameters": [
@@ -49078,7 +50460,187 @@
         ]
       }
     },
+    "/api/partners/{partner_id}/scheduled-tasks/validate": {
+      "post": {
+        "description": "Check session access and schedule validity without storing or executing a job.",
+        "operationId": "validate_partner_task_api_partners__partner_id__scheduled_tasks_validate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_key",
+            "required": true,
+            "schema": {
+              "title": "Session Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerTaskBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Partner Task",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
     "/api/partners/{partner_id}/scheduled-tasks/{job_id}": {
+      "delete": {
+        "operationId": "delete_partner_task_api_partners__partner_id__scheduled_tasks__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_key",
+            "required": true,
+            "schema": {
+              "title": "Session Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Partner Task",
+        "tags": [
+          "partners"
+        ]
+      },
       "get": {
         "operationId": "get_partner_task_api_partners__partner_id__scheduled_tasks__job_id__get",
         "parameters": [
@@ -49261,6 +50823,96 @@
           }
         },
         "summary": "Edit Partner Task",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
+    "/api/partners/{partner_id}/scheduled-tasks/{job_id}/trigger": {
+      "post": {
+        "operationId": "trigger_partner_task_api_partners__partner_id__scheduled_tasks__job_id__trigger_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_key",
+            "required": true,
+            "schema": {
+              "title": "Session Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Partner Task",
         "tags": [
           "partners"
         ]
@@ -52498,6 +54150,298 @@
         ]
       }
     },
+    "/api/question-notebook/practice/duplicates/archive": {
+      "post": {
+        "operationId": "archive_duplicates_api_question_notebook_practice_duplicates_archive_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveDuplicates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/archived": {
+      "get": {
+        "operationId": "archived_duplicates_api_question_notebook_practice_duplicates_archived_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archived Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/preview": {
+      "post": {
+        "operationId": "preview_duplicates_api_question_notebook_practice_duplicates_preview_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "similar",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Similar",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/restore": {
+      "post": {
+        "operationId": "restore_duplicate_api_question_notebook_practice_duplicates_restore_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreDuplicate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Duplicate",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/export": {
       "post": {
         "operationId": "export_bank_api_question_notebook_practice_export_post",
@@ -53034,6 +54978,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -53102,6 +55056,91 @@
         ]
       }
     },
+    "/api/question-notebook/practice/questions/{entry_id}/feedback": {
+      "post": {
+        "description": "Offer advice about one original quiz card without recording a review.",
+        "operationId": "practice_feedback_api_question_notebook_practice_questions__entry_id__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeFeedback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Practice Feedback",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/questions/{entry_id}/review": {
       "post": {
         "operationId": "review_api_question_notebook_practice_questions__entry_id__review_post",
@@ -53113,6 +55152,16 @@
             "schema": {
               "title": "Entry Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
             }
           },
           {
@@ -53224,6 +55273,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mastery_path_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mastery Path Id"
             }
           },
           {
@@ -54531,6 +56597,95 @@
           }
         },
         "summary": "Save Annotation",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/api/reading/materials/{material_id}/annotations/pdf-highlights": {
+      "put": {
+        "description": "Create independent page highlights atomically, without changing single-row writes.",
+        "operationId": "save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "title": "Material Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfHighlightsPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AnnotationInfo"
+                  },
+                  "title": "Response Save Pdf Highlights Api Reading Materials  Material Id  Annotations Pdf Highlights Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Pdf Highlights",
         "tags": [
           "reading"
         ]
@@ -58751,6 +60906,100 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/attachments/{attachment_id}/skill": {
+      "post": {
+        "description": "Install a skill the user attached to this conversation into their library.\n\nThe bytes come from the stored attachment, never from the request, and an\nexisting skill of the same name is only replaced when ``replace`` is set.",
+        "operationId": "install_skill_from_attachment_api_sessions__session_id__attachments__attachment_id__skill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallAttachedSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstalledAttachedSkill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Skill From Attachment",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/branch-selection": {
       "put": {
         "operationId": "update_branch_selection_api_sessions__session_id__branch_selection_put",
@@ -61037,6 +63286,80 @@
         ]
       }
     },
+    "/api/settings/default-persona": {
+      "put": {
+        "description": "Persist the persona new chats start with (#3623).\n\nA personal UI preference (any authenticated user); each conversation\ncan still override or clear it, and existing conversations keep the\npersona they already recorded. A name that does not resolve to a\nvisible persona is rejected rather than persisted as a dangling\ndefault; \"\" clears back to Default.",
+        "operationId": "update_default_persona_api_settings_default_persona_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultPersonaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Default Persona",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/display": {
       "get": {
         "description": "Read learning typography through the authenticated, request-scoped router.",
@@ -62351,6 +64674,144 @@
           }
         },
         "summary": "Get Llm Options",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/mastery": {
+      "get": {
+        "operationId": "get_mastery_settings_api_settings_mastery_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasteryQuestionBankSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Mastery Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_mastery_settings_api_settings_mastery_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasteryQuestionBankSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasteryQuestionBankSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Mastery Settings",
         "tags": [
           "settings"
         ]
@@ -67297,6 +69758,170 @@
         ]
       }
     },
+    "/api/settings/workspace/data/import": {
+      "post": {
+        "operationId": "import_workspace_data_api_settings_workspace_data_import_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataImportPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Workspace Data Api Settings Workspace Data Import Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Workspace Data",
+        "tags": [
+          "workspace-settings"
+        ]
+      }
+    },
+    "/api/settings/workspace/data/import/preview": {
+      "post": {
+        "description": "Validate an export ZIP into a private preview; the body streams to disk.",
+        "operationId": "preview_workspace_import_api_settings_workspace_data_import_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Workspace Import Api Settings Workspace Data Import Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Workspace Import",
+        "tags": [
+          "workspace-settings"
+        ]
+      }
+    },
     "/api/settings/workspace/data/migrate": {
       "post": {
         "operationId": "migrate_workspace_data_api_settings_workspace_data_migrate_post",
@@ -69317,6 +71942,168 @@
         ]
       }
     },
+    "/api/settings/workspace/registrations/{workspace_id}/removal-preview": {
+      "get": {
+        "operationId": "preview_workspace_removal_api_settings_workspace_registrations__workspace_id__removal_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Workspace Removal Api Settings Workspace Registrations  Workspace Id  Removal Preview Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Workspace Removal",
+        "tags": [
+          "workspace-settings"
+        ]
+      }
+    },
+    "/api/settings/workspace/registrations/{workspace_id}/remove": {
+      "post": {
+        "operationId": "remove_registered_workspace_api_settings_workspace_registrations__workspace_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceRemovalPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Registered Workspace Api Settings Workspace Registrations  Workspace Id  Remove Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Registered Workspace",
+        "tags": [
+          "workspace-settings"
+        ]
+      }
+    },
     "/api/settings/workspace/resource-usage": {
       "get": {
         "operationId": "workspace_resource_usage_api_settings_workspace_resource_usage_get",
@@ -70613,6 +73400,249 @@
           }
         },
         "summary": "Update Skill",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/{name}/share": {
+      "get": {
+        "description": "What sharing would publish. Nothing leaves this installation.",
+        "operationId": "review_skill_share_api_skills__name__share_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Skill Share",
+        "tags": [
+          "skills"
+        ]
+      },
+      "post": {
+        "description": "Publish the skill for review, under the connected GitHub name.",
+        "operationId": "share_skill_to_eduhub_api_skills__name__share_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareCard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledIssue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share Skill To Eduhub",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/{name}/share/suggest": {
+      "post": {
+        "description": "Let the user's model write a first version of the catalog entry.",
+        "operationId": "suggest_skill_card_api_skills__name__share_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareSuggestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Skill Card",
         "tags": [
           "skills"
         ]
@@ -75588,6 +78618,162 @@
         "summary": "Refresh Video Transcript",
         "tags": [
           "video-learning"
+        ]
+      }
+    },
+    "/api/video-lessons/{lesson_id}/narration": {
+      "get": {
+        "operationId": "get_narration_api_video_lessons__lesson_id__narration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoLessonNarration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Narration",
+        "tags": [
+          "video-lessons"
+        ]
+      },
+      "post": {
+        "operationId": "record_narration_api_video_lessons__lesson_id__narration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNarrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoLessonNarration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Narration",
+        "tags": [
+          "video-lessons"
         ]
       }
     },

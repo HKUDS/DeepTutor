@@ -39,6 +39,7 @@ from deeptutor.services.web_source.snapshot_assets import (
 )
 from deeptutor.services.workspace.activity import workspace_writer
 from deeptutor.tools.web_fetch import FetchOutcome, fetch_url_as_markdown
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -1026,6 +1027,7 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 errors="replace",
                 timeout=3600,
                 check=False,
+                **no_window_kwargs(),
             )
             if completed.returncode != 0:
                 raise ReadingError(completed.stderr.strip() or "ffmpeg could not read this media")
@@ -1089,8 +1091,11 @@ async def _probe_media(path: Path) -> tuple[float, bytes]:
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=120,
                 check=False,
+                **no_window_kwargs(),
             )
             try:
                 duration = max(0.0, float((probe.stdout or "").strip()))
@@ -1120,6 +1125,7 @@ async def _probe_media(path: Path) -> tuple[float, bytes]:
                 capture_output=True,
                 timeout=120,
                 check=False,
+                **no_window_kwargs(),
             )
             # Audio-only files have no video stream; an empty cover is normal.
             if frame.returncode == 0 and frame.stdout[:2] == b"\xff\xd8":

@@ -126,6 +126,7 @@
   "Grok CLI": "Grok CLI",
   "Antigravity CLI": "Antigravity CLI",
   "Kimi CLI": "Kimi CLI",
+  "MiniMax Code": "MiniMax Code",
   "opencode": "opencode",
   "MiMo Code": "MiMo Code",
   "Hermes Agent": "Hermes Agent",
@@ -156,5 +157,6 @@
   "quickSetup.vendor.gemini.name": "Google Gemini",
   "quickSetup.vendor.openrouter.name": "OpenRouter",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
+  "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
   "language.spanish": "Español"
 }

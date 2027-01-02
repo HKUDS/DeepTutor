@@ -104,7 +104,10 @@ async def test_real_pptx_exec_stays_in_outputs_and_is_presented(
     first_result = await ExecTool().execute(
         code=(
             "from pathlib import Path\n"
+            "import sys\n"
             "import zipfile\n"
+            # The staged helper must also load in a runner without the host package.
+            "sys.modules['deeptutor'] = None\n"
             "from deeptutor_pptx_fonts import pptx_for_rendering\n"
             "from pptx import Presentation\n"
             "prs = Presentation()\n"

@@ -34,10 +34,11 @@ class BraveProvider(BaseSearchProvider):
             "X-Subscription-Token": self.api_key,
         }
         count = clamp(max_results, 20)
+        params: dict[str, str | int] = {"q": query, "count": count}
         response = requests.get(
             self.BASE_URL,
             headers=headers,
-            params={"q": query, "count": count},
+            params=params,
             timeout=timeout,
             **self._transport(),
         )

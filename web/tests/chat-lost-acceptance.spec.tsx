@@ -290,10 +290,17 @@ it("finishes a Stop the server never heard, instead of starting the turn again",
   accepted(original, "running");
   SilentSocket.answer = (command, socket) => {
     if (command.type !== "cancel_turn") return;
-    setTimeout(() => socket.receive({
-      type: "command_ack", command_id: command.command_id, command_type: "cancel_turn",
-      turn_id: command.turn_id, accepted: true, error_code: "", message: "",
-    }), 20);
+    setTimeout(() => {
+      socket.receive({
+        type: "command_ack", command_id: command.command_id, command_type: "cancel_turn",
+        turn_id: command.turn_id, accepted: true, error_code: "", message: "",
+      });
+      // A confirmed Stop still ends on the turn's authoritative terminal frame.
+      socket.receive({
+        type: "done", source: "", stage: "", content: "", turn_id: "t9", session_id: "s1",
+        seq: 1, timestamp: Date.now() / 1000, metadata: { status: "cancelled" },
+      });
+    }, 20);
   };
   await drop();
   await advance(LOOKED_LONG_ENOUGH);

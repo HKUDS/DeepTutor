@@ -33,19 +33,10 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any, Iterable
 
+from deeptutor.config.settings import limits
+
 logger = logging.getLogger(__name__)
 
-# One chapter's serialized text. Matches the chat book-context page budget, so
-# a chapter read here costs the tutor what a page selection costs chat.
-MAX_CHAPTER_CHARS = 24_000
-# Whole-book and whole-notebook ceilings. These bound the in-memory index only
-# (the manifest itself lists identities, never full text), so they can be
-# generous without touching the prompt budget.
-MAX_BOOK_CHARS = 240_000
-MAX_NOTEBOOK_CHARS = 120_000
-MAX_TOTAL_CHARS = 600_000
-# A book with hundreds of chapters would otherwise bury the manifest.
-MAX_CHAPTERS_PER_BOOK = 40
 # Per-row hint length. Long enough to choose a chapter, short enough that a
 # 40-chapter book stays readable.
 MAX_OUTLINE_CHARS = 220
@@ -86,6 +77,8 @@ class TopicMaterials:
 
 
 def _clip(text: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
     cleaned = (text or "").strip()
     if len(cleaned) <= limit:
         return cleaned
@@ -134,7 +127,9 @@ def _load_book_materials(source_id: str, label: str, budget: int) -> list[TopicM
     materials: list[TopicMaterial] = []
     spent = 0
     chapters = sorted(spine.chapters, key=lambda chapter: chapter.order)
-    for index, chapter in enumerate(chapters[:MAX_CHAPTERS_PER_BOOK], start=1):
+    for index, chapter in enumerate(
+        chapters[: limits.topic_materials.max_chapters_per_book], start=1
+    ):
         chapter_name = f"{title} · {index}. {_clean_name(chapter.title) or chapter.id}"
         outline = _clip(
             chapter.summary or "; ".join(chapter.learning_objectives),
@@ -167,7 +162,7 @@ def _load_book_materials(source_id: str, label: str, budget: int) -> list[TopicM
         result = build_book_context(
             [{"book_id": source_id, "page_ids": list(chapter.page_ids)}],
             storage=storage,
-            max_chars=min(MAX_CHAPTER_CHARS, budget - spent),
+            max_chars=min(limits.topic_materials.max_chapter_chars, budget - spent),
         )
         text = result.text.strip()
         if not text:
@@ -192,12 +187,12 @@ def _load_book_materials(source_id: str, label: str, budget: int) -> list[TopicM
                 full_text=text,
             )
         )
-    if len(chapters) > MAX_CHAPTERS_PER_BOOK:
+    if len(chapters) > limits.topic_materials.max_chapters_per_book:
         materials.append(
             TopicMaterial(
                 sid="",
                 kind="book",
-                name=f"{title} · +{len(chapters) - MAX_CHAPTERS_PER_BOOK} more chapters",
+                name=f"{title} · +{len(chapters) - limits.topic_materials.max_chapters_per_book} more chapters",
                 available=False,
                 note="not listed this turn",
             )
@@ -225,7 +220,7 @@ def _load_notebook_material(source_id: str, label: str, budget: int) -> TopicMat
         )
     blocks: list[str] = []
     spent = 0
-    limit = min(MAX_NOTEBOOK_CHARS, budget)
+    limit = min(limits.topic_materials.max_notebook_chars, budget)
     for record in records:
         title = _clean_name(str(record.get("title") or record.get("name") or "")) or "Untitled"
         body = str(record.get("output") or record.get("summary") or "").strip()
@@ -306,7 +301,7 @@ def _load_chat_material(source_id: str, label: str, budget: int) -> TopicMateria
             available=False,
             note="this conversation could not be read",
         )
-    text = _clip(transcript, min(MAX_NOTEBOOK_CHARS, budget))
+    text = _clip(transcript, min(limits.topic_materials.max_notebook_chars, budget))
     return TopicMaterial(
         sid=f"tc-{source_id}",
         kind="chat",
@@ -344,7 +339,7 @@ def _load_question_bank_material(source_id: str, label: str, budget: int) -> Top
             available=False,
             note="this question-bank entry no longer exists",
         )
-    text = _clip(block, min(MAX_CHAPTER_CHARS, budget))
+    text = _clip(block, min(limits.topic_materials.max_chapter_chars, budget))
     return TopicMaterial(
         sid=f"tq-{entry_id}",
         kind="question_bank",
@@ -379,7 +374,7 @@ def _load_cowriter_material(source_id: str, label: str, budget: int) -> TopicMat
             available=False,
             note="this draft is empty",
         )
-    text = _clip(content, min(MAX_NOTEBOOK_CHARS, budget))
+    text = _clip(content, min(limits.topic_materials.max_notebook_chars, budget))
     return TopicMaterial(
         sid=f"tw-{source_id}",
         kind="cowriter",
@@ -414,7 +409,7 @@ def _load_partner_group_material(source_id: str, label: str, budget: int) -> Top
             available=False,
             note="this partner-group conversation could not be read",
         )
-    text = _clip(transcript, min(MAX_NOTEBOOK_CHARS, budget))
+    text = _clip(transcript, min(limits.topic_materials.max_notebook_chars, budget))
     return TopicMaterial(
         sid=f"tg-{group_id.strip()}-{session_key.strip()}",
         kind="partner_group",
@@ -436,7 +431,7 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
     tutoring that silently loses a material is worse than tutoring that says so.
     """
     result = TopicMaterials()
-    budget = MAX_TOTAL_CHARS
+    budget = limits.topic_materials.max_total_chars
     from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 
     for source in sorted(sources, key=lambda item: getattr(item, "position", 0)):
@@ -519,7 +514,8 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
             # sources without one continue to resolve in the topic's store.
             with workspace_context(origin) if origin is not None else nullcontext():
                 if kind == "book":
-                    loaded = _load_book_materials(source_id, label, budget)
+                    book_budget = min(budget, limits.topic_materials.max_book_chars or budget)
+                    loaded = _load_book_materials(source_id, label, book_budget)
                 elif kind == "notebook":
                     loaded = [_load_notebook_material(source_id, label, budget)]
                 elif kind == "chat":
@@ -565,7 +561,7 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
                 )
             ]
         for material in loaded:
-            budget -= len(material.full_text)
+            budget = max(0, budget - len(material.full_text))
             result.materials.append(material)
     return result
 

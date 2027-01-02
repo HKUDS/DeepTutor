@@ -59,24 +59,36 @@ _ORDERED_NUM_FMTS = {
 
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _MD_UL_RE = re.compile(r"^[-*+]\s+(.*)$")
-_MD_OL_RE = re.compile(r"^\d+[.)]\s+(.*)$")
+# CommonMark allows at most nine digits, so a longer number is text.
+_MD_OL_RE = re.compile(r"^(\d{1,9})[.)]\s+(.*)$")
 _MD_QUOTE_RE = re.compile(r"^>\s?(.*)$")
 _MD_HR_RE = re.compile(r"^(-{3,}|\*{3,}|_{3,})$")
 _MD_TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 _MD_FENCE_RE = re.compile(r"^`{3,}")
 
 _UNPARSEABLE_ROW_CELL = "(unparseable row)"
+# ``**`` stays permissive around spaces and punctuation because the Notes
+# editor saves bold selections as ``** 重点 **`` and ``**Note: **``. Other
+# markers need boundaries: spaced operators (``2 * 3 * 4``), intraword
+# multiplication (``2*3*4``), and blank runs (``_____``) are literal text.
+# Underscore emphasis also avoids punctuation/blank markers that would swallow
+# a nearby hint (``Fill __. __Hint__``), while a closing ``__`` may still start
+# a blank directly after a bold label (``__姓名：______``).
 _INLINE_RE = re.compile(
     r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_href>[^)\s]*)\)"
     r"|`(?P<code>[^`\n]+)`"
-    r"|\*\*\*(?P<bi>[^\n]+?)\*\*\*"
-    r"|\*\*(?P<b1>[^\n]+?)\*\*"
-    r"|__(?P<b2>[^\n]+?)__"
+    r"|(?<!\*)\*\*\*(?!\*)(?!\s)(?P<bi>[^\n]+?)(?<!\s)\*\*\*(?!\*)"
+    r"|(?:(?<!\*)\*\*(?!\*)|(?<=\*)\*\*(?![\s*]))(?P<b1>[^\n]+?)(?<!\*)\*\*"
+    r"|(?<!\w)__(?!_)(?P<b2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])__(?![^\W_])"
     r"|~~(?P<strike>[^\n]+?)~~"
-    r"|\*(?P<i1>[^\n]+?)\*"
-    # ``_`` emphasis only at a word boundary (CommonMark): ``snake_case_word``
-    # is literal, not italic ``case``. ``*`` above may still emphasise intra-word.
-    r"|(?<!\w)_(?!_)(?P<i2>[^\n]+?)(?<!_)_(?!\w)"
+    r"|(?<![A-Za-z0-9])\*(?![\s*])(?P<i1>[^\n]+?)(?<![\s*])\*(?![A-Za-z0-9])"
+    r"|(?<!\w)_(?!_)(?P<i2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])_(?!\w)"
 )
 # Characters we escape when emitting markdown, and honour when parsing it.
 _ESCAPABLE = set("\\`*_[]~|<>#+-.!()")
@@ -144,6 +156,9 @@ def docx_to_markdown(data: bytes, filename: str = "document.docx") -> str:
     try:
         docx = _docx_module()
         document = docx.Document(BytesIO(data))
+        from deeptutor.co_writer.docx_math import prepare_native_math
+
+        prepare_native_math(document.element.body)
         numbering = _numbering_formats(document)
         tables_seen = 0
         blocks = []
@@ -201,10 +216,18 @@ def _validate_docx_archive(data: bytes, filename: str) -> None:
 
 
 def _plain_ooxml_fallback(data: bytes, filename: str, cause: Exception) -> str:
-    from deeptutor.utils.document_extractor import extract_text_from_bytes
+    from deeptutor.co_writer.docx_math import prepare_fallback_math
+    from deeptutor.utils.document_extractor import _extract_docx
 
     try:
-        return extract_text_from_bytes(filename, data, max_bytes=None, max_chars=None)
+        text = _extract_docx(data, filename, prepare_xml=prepare_fallback_math)
+        # Literal Word backticks must not quote an equation as Markdown code.
+        if "`" in text:
+            return "\n".join(
+                line.replace("`", r"\`") if r"\(\relax " in line else line
+                for line in text.split("\n")
+            )
+        return text
     except Exception as exc:
         raise DocxConversionError(
             f"{filename} could not be read. Please open it in Word and save it as a new .docx file."
@@ -516,6 +539,7 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
     document = docx.Document()
     content = _XML_INVALID_TEXT.sub("", content or "")
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    numbers = _ListNumbers(document)
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -523,12 +547,15 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
         if not stripped:
             index += 1
             continue
+        indent = _leading_indent(line)
         fence = _MD_FENCE_RE.match(stripped)
         if fence:
+            numbers.close(indent)
             index = _append_code_block(document, lines, index, fence.end())
             continue
         math_block = _math_block(lines, index)
         if math_block:
+            numbers.close(indent)
             document.add_paragraph().add_run("\n".join(math_block).strip())
             index += len(math_block)
             continue
@@ -537,10 +564,12 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             and index + 1 < len(lines)
             and _MD_TABLE_SEP_RE.match(lines[index + 1].strip())
         ):
+            numbers.close(indent)
             index = _append_markdown_table(document, lines, index)
             continue
         heading = _MD_HEADING_RE.match(stripped)
         if heading:
+            numbers.close(indent)
             level = min(len(heading.group(1)), 6)
             text = heading.group(2).strip()
             if text:
@@ -548,16 +577,18 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             index += 1
             continue
         if _MD_HR_RE.match(stripped):
+            numbers.close(indent)
             index += 1
             continue
         quote = _MD_QUOTE_RE.match(stripped)
         if quote:
+            numbers.close(indent)
             _append_styled_paragraph(document, quote.group(1), "Quote")
             index += 1
             continue
-        indent = _leading_indent(line)
         unordered = _MD_UL_RE.match(stripped)
         if unordered:
+            numbers.close(indent)
             _append_styled_paragraph(
                 document, unordered.group(1), _list_style("List Bullet", indent)
             )
@@ -565,9 +596,15 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             continue
         ordered = _MD_OL_RE.match(stripped)
         if ordered:
-            _append_styled_paragraph(document, ordered.group(1), _list_style("List Number", indent))
+            paragraph = _append_styled_paragraph(
+                document, ordered.group(2), _list_style("List Number", indent)
+            )
+            numbers.apply(paragraph, indent, int(ordered.group(1)))
             index += 1
             continue
+        # Text right below an item still belongs to it, even without an indent.
+        if index and not lines[index - 1].strip():
+            numbers.close(indent)
         paragraph = document.add_paragraph()
         _add_inline_runs(paragraph, stripped)
         index += 1
@@ -576,18 +613,77 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
     return buffer.getvalue()
 
 
+class _ListNumbers:
+    """Give each ordered list the numbers of its Markdown source.
+
+    The items of a Word list style share one counter in the whole document. When
+    a style is used for another list than before, that list gets a numbering
+    definition of its own, which sets the counter to the right number.
+    """
+
+    def __init__(self, document: Any) -> None:
+        self._document = document
+        # Open lists from the outside in, as ``[indent, number of the last item]``.
+        self._open: list[list[int]] = []
+        # Style name -> the list that used it last, and its numbering id.
+        self._current: dict[str, tuple[list[int], int]] = {}
+        self._last_num: Any = None
+
+    def close(self, indent: int) -> None:
+        """End the lists that a block at ``indent`` is not nested in."""
+        while self._open and self._open[-1][0] >= indent:
+            self._open.pop()
+
+    def apply(self, paragraph: Any, indent: int, number: int) -> None:
+        """Number ``paragraph`` as the next item of the list at ``indent``."""
+        self.close(indent + 1)
+        if not self._open or self._open[-1][0] != indent:
+            self._open.append([indent, number - 1])
+        item_list = self._open[-1]
+        item_list[1] += 1
+        style = _style_name(paragraph)
+        current, num_id = self._current.get(style, (None, 0))
+        if current is not item_list:
+            new_id = self._define(paragraph.style, item_list[1])
+            if new_id is None:
+                return
+            num_id = new_id
+            self._current[style] = (item_list, num_id)
+        num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        num_pr.get_or_add_ilvl().val = 0
+        num_pr.get_or_add_numId().val = num_id
+
+    def _define(self, style: Any, start: int) -> int | None:
+        """Add a numbering definition that shows ``style`` from ``start``."""
+        p_pr = style.element.pPr
+        if p_pr is None or p_pr.numPr is None or p_pr.numPr.numId is None:
+            return None
+        numbering = self._document.part.numbering_part.element
+        base = numbering.num_having_numId(p_pr.numPr.numId.val)
+        if self._last_num is None:
+            num = numbering.add_num(base.abstractNumId.val)
+        else:
+            # ``add_num`` scans all ids for a free one, slow with many lists.
+            num = type(base).new(self._last_num.numId + 1, base.abstractNumId.val)
+            self._last_num.addnext(num)
+        self._last_num = num
+        num.add_lvlOverride(ilvl=0).add_startOverride(start)
+        return int(num.numId)
+
+
 def _leading_indent(line: str) -> int:
     expanded = line.replace("\t", "    ")
-    return min((len(expanded) - len(expanded.lstrip(" "))) // 2, 2)
+    return (len(expanded) - len(expanded.lstrip(" "))) // 2
 
 
 def _list_style(base: str, indent: int) -> str:
-    return base if indent <= 0 else f"{base} {indent + 1}"
+    # Word has three levels of these styles.
+    return base if indent <= 0 else f"{base} {min(indent, 2) + 1}"
 
 
 def _append_styled_paragraph(
     document: Any, text: str, style: str, *, heading_level: int | None = None
-) -> None:
+) -> Any:
     try:
         paragraph = document.add_paragraph(style=style)
     except (KeyError, ValueError):
@@ -596,6 +692,7 @@ def _append_styled_paragraph(
         else:
             paragraph = document.add_paragraph()
     _add_inline_runs(paragraph, text)
+    return paragraph
 
 
 def _append_code_block(document: Any, lines: list[str], index: int, fence_length: int) -> int:

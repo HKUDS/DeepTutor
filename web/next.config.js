@@ -126,8 +126,9 @@ const nextConfig = {
 
   // web/proxy.ts clones request bodies before rewriting them. Keep enough room
   // for individual large-body endpoints that still use Proxy. Knowledge-base
-  // create/upload batches use dedicated streaming route handlers instead, so
-  // their total size is not coupled to this in-memory clone limit.
+  // create/upload batches and data-migration ZIP imports use dedicated
+  // streaming route handlers instead, so their total size is not coupled to
+  // this in-memory clone limit.
   experimental: {
     proxyClientMaxBodySize: 210 * 1024 * 1024,
     // Agentic reads and full-draft edits routinely exceed Next's 30-second

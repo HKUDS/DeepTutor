@@ -6,9 +6,12 @@ import csv
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import zipfile
+
+from deeptutor.core.assessment import ASSESSMENT_RESULTS
 
 from .exam_import import EXAM_EXTENSIONS, parse_exam
 
@@ -16,6 +19,7 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 500
 MAX_CELL = 20000
 MAX_COLUMNS = 64
+DELIMITERS = ",;\t"
 ALIASES = {
     "question": ("question", "题目", "题干"),
     "question_type": ("question_type", "type", "题型"),
@@ -72,6 +76,17 @@ def _cell(value: object) -> str:
     return text
 
 
+def _header_delimiter(sample: str) -> str | None:
+    """Only trust a delimiter that uniquely exposes both required columns."""
+    matches = []
+    for sep in DELIMITERS:
+        rows = csv.reader(io.StringIO(sample, newline=""), delimiter=sep, skipinitialspace=True)
+        header = {cell.strip().lower() for cell in next(rows, [])}
+        if all(header.intersection(ALIASES[key]) for key in ("question", "correct_answer")):
+            matches.append(sep)
+    return matches[0] if len(matches) == 1 else None
+
+
 def parse_rows(
     data: bytes, filename: str, *, skip_invalid: bool = False
 ) -> list[tuple[int, dict | ValueError]]:
@@ -98,16 +113,20 @@ def parse_rows(
             content = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             content = data.decode("gb18030")
+        # Punctuation in a question (e.g. "a, 'b', c") can fool Sniffer.
+        # Constrain its delimiter when the header identifies one unambiguously.
+        sample = content[:8192]
+        header_delimiter = _header_delimiter(sample)
         # Only the delimiter and leading-space handling come from the sniffer.
         # Its quoting guesses only see the sample: it turns off doubled-quote
         # escapes when the sample has none and can take an apostrophe in the
         # text for the quote character, which splits later rows mid-cell.
-        delimiter, skip_space = ("\t" if suffix == ".tsv" else ","), False
         try:
-            sniffed = csv.Sniffer().sniff(content[:8192], delimiters=",;\t")
+            sniffed = csv.Sniffer().sniff(sample, delimiters=header_delimiter or DELIMITERS)
             delimiter, skip_space = sniffed.delimiter, sniffed.skipinitialspace
         except csv.Error:
-            pass
+            delimiter = header_delimiter or ("\t" if suffix == ".tsv" else ",")
+            skip_space = False
         rows = []
         try:
             for row in csv.reader(
@@ -188,7 +207,9 @@ def parse_rows(
     return result
 
 
-def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict:
+def normalize_question(
+    raw: dict, *, allow_missing_answer: bool = False, prefer_multi_labels: bool = False
+) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
     question, answer = _cell(fields["question"]), _cell(fields["correct_answer"])
@@ -237,7 +258,18 @@ def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict
     if kind in {"single_choice", "multi_choice"}:
         if len(options) < 2:
             raise ValueError("Choice questions need at least two options")
-        if answer.upper() not in options:
+        labels = set()
+        if (
+            (prefer_multi_labels or re.fullmatch(r"[A-Za-z]+", answer))
+            and raw_type in {"multi_choice", "multiple_select"}
+            and answer.upper() not in options
+        ):
+            from .bank_answers import multi_select_labels
+
+            labels = multi_select_labels(answer, {key: key for key in options})
+        if labels:
+            answer = ",".join(sorted(labels))
+        elif answer.upper() not in options:
             # Generated entries may store the literal option or a labelled
             # answer. Never discard conflicting text just because a key exists.
             matches = [key for key, text in options.items() if text == answer] or [
@@ -251,7 +283,7 @@ def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict
                     matches = list(dict.fromkeys([*matches, key]))
             if len(matches) == 1:
                 answer = matches[0]
-        keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
+        keys = [key.strip().upper() for key in re.split(r"[,;，、；\s]+", answer) if key.strip()]
         if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:
             keys = list(keys[0])
         if answer and (
@@ -278,19 +310,59 @@ def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict
         user_answer=_cell(fields["user_answer"]),
         tags=tags,
     )
-    identity = {
-        key: result[key] for key in ("question", "question_type", "options", "correct_answer")
-    }
-    result["question_id"] = (
-        "import:"
-        + hashlib.sha256(
-            json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()
-        ).hexdigest()
-    )
+    result["question_id"] = "import:" + question_identity(result)
     return result
 
 
-def preview(data: bytes, filename: str, *, skip_invalid: bool = False) -> dict:
+def question_identity(question: dict) -> str:
+    """Exact identity shared by import and duplicate review, without changing stored text."""
+    identity = {
+        key: question[key] for key in ("question", "question_type", "options", "correct_answer")
+    }
+    if question["question_type"] in {"multi_choice", "multiple_select"}:
+        from .bank_answers import multi_select_labels
+
+        options = question["options"]
+        answer = question["correct_answer"]
+        if isinstance(options, dict) and answer.upper().strip() not in options:
+            labels = multi_select_labels(answer, {key: key for key in options})
+            if labels:
+                identity["correct_answer"] = ",".join(sorted(labels))
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def _practice_result(row: dict) -> dict:
+    """Validate the exported snapshot only when the learner explicitly opts in."""
+
+    def flag(key: str) -> bool:
+        value = _cell(row.get(key)).lower()
+        if value not in {"true", "false", "1", "0"}:
+            raise ValueError(f"Missing or invalid {key} in exported results")
+        return value in {"true", "1"}
+
+    correct = flag("is_correct")
+    result = _cell(row.get("result")) or ("correct" if correct else "incorrect")
+    if result not in ASSESSMENT_RESULTS or correct != (result == "correct"):
+        raise ValueError("The exported result and is_correct fields disagree")
+    try:
+        created = float(_cell(row.get("created_at")))
+    except ValueError as exc:
+        raise ValueError("Expected a creation time in Unix seconds") from exc
+    if not math.isfinite(created) or not 0 < created < 253402300800:
+        raise ValueError("Invalid creation time in exported results")
+    return {
+        "result": result,
+        "is_correct": correct,
+        "resolved": flag("resolved"),
+        "created_at": created,
+    }
+
+
+def preview(
+    data: bytes, filename: str, *, skip_invalid: bool = False, restore_results: bool = False
+) -> dict:
     questions, errors = [], []
     exam = Path(filename).suffix.lower() in EXAM_EXTENSIONS
     for number, row in parse_rows(data, filename, skip_invalid=skip_invalid):
@@ -298,7 +370,10 @@ def preview(data: bytes, filename: str, *, skip_invalid: bool = False) -> dict:
             if isinstance(row, ValueError):
                 raise row
             pending = str(row.get("answer_pending", "")).lower() == "true"
-            questions.append(normalize_question(row, allow_missing_answer=exam or pending))
+            question = normalize_question(row, allow_missing_answer=exam or pending)
+            if restore_results:
+                question["practice_result"] = _practice_result(row)
+            questions.append(question)
         except (ValueError, TypeError) as exc:
             errors.append({"row": number, "message": str(exc)})
     if not questions and not errors:

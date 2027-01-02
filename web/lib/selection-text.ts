@@ -8,17 +8,18 @@
 
 import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
 
-const MAX_SELECTED_TEXT_LENGTH = 12_000;
+export const MAX_SELECTED_TEXT_LENGTH = 12_000;
 
 /** Collapse selection-only whitespace while preserving paragraph breaks. */
-export function normalizeSelectedText(value: string): string {
+export function normalizeSelectedText(value: string, preserveTabs = false): string {
   const normalized = value
     .replace(/\r\n?/g, "\n")
-    .replace(/[\t\f\v ]+/g, " ")
+    .replace(preserveTabs ? /[\f\v ]+/g : /[\t\f\v ]+/g, " ")
     .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return truncateAtCodePointBoundary(normalized, MAX_SELECTED_TEXT_LENGTH);
+    .replace(/\n{3,}/g, "\n\n");
+  // Leading and trailing tabs can represent empty cells at the selection edges.
+  const trimmed = preserveTabs ? normalized.replace(/^[^\S\t]+|[^\S\t]+$/g, "") : normalized.trim();
+  return truncateAtCodePointBoundary(trimmed, MAX_SELECTED_TEXT_LENGTH);
 }
 
 /** Wrap KaTeX's raw TeX annotation in the Markdown math delimiters we store. */
@@ -47,18 +48,16 @@ export function extractTexAnnotationFromHtml(html: string): string | null {
 }
 
 /** Prefer original LaTeX over rendered KaTeX glyphs in a DOM selection. */
-export function textFromDomSelection(selection: Selection | null): string {
+export function textFromDomSelection(selection: Selection | null, tableSeparators = false): string {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
     return "";
   }
-  return normalizeSelectedText(
-    rewriteRangePreferringKatexLatex(selection.getRangeAt(0)),
-  );
+  return rewriteRangePreferringKatexLatex(selection.getRangeAt(0), tableSeparators);
 }
 
-function rewriteRangePreferringKatexLatex(range: Range): string {
+function rewriteRangePreferringKatexLatex(range: Range, tableSeparators: boolean): string {
   const roots = intersectingKatexRoots(range);
-  if (roots.length === 0) return range.toString();
+  if (roots.length === 0) return normalizeSelectedText(range.toString(), tableSeparators);
 
   if (roots.length === 1) {
     const root = roots[0];
@@ -66,7 +65,7 @@ function rewriteRangePreferringKatexLatex(range: Range): string {
     const end = nodeElement(range.endContainer);
     if (start && end && root.contains(start) && root.contains(end)) {
       const tex = extractTexAnnotation(root);
-      if (tex) return wrapLatexSource(tex, isDisplayKatex(root));
+      if (tex) return normalizeSelectedText(wrapLatexSource(tex, isDisplayKatex(root)), tableSeparators);
     }
   }
 
@@ -94,7 +93,44 @@ function rewriteRangePreferringKatexLatex(range: Range): string {
     );
   });
 
-  return holder.textContent ?? range.toString();
+  if (!tableSeparators) return normalizeSelectedText(holder.textContent ?? range.toString());
+  return textWithTableSeparators(holder);
+}
+
+function textWithTableSeparators(holder: HTMLDivElement): string {
+  const cellsText = (cells: Iterable<Element>) =>
+    normalizeSelectedText(Array.from(cells, cell => cell.textContent ?? "").join("\t"), true);
+  const rowsText = (rows: Iterable<HTMLTableRowElement>) =>
+    Array.from(rows, row => cellsText(row.cells)).join("\n");
+  const tables = Array.from(holder.querySelectorAll("table")).filter(table => !table.parentElement?.closest("table"));
+
+  // Range.cloneContents omits the common ancestor, so a selection wholly
+  // inside a table can start with bare rows or cells.
+  if (!tables.length) {
+    const rows = holder.querySelectorAll("tr");
+    if (rows.length) return truncateAtCodePointBoundary(rowsText(rows), MAX_SELECTED_TEXT_LENGTH);
+    const cells = holder.querySelectorAll("th, td");
+    return cellsText(cells.length ? cells : [holder]);
+  }
+
+  // Keep structural row breaks out of prose normalization, which intentionally
+  // trims boundary whitespace and folds repeated paragraph breaks.
+  const prose = holder.ownerDocument.createRange();
+  prose.selectNodeContents(holder);
+  const parts: string[] = [];
+  const appendProse = () => {
+    const text = normalizeSelectedText(prose.toString(), true);
+    if (text) parts.push(text);
+  };
+  for (const table of tables) {
+    prose.setEndBefore(table);
+    appendProse();
+    parts.push(rowsText(table.rows));
+    prose.setStartAfter(table);
+  }
+  prose.setEnd(holder, holder.childNodes.length);
+  appendProse();
+  return truncateAtCodePointBoundary(parts.join("\n\n"), MAX_SELECTED_TEXT_LENGTH);
 }
 
 function intersectingKatexRoots(range: Range): Element[] {

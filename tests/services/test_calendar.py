@@ -113,6 +113,40 @@ def test_following_split_preserves_remaining_count(store):
     assert len({x.series_id for x in rows}) == 2
 
 
+def test_following_edits_reach_overrides_without_replacing_their_own_cards(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=4")
+    keys = [row.occurrence for row in occurrences(store)]
+    store.link_task(event.id, keys[1], "own", "ws")
+    patch(store, event, "this", keys[3], location="Library")
+    selected = occurrences(store)[1]
+    store.update(
+        selected.event_id,
+        EventPatchRequest(
+            scope="following",
+            occurrence=selected.occurrence,
+            changes=EventPatch(title="Lab", task_id="series", task_workspace_id="ws"),
+        ),
+    )
+    rows = occurrences(CalendarStore(store.path))
+    assert [(row.title, row.task_id, row.location) for row in rows] == [
+        ("Study", None, ""),
+        ("Lab", "own", ""),
+        ("Lab", "series", ""),
+        ("Lab", "series", "Library"),
+    ]
+    assert [row.occurrence for row in rows] == keys
+
+
+def test_following_edit_keeps_the_date_of_a_later_override(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=3")
+    _, second, last = occurrences(store)
+    patch(store, event, "this", last.occurrence, location="Library")
+    patch(store, event, "following", second.occurrence, title="Lab", end="2026-03-29T09:00:00Z")
+    _, edited, kept = occurrences(store)
+    assert edited.end == "2026-03-29T09:00:00Z"
+    assert (kept.title, kept.start, kept.end) == ("Lab", last.start, last.end)
+
+
 def test_all_edit_uses_occurrence_wall_delta_across_dst(store):
     event = create(store, rrule="FREQ=WEEKLY;COUNT=3;BYDAY=SU")
     patch(
@@ -320,3 +354,75 @@ def test_link_task_rejects_linked_or_unknown_instances(store):
         store.link_task(event.id, "2026-03-23T08:00:00Z", "other", "")
     assert store.task_instance(event.id, "2026-03-23T08:00:00Z").task_id == "card"
     assert store.task_instance(event.id, "2026-03-22T08:00:00Z").task_id is None
+
+
+def test_task_autostart_follows_task_links_through_series_edits(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=4")
+    keys = [x.occurrence for x in occurrences(store)]
+    store.link_task(event.id, keys[1], "own", "ws")
+    patch(store, event, task_id="series", task_workspace_id="ws")
+    # The series' card turns on for every instance sharing it, an own card alone.
+    store.set_task_autostart(event.id, keys[0], True)
+    assert [x.task_autostart for x in occurrences(store)] == [True, False, True, True]
+    store.set_task_autostart(event.id, keys[1], True)
+    store.set_task_autostart(event.id, keys[2], False)
+    assert [x.task_autostart for x in occurrences(CalendarStore(store.path))] == [
+        False,
+        True,
+        False,
+        False,
+    ]
+    store.set_task_autostart(event.id, keys[0], True)
+    patch(store, event, title="Renamed")
+    # Dragging the series and rescheduling the following instances carry the
+    # option with each card, like the link itself.
+    patch(
+        store,
+        event,
+        "all",
+        keys[0],
+        start="2026-03-23T08:00:00Z",
+        end="2026-03-23T09:00:00Z",
+    )
+    rows = occurrences(store)
+    assert [(x.task_id, x.task_autostart) for x in rows] == [
+        ("series", True),
+        ("own", True),
+        ("series", True),
+        ("series", True),
+    ]
+    patch(
+        store,
+        event,
+        "following",
+        rows[1].occurrence,
+        start="2026-03-31T07:00:00Z",
+        end="2026-03-31T08:00:00Z",
+    )
+    rows = occurrences(store)
+    assert [(x.start, x.task_id, x.task_autostart) for x in rows] == [
+        ("2026-03-23T08:00:00Z", "series", True),
+        ("2026-03-31T07:00:00Z", "own", True),
+        ("2026-04-07T07:00:00Z", "series", True),
+        ("2026-04-14T07:00:00Z", "series", True),
+    ]
+    # Another card for the series starts with the option off; unlinking clears it.
+    patch(store, event, task_id="other", task_workspace_id="ws")
+    assert occurrences(store)[0].task_autostart is False
+    store.unlink_task(rows[1].event_id)
+    assert (occurrences(store)[1].task_id, occurrences(store)[1].task_autostart) == (None, False)
+    with pytest.raises(ValueError):
+        store.set_task_autostart(rows[1].event_id, None, True)
+
+
+def test_task_autostart_is_for_timed_linked_events_only(store):
+    day = create(store, all_day=True, start="2026-03-22", end="2026-03-23")
+    store.link_task(day.id, None, "card", "")
+    with pytest.raises(ValueError):
+        store.set_task_autostart(day.id, None, True)
+    store.set_task_autostart(day.id, None, False)
+    timed = create(store, task_id="card", task_workspace_id="", task_autostart=True)
+    assert store.task_instance(timed.id).task_autostart is True
+    patch(store, timed, all_day=True, start="2026-03-22", end="2026-03-23")
+    assert store.task_instance(timed.id).task_autostart is False
+    assert create(store, task_autostart=True).task_autostart is False

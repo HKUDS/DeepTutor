@@ -23,7 +23,12 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
-from .exceptions import LLMProviderTransportError
+from .exceptions import (
+    LLMAuthenticationError,
+    LLMProviderTransportError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
 from .failover import (
     call_with_failover,
     chain_configured,
@@ -31,7 +36,11 @@ from .failover import (
     current_owner,
     is_switchable,
 )
-from .multimodal import prepare_multimodal_messages
+from .multimodal import (
+    prepare_multimodal_messages,
+    should_degrade_to_text,
+    strip_image_parts,
+)
 from .provider_core.base import LLMProvider
 from .provider_factory import (
     acquire_runtime_provider,
@@ -92,13 +101,34 @@ def _raise_for_error_response(
     if str(getattr(response, "finish_reason", "") or "") != "error":
         return
     message = str(getattr(response, "content", "") or "").strip() or "LLM request failed"
-    error = map_error(RuntimeError(message), provider=provider_name)
-    if not is_switchable(error):
-        is_transient = getattr(provider, "_is_transient_error", None)
-        if not callable(is_transient):
-            is_transient = LLMProvider._is_transient_error
-        if is_transient(message):
-            error = map_error(LLMProviderTransportError(message), provider=provider_name)
+    meta = getattr(response, "provider_specific_fields", None)
+    meta = meta if isinstance(meta, Mapping) else {}
+    category = meta.get("error_category")
+    status_code = meta.get("status_code")
+    if isinstance(status_code, bool) or not isinstance(status_code, int):
+        status_code = None
+
+    error: Exception
+    if category == "transport":
+        error = LLMProviderTransportError(message, partial_response=partial)
+        error.provider = provider_name
+    elif category == "timeout":
+        error = LLMTimeoutError(message, provider=provider_name)
+    elif category == "rate_limit":
+        error = LLMRateLimitError(message, provider=provider_name)
+    elif category == "auth":
+        error = LLMAuthenticationError(message, provider=provider_name)
+    else:
+        raw_error = RuntimeError(message)
+        if status_code is not None:
+            raw_error.status_code = status_code  # type: ignore[attr-defined]
+        error = map_error(raw_error, provider=provider_name)
+        if not is_switchable(error):
+            is_transient = getattr(provider, "_is_transient_error", None)
+            if not callable(is_transient):
+                is_transient = LLMProvider._is_transient_error
+            if is_transient(message):
+                error = map_error(LLMProviderTransportError(message), provider=provider_name)
     if partial:
         error.partial_response = True
     raise error
@@ -387,6 +417,19 @@ def _sanitize_call_kwargs(
     return extra_kwargs
 
 
+def _active_capability_binding(
+    active_config: LLMConfig,
+    primary_config: LLMConfig,
+    primary_spec: Any,
+) -> str:
+    active_spec = (
+        primary_spec
+        if active_config is primary_config
+        else find_by_name(active_config.provider_name or active_config.binding)
+    )
+    return _capability_binding(active_config, active_spec)
+
+
 def _resolve_attempt_kwargs(
     *,
     active_config: LLMConfig,
@@ -394,17 +437,43 @@ def _resolve_attempt_kwargs(
     primary_spec: Any,
     kwargs: dict[str, Any],
 ) -> CallKwargs:
-    active_spec = (
-        primary_spec
-        if active_config is primary_config
-        else find_by_name(active_config.provider_name or active_config.binding)
-    )
-    active_binding = _capability_binding(active_config, active_spec)
     return _sanitize_call_kwargs(
-        binding=active_binding,
+        binding=_active_capability_binding(active_config, primary_config, primary_spec),
         model=active_config.model,
         kwargs=kwargs,
     )
+
+
+def _resolve_attempt_images(
+    *,
+    active_config: LLMConfig,
+    primary_config: LLMConfig,
+    active_binding: str,
+    request_messages: list[dict[str, Any]],
+    allow_image_fallback: bool | None,
+    image_fallback_enabled: bool,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Re-evaluate image degradation per failover candidate.
+
+    ``request_messages`` is prepared optimistically for the primary, which may
+    accept images while a declared fallback does not. Reuse the primary's
+    decision for the primary itself (preserving its Stage-2 retry seam), but
+    strip image parts up front for a text-only backup so it can answer the
+    prompt instead of failing with a 400. Returning a copy keeps the original
+    messages available for a later vision-capable candidate.
+    """
+    if active_config is primary_config:
+        return request_messages, image_fallback_enabled
+    candidate_image_fallback = (
+        not supports_vision(active_binding, active_config.model)
+        if allow_image_fallback is None
+        else allow_image_fallback
+    )
+    if candidate_image_fallback and should_degrade_to_text(
+        active_binding, active_config.model, request_messages
+    ):
+        return strip_image_parts(request_messages), True
+    return request_messages, candidate_image_fallback
 
 
 async def _complete_with_resolved_config(
@@ -455,6 +524,14 @@ async def _complete_with_resolved_config(
             primary_spec=provider_spec,
             kwargs=kwargs,
         )
+        attempt_messages, attempt_image_fallback = _resolve_attempt_images(
+            active_config=active_config,
+            primary_config=config,
+            active_binding=_active_capability_binding(active_config, config, provider_spec),
+            request_messages=request_messages,
+            allow_image_fallback=allow_image_fallback,
+            image_fallback_enabled=image_fallback_enabled,
+        )
         # Explicit-config callers own their isolated provider's lifecycle.
         lease = (
             contextlib.nullcontext(provider)
@@ -463,11 +540,11 @@ async def _complete_with_resolved_config(
         )
         with lease as active_provider:
             response = await active_provider.chat_with_retry(
-                messages=request_messages,
+                messages=attempt_messages,
                 model=active_config.model,
                 reasoning_effort=active_config.reasoning_effort,
                 retry_delays=retry_delays,
-                allow_image_fallback=image_fallback_enabled,
+                allow_image_fallback=attempt_image_fallback,
                 **attempt_kwargs,
             )
             if raise_errors:
@@ -717,16 +794,24 @@ async def stream(
                 primary_spec=provider_spec,
                 kwargs=kwargs,
             )
+            attempt_messages, attempt_image_fallback = _resolve_attempt_images(
+                active_config=active_config,
+                primary_config=config,
+                active_binding=_active_capability_binding(active_config, config, provider_spec),
+                request_messages=request_messages,
+                allow_image_fallback=allow_image_fallback,
+                image_fallback_enabled=image_fallback_enabled,
+            )
             # The worker owns the lease, including cancellation by the reader.
             with acquire_runtime_provider(active_config) as provider:
                 response = await provider.chat_stream_with_retry(
-                    messages=request_messages,
+                    messages=attempt_messages,
                     model=active_config.model,
                     reasoning_effort=active_config.reasoning_effort,
                     on_content_delta=_on_content_delta,
                     on_reasoning_delta=_on_reasoning_delta,
                     retry_delays=retry_delays,
-                    allow_image_fallback=image_fallback_enabled,
+                    allow_image_fallback=attempt_image_fallback,
                     **attempt_kwargs,
                 )
                 # Once output reached the reader, the failure is reported below

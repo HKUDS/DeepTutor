@@ -81,3 +81,14 @@ DEEPTUTOR_CACHE_E2E=1 python -m pytest tests/integration/test_prompt_cache.py -q
 This can incur provider usage. A passing synthetic cache probe is not a
 production latency or cost benchmark, and stage-specific pipelines may have
 different history contracts from the shared chat loop.
+
+### Background polling on multi-user installations
+
+In-process coordination scans persisted turns at startup and on expired
+leases. Idle ticks probe the lease index. A full pass every five minutes
+also discovers orphaned CLI turns sharing the same home. Redis recovery
+keeps its configured cadence.
+
+Set `DEEPTUTOR_WEB_SYNC_CHECK_SECONDS` to an integer from 1 to 3600 to
+adjust web-source discovery. The default is 15 seconds. Longer intervals
+reduce idle filesystem work and delay detection of new or overdue sources.

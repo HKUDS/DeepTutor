@@ -111,6 +111,11 @@ def _read_json(path: Path) -> Optional[dict[str, Any]]:
         return None
 
 
+def read_stored_version_meta(version_dir: Path) -> dict[str, Any] | None:
+    """Read only persisted fields, without the catalog's computed paths and readiness."""
+    return _read_json(version_dir / META_FILENAME)
+
+
 def _flat_version_number(path: Path) -> int:
     match = _VERSION_RE.match(path.name)
     return int(match.group(1)) if match else 0
@@ -160,7 +165,7 @@ def _native_lightrag_output_ready(version_dir: Path, meta: dict[str, Any]) -> bo
 
 
 def _entry_from_flat_version(version_dir: Path) -> dict[str, Any]:
-    stored_meta = _read_json(version_dir / META_FILENAME)
+    stored_meta = read_stored_version_meta(version_dir)
     meta = dict(stored_meta or {})
     meta.setdefault("version", version_dir.name)
     meta.setdefault("signature", meta.get("signature") or version_dir.name)
@@ -193,7 +198,7 @@ def _entry_from_flat_version(version_dir: Path) -> dict[str, Any]:
 
 def _entry_from_legacy_nested(kb_dir: Path, version_dir: Path) -> dict[str, Any]:
     storage = version_dir / LEGACY_STORAGE_DIRNAME
-    meta = _read_json(version_dir / META_FILENAME) or {"signature": version_dir.name}
+    meta = read_stored_version_meta(version_dir) or {"signature": version_dir.name}
     meta.setdefault("version", version_dir.name)
     meta.setdefault("signature", version_dir.name)
     meta["ready"] = _is_storage_ready(storage)

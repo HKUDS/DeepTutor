@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any
 
+from deeptutor.config.settings import limits
+
 from .models import (
     BookInputs,
     ChatMessageSnapshot,
@@ -361,7 +363,7 @@ async def build_book_inputs(
 
         sources = [
             TopicSource.model_validate({**row, "id": row.get("id") or f"book-source-{i}"})
-            for i, row in enumerate(source_refs[:32])
+            for i, row in enumerate(source_refs[: limits.book_inputs.max_source_refs])
         ]
         materials = await asyncio.to_thread(build_topic_materials, sources)
         files = await ground_topic_sources(
@@ -373,14 +375,14 @@ async def build_book_inputs(
             f"## {item.name}\n{item.full_text or item.outline or item.note}"
             for item in materials.materials
             if item.kind != "file"
-        )[:80_000]
+        )[: limits.book_inputs.max_source_chars]
         if files:
             source_context += (
                 "\n\n"
                 + "\n\n".join(
                     f"## {source.label}\n{source.excerpt if source.available else 'Selected document is unavailable.'}"
                     for source in files
-                )[:80_000]
+                )[: limits.book_inputs.max_source_chars]
             )
 
     book_inputs = BookInputs(
