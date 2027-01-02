@@ -950,6 +950,7 @@ class BookEngine:
         ]
         overview_page.status = PageStatus.READY
         overview_page.content_type = ContentType.OVERVIEW
+        overview_page.compiled_at = time.time()
         self.storage.save_page(overview_page)
 
         # Publish to the book's own stream. Guarding on ``stream is not None``

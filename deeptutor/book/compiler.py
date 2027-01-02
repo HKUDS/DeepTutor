@@ -245,7 +245,9 @@ class BookCompiler:
             await asyncio.gather(*(_run(b, p) for b, p in pending))
 
         self._finalize_page_status(page)
-        page.updated_at = time.time()
+        now = time.time()
+        page.updated_at = now
+        page.compiled_at = now
         self.storage.save_page(page)
         self.storage.append_log(
             book_id,

@@ -177,6 +177,7 @@ def preview_edit(storage, book_id, edit: BookEdit, *, source_session_id="", sour
                 Block(type=BlockType.TEXT, status=BlockStatus.READY, payload={"body": edit.body})
             ]
             page.status = PageStatus.READY
+            page.compiled_at = time.time()
     elif edit.action == "rename_page":
         page.title = edit.title.strip()
         page.__pydantic_extra__ = {**(page.__pydantic_extra__ or {}), "section": True}

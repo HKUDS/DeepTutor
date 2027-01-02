@@ -334,7 +334,7 @@ def _refuse_stale_dismissal(store: BookStorage, book: Book, *, force: bool) -> N
         for page_id in book.stale_page_ids
         if (page := store.load_page(book.id, page_id)) is None
         or page.status.value != "ready"
-        or page.updated_at < book.stale_detected_at
+        or page.compiled_at < book.stale_detected_at
     ]
     if not_recompiled:
         raise ValueError(
@@ -391,6 +391,7 @@ def refresh_book_fingerprints(
     book.kb_fingerprints = {name: digest_documents(docs) for name, docs in documents.items()}
     book.stale_page_ids = []
     book.stale_detected_at = 0.0
+    book.stale_fingerprints = {}
     store.save_book(book)
     store.append_log(
         book_id,
@@ -428,8 +429,16 @@ def mark_drift_on_book(
         dirty = True
 
     if report.has_drift:
+        fingerprints = dict(report.current_fingerprints)
+        new_drift = (
+            not book.stale_detected_at or dict(book.stale_fingerprints or {}) != fingerprints
+        )
         book.stale_page_ids = report.stale_page_ids
-        book.stale_detected_at = time.time()
+        if new_drift:
+            # Re-checking the same drift must not push the watermark past a
+            # page that was already recompiled; only a fresh source change does.
+            book.stale_detected_at = time.time()
+            book.stale_fingerprints = fingerprints
         dirty = True
         store.append_log(
             book_id,

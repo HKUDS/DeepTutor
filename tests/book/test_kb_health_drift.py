@@ -102,7 +102,14 @@ def test_refresh_fingerprints_requires_stale_pages_to_be_recompiled_after_drift(
     with pytest.raises(ValueError, match="pg_gate"):
         refresh_book_fingerprints("bk_gate", storage=storage, manager=manager)
 
+    # A metadata-only touch (chapter rename, reorder) bumps ``updated_at`` but
+    # is not a recompile.
     page.updated_at = time.time() + 1
+    storage.save_page(page)
+    with pytest.raises(ValueError, match="pg_gate"):
+        refresh_book_fingerprints("bk_gate", storage=storage, manager=manager)
+
+    page.compiled_at = time.time() + 1
     storage.save_page(page)
     refreshed = refresh_book_fingerprints("bk_gate", storage=storage, manager=manager)
 
@@ -203,6 +210,58 @@ def test_fingerprint_scheme_change_rebaselines_instead_of_marking_drift(
     assert refreshed is not None
     assert refreshed.kb_fingerprints["kb"].startswith(f"{FINGERPRINT_SCHEME}:")
     assert refreshed.kb_document_fingerprints["kb"]
+
+
+def test_drift_recheck_keeps_watermark_until_sources_change_again(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Re-checking the same drift must not outdate an already recompiled page."""
+    from types import SimpleNamespace
+
+    import deeptutor.book.kb_health as kb_health
+
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(kb_health, "time", SimpleNamespace(time=lambda: clock.now))
+
+    storage = _storage(tmp_path, monkeypatch)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    raw = manager.base_dir / "kb" / "raw"
+    raw.mkdir(parents=True)
+    manager.register_knowledge_base("kb")
+    source = raw / "guide.md"
+    source.write_text("v1", encoding="utf-8")
+
+    storage.save_book(Book(id="bk_recheck", title="Book", knowledge_bases=["kb"]))
+    storage.save_spine(Spine(book_id="bk_recheck"))
+    page = _page("pg_recheck", "guide.md")
+    page.book_id = "bk_recheck"
+    storage.save_page(page)
+    refresh_book_fingerprints("bk_recheck", storage=storage, manager=manager)
+
+    source.write_text("v2", encoding="utf-8")
+    mark_drift_on_book("bk_recheck", storage=storage, manager=manager)
+    detected = storage.load_book("bk_recheck")
+    assert detected is not None
+    assert detected.stale_detected_at == 1000.0
+
+    page.compiled_at = 1001.0
+    storage.save_page(page)
+    clock.now = 1002.0
+    mark_drift_on_book("bk_recheck", storage=storage, manager=manager)
+    rechecked = storage.load_book("bk_recheck")
+    assert rechecked is not None
+    assert rechecked.stale_detected_at == 1000.0
+
+    # A further source change moves the watermark past the earlier recompile,
+    # so the page owes a fresh compile again.
+    source.write_text("v3", encoding="utf-8")
+    clock.now = 2000.0
+    mark_drift_on_book("bk_recheck", storage=storage, manager=manager)
+    redetected = storage.load_book("bk_recheck")
+    assert redetected is not None
+    assert redetected.stale_detected_at == 2000.0
+    with pytest.raises(ValueError, match="pg_recheck"):
+        refresh_book_fingerprints("bk_recheck", storage=storage, manager=manager)
 
 
 def test_force_refresh_clears_drift_with_pages_still_stale(tmp_path: Path, monkeypatch) -> None:
