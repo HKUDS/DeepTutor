@@ -1227,3 +1227,114 @@ class TestRobustTrailer:
         json.dumps(verdict, allow_nan=False)  # browser JSON.parse must accept it
         assert verdict["result"] == "ungraded"
         assert verdict["reason"] == "invalid_verdict"
+
+
+# ---------------------------------------------------------------------------
+# Judge accounting (#4222)
+# ---------------------------------------------------------------------------
+
+
+class TestJudgeAccounting:
+    def test_done_frame_reports_usage_finish_reason_call_id_and_request_id(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        captured: dict[str, object] = {}
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            collector = current_usage.get()
+            captured["source"] = collector.source if collector else None
+            captured["turn_id"] = collector.turn_id if collector else None
+            if collector is not None:
+                collector.calls.append({"call_id": "call-judge-1"})
+            outcome.usage = {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128}
+            outcome.finish_reason = "stop"
+            yield "✅ Correct — 4."
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        app = FastAPI()
+        app.include_router(quiz_judge.router, prefix="/ws")
+        client = TestClient(app)
+
+        with client.websocket_connect("/ws/questions/judge") as ws:
+            ws.send_json(_judge_payload(request_id="req-42"))
+            frames = []
+            while True:
+                frame = ws.receive_json()
+                frames.append(frame)
+                if frame["type"] == "done":
+                    break
+
+        assert frames[-1] == {
+            "type": "done",
+            "request_id": "req-42",
+            "usage": {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128},
+            "finish_reason": "stop",
+            "call_id": "call-judge-1",
+        }
+        assert captured == {"source": "quiz_judge", "turn_id": "req-42"}
+
+    def test_error_frame_reports_provider_usage_after_stream_failure(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            collector = current_usage.get()
+            collector.calls.append({"call_id": "call-judge-failed"})
+            outcome.usage = {"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50}
+            outcome.finish_reason = "error"
+            raise RuntimeError("judge backend exploded")
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        app = FastAPI()
+        app.include_router(quiz_judge.router, prefix="/ws")
+        client = TestClient(app)
+
+        with client.websocket_connect("/ws/questions/judge") as ws:
+            ws.send_json(_judge_payload(request_id="req-9"))
+            assert ws.receive_json() == {"type": "started"}
+            frame = ws.receive_json()
+
+        assert frame == {
+            "type": "error",
+            "content": "judge backend exploded",
+            "request_id": "req-9",
+            "usage": {"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50},
+            "finish_reason": "error",
+            "call_id": "call-judge-failed",
+        }
+
+    def test_without_request_id_ledger_still_gets_quiz_judge_source(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+
+        captured: dict[str, object] = {}
+
+        async def stream(*, prompt, system_prompt, outcome=None, **kwargs):
+            collector = current_usage.get()
+            captured["source"] = collector.source if collector else None
+            captured["turn_id"] = collector.turn_id if collector else None
+            yield "ok"
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        app = FastAPI()
+        app.include_router(quiz_judge.router, prefix="/ws")
+        client = TestClient(app)
+
+        with client.websocket_connect("/ws/questions/judge") as ws:
+            ws.send_json(_judge_payload())
+            frames = []
+            while True:
+                frame = ws.receive_json()
+                frames.append(frame)
+                if frame["type"] == "done":
+                    break
+
+        # Nothing provider-reported → the terminal frame keeps its old shape.
+        assert frames[-1] == {"type": "done"}
+        assert captured["source"] == "quiz_judge"
+        assert isinstance(captured["turn_id"], str) and captured["turn_id"]
