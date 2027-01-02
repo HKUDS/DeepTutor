@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64 as _b64
+from contextlib import aclosing
 import json
 import logging
 import re
@@ -27,7 +28,9 @@ from pydantic import (
 
 from deeptutor.core.assessment import FINAL_CONFIDENCE, Verdict
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
+from deeptutor.services.llm import StreamOutcome
 from deeptutor.services.llm import stream as llm_stream
+from deeptutor.services.llm.metrics import TurnUsage, current_usage
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.utils.error_utils import format_exception_message
 
@@ -643,6 +646,65 @@ def _guess_image_mime(filename: str | None) -> str:
     }.get(ext, "image/png")
 
 
+_CANONICAL_USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens")
+_USAGE_SUM_KEYS = (
+    *_CANONICAL_USAGE_KEYS,
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "reasoning_tokens",
+)
+
+
+def _aggregate_call_usage(calls: list[dict[str, Any]]) -> dict[str, int]:
+    """Sum measured token counts across every attempt in one judgment.
+
+    Returns an empty dict when any attempt lacks a provider-reported usage
+    (``estimated`` or missing counts): a partial sum would look like a
+    confirmed total and understate what the judgment cost.
+    """
+    if not calls or any(call.get("estimated") for call in calls):
+        return {}
+    if any(not all(key in call for key in _CANONICAL_USAGE_KEYS) for call in calls):
+        return {}
+    return {
+        key: sum(int(call.get(key) or 0) for call in calls)
+        for key in _USAGE_SUM_KEYS
+        if any(key in call for call in calls)
+    }
+
+
+def _judge_usage_fields(
+    outcome: StreamOutcome,
+    collector: TurnUsage | None,
+    request_id: str = "",
+) -> dict[str, Any]:
+    """Accounting fields attached to the judge's terminal frames.
+
+    ``request_id`` is echoed when the client supplied one. ``usage`` sums every
+    measured provider attempt in ``collector.calls`` when all of them reported
+    provider usage; with no measured calls, the final ``outcome.usage`` is
+    used instead. A single attempt reports its ledger ``call_id``; a retried
+    judgment reports every attempt's id in ``call_ids``. Unavailable fields
+    are omitted, so a bare ``done`` / ``error`` frame is still sent when the
+    provider reported nothing.
+    """
+    fields: dict[str, Any] = {}
+    if request_id:
+        fields["request_id"] = request_id
+    calls = list(collector.calls) if collector is not None else []
+    call_ids = [str(call["call_id"]) for call in calls if call.get("call_id")]
+    if len(call_ids) == 1:
+        fields["call_id"] = call_ids[0]
+    elif call_ids:
+        fields["call_ids"] = call_ids
+    usage = _aggregate_call_usage(calls) if calls else dict(outcome.usage or {})
+    if usage:
+        fields["usage"] = usage
+    if outcome.finish_reason:
+        fields["finish_reason"] = outcome.finish_reason
+    return fields
+
+
 @router.websocket("/questions/judge")
 async def websocket_quiz_judge(websocket: WebSocket):
     """Stream an AI judgment for a single quiz answer.
@@ -675,7 +737,16 @@ async def websocket_quiz_judge(websocket: WebSocket):
         {"type": "started"}
         {"type": "text", "content": "..."}        # zero or more
         {"type": "verdict", "verdict": {...}}     # once, before "done"
-        {"type": "done"}
+        {"type": "done"}                          # + optional accounting fields
+
+    Terminal ``done`` / ``error`` frames also carry the provider-reported
+    ``usage`` and ``finish_reason`` when available, the ledger ``call_id`` of
+    the judgment, and the echoed ``request_id`` if the client supplied one.
+    A retried judgment with more than one provider attempt reports all of its
+    ledger ids in ``call_ids`` and sums every measured attempt in ``usage``;
+    ``usage`` is omitted when any attempt lacks a provider-reported figure.
+    The ledger row for the judgment is recorded with ``source="quiz_judge"``
+    and the echoed ``request_id`` as its ``turn_id``.
 
     The ``verdict`` frame carries ``result`` (correct|partial|incorrect|
     ungraded), ``is_correct``, ``final``, ``confidence``, ``feedback``,
@@ -875,19 +946,30 @@ async def websocket_quiz_judge(websocket: WebSocket):
             {"role": "user", "content": user_content},
         ]
 
+    outcome = StreamOutcome()
+    request_id = str(data.get("request_id") or "").strip()[:200]
+    # Attribute the judgment's ledger row to this endpoint (and to the
+    # client's optional request_id) instead of leaving source/turn_id empty.
+    collector = TurnUsage(turn_id=request_id, source="quiz_judge")
+    usage_token = current_usage.set(collector)
+
     try:
         async with asyncio.timeout(2 * 60):
             splitter = _VerdictTrailerSplitter()
             connected = True
-            async for chunk in llm_stream(
-                prompt=user_prompt,
-                system_prompt=system_prompt,
-                **stream_kwargs,
-            ):
-                visible = splitter.feed(chunk) if chunk else ""
-                if visible and not await safe_send({"type": "text", "content": visible}):
-                    connected = False
-                    break
+            async with aclosing(
+                llm_stream(
+                    prompt=user_prompt,
+                    system_prompt=system_prompt,
+                    outcome=outcome,
+                    **stream_kwargs,
+                )
+            ) as chunks:
+                async for chunk in chunks:
+                    visible = splitter.feed(chunk) if chunk else ""
+                    if visible and not await safe_send({"type": "text", "content": visible}):
+                        connected = False
+                        break
         if connected:
             tail, raw_verdict = splitter.finish()
             if tail:
@@ -900,19 +982,32 @@ async def websocket_quiz_judge(websocket: WebSocket):
                     ),
                 }
             )
-        await safe_send({"type": "done"})
+        await safe_send({"type": "done", **_judge_usage_fields(outcome, collector, request_id)})
     except TimeoutError:
-        await safe_send({"type": "error", "content": "AI judge timed out. Please try again."})
+        await safe_send(
+            {
+                "type": "error",
+                "content": "AI judge timed out. Please try again.",
+                **_judge_usage_fields(outcome, collector, request_id),
+            }
+        )
     except WebSocketDisconnect:
         logger.debug("AI judge client disconnected mid-stream")
     except Exception as exc:
         logger.exception("AI judge stream failed")
-        await safe_send({"type": "error", "content": format_exception_message(exc)})
+        await safe_send(
+            {
+                "type": "error",
+                "content": format_exception_message(exc),
+                **_judge_usage_fields(outcome, collector, request_id),
+            }
+        )
     finally:
         try:
             await websocket.close()
         except Exception:
             pass
+        current_usage.reset(usage_token)
         if user_token is not None:
             try:
                 reset_current_user(user_token)
