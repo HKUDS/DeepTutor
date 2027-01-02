@@ -9,6 +9,8 @@ Settings catalog UI.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass, replace
+import re
 from typing import Any
 
 from deeptutor.services.voice.adapters import get_stt_adapter, get_tts_adapter
@@ -17,10 +19,12 @@ from deeptutor.services.voice.base import (
     TranscriptCue,
     VoiceProviderError,
     strip_markdown_for_speech,
+    synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.replay import read_aloud_cache, replay_key
 from deeptutor.services.voice.segments import (
+    MAX_SPOKEN_CHARS,
     split_for_speech,
     stream_segments,
     synthesize_segments,
@@ -92,14 +96,84 @@ async def synthesize_speech(
     return audio
 
 
+SpeechClip = tuple[bytes, str, bool]
+
+
+@dataclass(frozen=True)
+class SpeechClips:
+    """Independently playable audio clips for a file-only provider."""
+
+    chunks: AsyncGenerator[SpeechClip, None]
+
+
+def stream_speech(
+    text: str,
+    *,
+    voice: str | None = None,
+    response_format: str | None = None,
+    replay_for_user: str | None = None,
+) -> SpeechClips:
+    """Prepare a segmented read-aloud request using the configured audio format."""
+    adapter, prepared, config = _prepare_speech(text, voice=voice, response_format=response_format)
+    return SpeechClips(_speech_clips(adapter, prepared, config, replay_for_user))
+
+
+async def _speech_clips(
+    adapter: BaseTTSAdapter,
+    prepared: str,
+    config: TTSConfig,
+    replay_for_user: str | None,
+) -> AsyncGenerator[SpeechClip, None]:
+    opening, remaining = _split_opening_clip(prepared)
+    # Keep each request below both the provider limit and the long-response
+    # timeout threshold. Respect weighted costs for non-ASCII input.
+    if len(prepared) > MAX_SPOKEN_CHARS:
+        split_for_speech(prepared, config)  # enforce the whole-message limit
+    clips = split_for_speech(opening, config)
+    if remaining:
+        continuation = replace(config, max_input_chars=min(config.max_input_chars, 720))
+        clips.extend(split_for_speech(remaining, continuation))
+    for index, clip in enumerate(clips):
+        key = (
+            b"playback:clip:" + replay_key(replay_for_user, clip, config)
+            if replay_for_user is not None
+            else None
+        )
+        audio = read_aloud_cache.get(key) if key is not None else None
+        if audio is None:
+            audio = await synthesize_with_timeout(adapter, clip, config)
+            if key is not None:
+                read_aloud_cache.put(key, audio)
+        yield audio[0], audio[1], index == len(clips) - 1
+
+
+_OPENING_CLIP_CHARS = 240
+_SENTENCE_END = re.compile(r"[。！？]|[.!?](?=\s)")
+
+
+def _split_opening_clip(prepared: str) -> tuple[str, str]:
+    if len(prepared) <= _OPENING_CLIP_CHARS:
+        return prepared, ""
+    window = prepared[:_OPENING_CLIP_CHARS]
+    boundary = _SENTENCE_END.search(window)
+    if boundary:
+        cut = boundary.end()
+    else:
+        cut = max(window.rfind(" "), window.rfind("\n"))
+        if cut <= _OPENING_CLIP_CHARS // 2:
+            cut = _OPENING_CLIP_CHARS
+    return prepared[:cut].rstrip(), prepared[cut:].lstrip()
+
+
 async def synthesize_for_playback(
     text: str,
     *,
     voice: str | None = None,
     replay_for_user: str | None = None,
     stream_mp3: bool = False,
-) -> AsyncGenerator[bytes, None] | tuple[bytes, str]:
-    """Stream first playback, caching only complete audio for the same listener."""
+    opening_clips: bool = False,
+) -> AsyncGenerator[bytes, None] | SpeechClips | tuple[bytes, str]:
+    """Stream playback, optionally splitting audio for file-only adapters."""
     from contextlib import aclosing
 
     from .audio import _pcm16_to_wav
@@ -114,6 +188,8 @@ async def synthesize_for_playback(
     pieces = split_for_speech(prepared, config)
     stream = stream_segments(adapter, pieces, config, stream_mp3=stream_mp3)
     if stream is None:
+        if opening_clips:
+            return SpeechClips(_speech_clips(adapter, prepared, config, replay_for_user))
         result = await synthesize_segments(adapter, pieces, config)
         if key is not None:
             read_aloud_cache.put(key, result)
@@ -191,6 +267,9 @@ __all__ = [
     "STTConfig",
     "synthesize_speech",
     "synthesize_for_playback",
+    "SpeechClip",
+    "SpeechClips",
+    "stream_speech",
     "transcribe_audio",
     "transcribe_audio_cues",
     "strip_markdown_for_speech",
