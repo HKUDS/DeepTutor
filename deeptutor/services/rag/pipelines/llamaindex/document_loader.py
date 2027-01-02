@@ -30,7 +30,7 @@ from deeptutor.services.embedding import get_embedding_client
 from deeptutor.services.llm.image_caption_batch import ImageCaptionBatcher
 from deeptutor.services.llm.image_caption_cache import complete_image_caption
 from deeptutor.services.llm.image_description import get_image_description_client
-from deeptutor.services.rag.source_pages import SourcePageError
+from deeptutor.services.rag.source_pages import SourcePageError, raw_document_key
 from deeptutor.services.rag.visual_assets import (
     VisualAssetCandidate,
     collect_markdown_visuals,
@@ -222,13 +222,19 @@ class LlamaIndexDocumentLoader:
 
         from deeptutor.knowledge.indexing_run import current_run
 
+        paths = {doc.metadata["file_path"] for doc in documents}
+        if kb_dir is not None:
+            raw = (kb_dir / "raw").resolve()
+            keys = {path: raw_document_key(Path(path), raw) for path in paths}
+            for doc in documents:
+                key = keys[doc.metadata["file_path"]]
+                if key and "document_key" not in doc.metadata:
+                    doc.metadata["document_key"] = key
+                    doc.excluded_embed_metadata_keys.append("document_key")
+                    doc.excluded_llm_metadata_keys.append("document_key")
+
         if run := current_run():
-            accepted = {
-                str(Path(doc.metadata["file_path"]).resolve())
-                for doc in documents
-                if isinstance(getattr(doc, "metadata", None), dict)
-                and doc.metadata.get("file_path")
-            }
+            accepted = {str(Path(path).resolve()) for path in paths}
             embedding, unusable = [], []
             for name in (
                 classification.parser_files + classification.text_files + classification.image_files

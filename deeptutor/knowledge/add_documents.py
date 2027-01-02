@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,6 +16,8 @@ from pathlib import Path
 import shutil
 import stat
 import sys
+import tempfile
+import time
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from deeptutor.knowledge.metadata_lock import edit_metadata, metadata_update, read_metadata
@@ -27,7 +30,7 @@ from deeptutor.knowledge.staging import (
     stage_source,
 )
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json, atomic_write_text
+from deeptutor.services.file_io import atomic_replace, atomic_write_json, atomic_write_text
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
@@ -159,37 +162,21 @@ def hashes_for_indexed_files(file_paths: list[str], raw_dir: Path) -> dict[str, 
     }
 
 
-def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
-    """Delete one staged raw file and drop its indexed-hash record.
+def remove_raw_document(
+    kb_dir: Path, file_path: Path, *, publish: Callable[[], None] | None = None
+) -> RawDocumentRemoval:
+    """Remove a sandbox-resolved raw file, its indexed hash and derived assets.
 
-    Also reclaims the document's derived parse-cache entries, hashing the bytes
-    while they still exist. That is best-effort and never fails the delete; the
-    cache is shared across KBs, so a byte-identical copy in another KB loses its
-    entry too and re-parses on next use (see
-    :func:`deeptutor.services.parsing.cache.reclaim_sources`).
-
-    Deliberately decoupled from :class:`DocumentAdder` (whose constructor
-    requires a ready provider index): a KB stuck in an *error* state often has
-    no index at all, yet its raw/ files must still be removable so the user can
-    drop an unparseable document instead of deleting and rebuilding the whole
-    KB. Vectors are not touched here — the providers index whole KBs, so any
-    vectors from an already-indexed file are cleared by a subsequent re-index,
-    which the returned ``was_indexed`` flag lets the caller surface.
-
-    Source figures are dropped here too, because the vector index does not own
-    them: this is the single deletion layer shared by the HTTP route and the
-    GitHub/web source syncs, so cleaning up anywhere else leaves a path that
-    leaks. The manifest is keyed by ``_raw_hash_key`` — the same rule indexing
-    used to record ``source_path`` — so removal cannot miss assets that were
-    published under a nested raw/ path.
-
-    ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
+    Shared by HTTP and sync callers, including KBs without a working index.
+    Keep the source and hash recoverable until a staged index is published.
     """
     with raw_staging_lock(kb_dir / "raw"):
-        return _remove_raw_document_locked(kb_dir, file_path)
+        return _remove_raw_document_locked(kb_dir, file_path, publish)
 
 
-def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
+def _remove_raw_document_locked(
+    kb_dir: Path, file_path: Path, publish: Callable[[], None] | None
+) -> RawDocumentRemoval:
     asset_store = VisualAssetStore(kb_dir)
     with ExitStack() as stack:
         locked = False
@@ -203,29 +190,49 @@ def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRem
 
         target = file_path.resolve()
         if target.exists():
-            # Reclaim the derived parse cache while the bytes are still readable:
-            # the cache key is the source content hash. The cache root is derived
-            # from this KB's directory (a sibling of knowledge_bases/), not from the
-            # request scope, which is the account scope in library view. Reclaiming
-            # is best-effort (see ``reclaim_sources``); a cache failure must not
-            # block the delete.
+            # Reclaim the shared, content-addressed cache while the bytes are readable.
             try:
                 reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
             except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
                 logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
 
-        # A damaged metadata file must fail the delete before unlinking the raw file.
-        with _edit_metadata(kb_dir) as (metadata, save):
+        with metadata_update(kb_dir), ExitStack() as rollback:
+            path = kb_dir / "metadata.json"
+            metadata = read_metadata(path)
             hashes = metadata.get("file_hashes")
-            was_indexed = isinstance(hashes, dict) and hash_key in hashes
-            target.unlink(missing_ok=True)
-            if was_indexed:
+            if publish is None:
+                target.unlink(missing_ok=True)
+            else:
+                pending = Path(tempfile.mkdtemp(dir=kb_dir, prefix=".deleting-"))
+                rollback.callback(pending.rmdir)
+                source = target.rename(pending / "source")
+                rollback.callback(atomic_replace, source, target)
+            was_indexed = False
+            if isinstance(hashes, dict) and hash_key in hashes:
+                # Rollback must not need space for another JSON write on a full disk.
+                if publish is not None:
+                    backup = pending / path.name
+                    atomic_write_json(backup, metadata)
+                    rollback.callback(atomic_replace, backup, path)
+                was_indexed = True
                 del hashes[hash_key]
-                save()
+                atomic_write_json(path, metadata)
+            if publish is not None:
+                publish()
+                rollback.pop_all()
 
-        # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
-        # bytes must never turn a user's delete into an error. ``remove_source`` is
-        # idempotent and does not create visual_assets/ for KBs that have none.
+        if publish is not None:
+            # A transient file lock after publication cannot undo the delete.
+            for attempt in range(2):
+                try:
+                    shutil.rmtree(pending)
+                    break
+                except OSError as exc:
+                    if attempt:
+                        logger.warning("Cannot clean up %s: %s", pending, exc)
+                    else:
+                        time.sleep(0.1)
+
         try:
             if locked:
                 asset_store.remove_source(hash_key)

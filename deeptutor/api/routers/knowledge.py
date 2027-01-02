@@ -100,6 +100,7 @@ from deeptutor.services.rag.factory import (
     LIGHTRAG_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    get_pipeline,
     normalize_provider_name,
     provider_uses_embedding_versions,
 )
@@ -4313,40 +4314,106 @@ async def delete_kb_file(kb_name: str, filename: str):
     state — that is the point: a file that failed to parse (e.g. one that
     exceeds the cloud parser's page limit) can be dropped without deleting and
     rebuilding everything. Connected (read-only) and legacy KBs are still
-    rejected. Vectors are not pruned here; ``was_indexed`` tells the caller
-    whether a re-index is needed to purge the file from retrieval.
+    rejected. For compatible indexes the document is pruned immediately.
+    Otherwise, was_indexed tells the caller whether a re-index is needed.
     """
-    manager, resolved_name, _ = _writable_kb(kb_name)
-    kb_entry = _load_kb_entry_or_404(manager, resolved_name)
-    _assert_kb_writable_or_409(resolved_name, kb_entry)
+    manager, resolved_name, base_dir = _writable_kb(kb_name)
+    lease = await _claim_kb_worker(base_dir, resolved_name)
+    try:
+        kb_entry = _load_kb_entry_or_404(manager, resolved_name)
+        _assert_kb_writable_or_409(resolved_name, kb_entry)
+        provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
+        # Serialize with uploads through publication, even if the request is cancelled.
+        return await lease.remove(
+            _delete_kb_file_locked,
+            Path(manager.get_knowledge_base_path(resolved_name)),
+            filename,
+            provider,
+            resolved_name,
+            str(base_dir),
+            kb_entry,
+        )
+    finally:
+        lease.close()
 
-    kb_dir = manager.get_knowledge_base_path(resolved_name)
-    provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
-    return await asyncio.to_thread(
-        _delete_kb_file_locked,
-        Path(kb_dir),
-        filename,
-        provider,
-        resolved_name,
-        str(manager.base_dir),
-    )
+
+def _stage_llamaindex_prune(
+    kb_dir: Path, kb_name: str, base_dir: str, rel_path: str, kb_entry: dict[str, Any]
+):
+    from deeptutor.services.rag.embedding_binding import binding_status
+    from deeptutor.services.rag.embedding_signature import signature_from_config
+
+    try:
+        state, config = binding_status(kb_entry, kb_dir=kb_dir)
+    except (OSError, ValueError):
+        return None
+    if state not in {"legacy", "ready"}:
+        return None
+    options = {"signature_provider": lambda: signature_from_config(config)} if config else {}
+    pipeline = get_pipeline(DEFAULT_PROVIDER, kb_base_dir=base_dir, **options)
+    return asyncio.run(pipeline.stage_remove_document(kb_name, rel_path))
 
 
-def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
-    with _kb_upload_lock(kb_dir / "raw"):
-        target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
-        if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-            from deeptutor.services.rag.factory import get_pipeline
+def _delete_kb_file_locked(
+    kb_dir: Path,
+    filename: str,
+    provider: str,
+    kb_name: str,
+    base_dir: str,
+    kb_entry: dict[str, Any],
+):
+    from contextlib import ExitStack
 
-            asyncio.run(
-                get_pipeline(provider, kb_base_dir=base_dir).remove_document(kb_name, target.name)
-            )
-        removal = remove_raw_document(kb_dir, target)
-        return {
-            "status": "ok",
-            "path": removal.rel_path,
-            "was_indexed": removal.was_indexed,
-        }
+    from deeptutor.knowledge.indexing_run import IndexingBusyError, indexing_lease
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import IndexingStallError
+
+    try:
+        with ExitStack() as stack:
+            if provider == DEFAULT_PROVIDER:
+                stack.enter_context(write_ownership(kb_dir))
+                # CLI uploads take this lease before selecting the index to append to.
+                if not kb_dir.is_dir():
+                    raise HTTPException(status_code=404, detail="File not found")
+                stack.enter_context(indexing_lease(kb_dir))
+            stack.enter_context(_kb_upload_lock(kb_dir / "raw"))
+            target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
+            staged_prune = None
+            if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+                asyncio.run(
+                    get_pipeline(provider, kb_base_dir=base_dir).remove_document(
+                        kb_name, target.name
+                    )
+                )
+            elif provider == DEFAULT_PROVIDER:
+                rel_path = target.resolve().relative_to((kb_dir / "raw").resolve()).as_posix()
+                try:
+                    staged_prune = _stage_llamaindex_prune(
+                        kb_dir, kb_name, base_dir, rel_path, kb_entry
+                    )
+                except IndexingStallError:
+                    raise
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"Failed to remove document from index: {exc}",
+                    ) from exc
+
+            try:
+                removal = remove_raw_document(
+                    kb_dir, target, publish=staged_prune.commit if staged_prune else None
+                )
+                return {
+                    "status": "ok",
+                    "path": removal.rel_path,
+                    "was_indexed": staged_prune is None and removal.was_indexed,
+                }
+            finally:
+                if staged_prune is not None:
+                    staged_prune.abort()
+    except (IndexingBusyError, IndexingPolicyError, IndexingStallError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
