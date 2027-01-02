@@ -54,6 +54,11 @@ _schema_lock = threading.RLock()
 _initialized_db_paths: set[Path] = set()
 _T = TypeVar("_T")
 MAX_TOPIC_FOLDER_NAME_LEN = 60
+_PATH_WITH_STATUS = """
+    SELECT p.*, m.status AS topic_status FROM mastery_paths p
+    LEFT JOIN mastery_topic_meta m ON m.path_id = p.path_id
+    WHERE p.path_id = ?
+"""
 # How long an explanation that needs clarification is kept for the follow-up.
 PENDING_EXPLANATION_TTL_SECONDS = 24 * 3600
 _ACTIVE_INTERACTION_STATES = (
@@ -559,6 +564,19 @@ class LearningTransaction:
             {"source_count": len(sources), "status": metadata.status},
         )
 
+    def set_topic_archived(self, archived: bool) -> None:
+        """Change only the topic's visibility, retaining sources and review settings."""
+        status = "archived" if archived else "active"
+        changed = self._conn.execute(
+            "UPDATE mastery_topic_meta SET status = ?, updated_at = ? "
+            "WHERE path_id = ? AND status <> ?",
+            (status, time.time(), self.progress.book_id, status),
+        )
+        if changed.rowcount:
+            self.progress.topic_archived = archived
+            self.touch()
+            self.emit("topic.updated", {"status": status})
+
     def topic_sources(self) -> list[TopicSource]:
         """Read this path's source set on the transaction connection."""
 
@@ -955,6 +973,8 @@ class LearningStore:
     @staticmethod
     def _progress_from_row(row: sqlite3.Row) -> LearningProgress:
         progress = LearningProgress.model_validate(json.loads(row["state_json"]))
+        if "topic_status" in row.keys():
+            progress.topic_archived = row["topic_status"] == "archived"
         progress.version = int(row["revision"])
         return progress
 
@@ -1202,9 +1222,7 @@ class LearningStore:
         path_id = self._validate_id(book_id)
         self._import_legacy_if_needed(path_id)
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-            ).fetchone()
+            row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
         return self._progress_from_row(row) if row is not None else None
 
     def list_learning_evidence(
@@ -1247,9 +1265,7 @@ class LearningStore:
         bounded_limit = max(1, min(int(limit), 1000))
         with self._connect() as conn:
             conn.execute("BEGIN")
-            row = conn.execute(
-                "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-            ).fetchone()
+            row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
             if row is None:
                 return None, [], 0
             evidence_rows = conn.execute(
@@ -1400,9 +1416,7 @@ class LearningStore:
             conn.execute("BEGIN IMMEDIATE")
             tx: LearningTransaction | None = None
             try:
-                row = conn.execute(
-                    "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-                ).fetchone()
+                row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
                 created = row is None
                 if created:
                     if not create:
@@ -2092,7 +2106,7 @@ class LearningStore:
     def list_topic_snapshots(
         self,
         *,
-        status: str = "active",
+        status: str | None = "active",
     ) -> list[
         tuple[
             LearningProgress,
@@ -2101,15 +2115,15 @@ class LearningStore:
             MasteryInteraction | None,
         ]
     ]:
-        """Read the atlas in a constant number of bounded SQLite queries."""
+        """Read one atlas snapshot. Pass status=None to include archived topics."""
 
         with self._connect() as conn:
             conn.execute("BEGIN")
             progress_rows = conn.execute(
                 """
-                SELECT p.* FROM mastery_paths p
+                SELECT p.*, m.status AS topic_status FROM mastery_paths p
                 JOIN mastery_topic_meta m ON m.path_id = p.path_id
-                WHERE m.status = ?
+                WHERE m.status = COALESCE(?, m.status)
                 ORDER BY p.updated_at DESC
                 """,
                 (status,),
@@ -2117,7 +2131,7 @@ class LearningStore:
             meta_rows = {
                 str(row["path_id"]): row
                 for row in conn.execute(
-                    "SELECT * FROM mastery_topic_meta WHERE status = ?",
+                    "SELECT * FROM mastery_topic_meta WHERE status = COALESCE(?, status)",
                     (status,),
                 ).fetchall()
             }
@@ -2126,7 +2140,7 @@ class LearningStore:
                 """
                 SELECT s.* FROM mastery_topic_sources s
                 JOIN mastery_topic_meta m ON m.path_id = s.path_id
-                WHERE m.status = ?
+                WHERE m.status = COALESCE(?, m.status)
                 ORDER BY s.path_id, s.position ASC, s.created_at ASC
                 """,
                 (status,),
@@ -2139,7 +2153,7 @@ class LearningStore:
                     SELECT b.path_id, COUNT(*) AS session_count
                     FROM mastery_path_sessions b
                     JOIN mastery_topic_meta m ON m.path_id = b.path_id
-                    WHERE m.status = ?
+                    WHERE m.status = COALESCE(?, m.status)
                     GROUP BY b.path_id
                     """,
                     (status,),
@@ -2152,7 +2166,7 @@ class LearningStore:
                     f"""
                     SELECT i.* FROM mastery_interactions i
                     JOIN mastery_topic_meta m ON m.path_id = i.path_id
-                    WHERE m.status = ? AND i.status IN ({placeholders})
+                    WHERE m.status = COALESCE(?, m.status) AND i.status IN ({placeholders})
                     """,  # nosec B608 - generated placeholders; values remain bound
                     (status, *_ACTIVE_INTERACTION_STATES),
                 ).fetchall()

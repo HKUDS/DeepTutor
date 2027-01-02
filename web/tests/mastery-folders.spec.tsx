@@ -21,6 +21,8 @@ const api = vi.hoisted(() => ({
   moveMasteryTopicToFolder: vi.fn(),
   fetchMasteryFolders: vi.fn(),
   createMasteryTopic: vi.fn(),
+  setMasteryTopicArchived: vi.fn(),
+  updateMasteryReviewSettings: vi.fn(),
 }))
 
 vi.mock('@/lib/learning-api', async original => ({
@@ -36,7 +38,7 @@ vi.mock('@/lib/learning-library', async original => ({
 }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ pathId: 'algebra' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: vi.fn().mockReturnValue({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/learning/mastery',
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -369,6 +371,56 @@ describe('the atlas folders', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }))
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(api.moveMasteryTopicToFolder).toHaveBeenCalledWith('p1', '')
+  })
+})
+
+describe('archiving and pausing topics', () => {
+  it('keeps archived topics out of folders and the review queue', async () => {
+    const archived = topic('vectors', 'Vectors', 'f-math')
+    archived.metadata.status = 'archived'
+    archived.reviews = [{ due: true }] as MasteryTopic['reviews']
+    archived.map.due_reviews = 1
+    const changed = vi.fn()
+    atlas({ topics: [archived], onFoldersChanged: changed })
+    expect(within(section('Math')).queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('link', { name: /Start review/ })).toBeNull()
+    fireEvent.click(screen.getByText(/Archived topics/))
+    expect(screen.getByRole('link', { name: /^Open Vectors/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Topic actions: Vectors' }))
+    fireEvent.click(screen.getByRole('menuitem', { name:  'Restore' }))
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce())
+    expect(api.setMasteryTopicArchived).toHaveBeenCalledWith('vectors', false)
+    expect(api.updateMasteryReviewSettings).not.toHaveBeenCalled()
+  })
+
+  it('keeps paused reviews paused on archive and reports a failed resume', async () => {
+    const paused = topic('vectors', 'Vectors')
+    paused.review_settings = { paused: true, scope: 'path', desired_retention: 0.95 }
+    const changed = vi.fn()
+    atlas({ topics: [paused], folders: [], onFoldersChanged: changed })
+    expect(screen.queryByRole('link', { name: /Start review/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Topic actions: Vectors' }))
+    api.updateMasteryReviewSettings.mockRejectedValueOnce(new Error('Could not save.'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resume reviews' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save.')
+    expect(api.updateMasteryReviewSettings).toHaveBeenCalledWith('vectors', { paused: false })
+    expect(changed).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitem', { name: /Archive.*Reviews will stay paused/ }))
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce())
+    expect(api.setMasteryTopicArchived).toHaveBeenCalledWith('vectors', true)
+    expect(api.updateMasteryReviewSettings).toHaveBeenCalledOnce()
+  })
+
+  it('pauses from the topic page without sending a new retention target', async () => {
+    api.updateMasteryReviewSettings.mockResolvedValue({
+      ...detailTopic,
+      review_settings: { paused: true, scope: 'path', desired_retention: 0.9 },
+    })
+    render(<MasteryTopicPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause reviews' }))
+    expect(await screen.findByRole('button', { name: 'Resume reviews' })).toBeVisible()
+    expect(screen.getByText('Reviews paused')).toBeVisible()
+    expect(api.updateMasteryReviewSettings).toHaveBeenCalledWith('algebra', { paused: true })
   })
 })
 

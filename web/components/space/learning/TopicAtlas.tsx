@@ -126,6 +126,7 @@ export function TopicAtlas({
     }
   }
   const activeTopics = topics.filter(topic => topic.metadata.status === 'active')
+  const archivedTopics = topics.filter(topic => topic.metadata.status === 'archived')
   const overview = collectionOverview(topics, activeWorkspaceId())
   const { due: dueCount, queue: dueTopics } = overview.all
   const firstDueTopic = dueTopics[0]?.topic
@@ -151,6 +152,7 @@ export function TopicAtlas({
       pin={onPinned && <TopicPin topic={topic} onPinned={onPinned} onError={setActionError} />}
       topic={topic}
       onMove={groups ? trigger => startAction({ kind: 'move', topic }, trigger) : undefined}
+      onChanged={changed}
     />
   )
 
@@ -302,7 +304,7 @@ export function TopicAtlas({
         >
           {visible.map(card)}
         </section>
-      ) : !error ? (
+      ) : !error && archivedTopics.length === 0 ? (
         <LearningEmptyState
           icon={<Compass size={28} />}
           title={t('Your atlas is still uncharted')}
@@ -321,6 +323,14 @@ export function TopicAtlas({
           }
         />
       ) : null}
+      {!loading && archivedTopics.length > 0 && (
+        <details className="mt-8 border-t border-[var(--border)] pt-4">
+          <summary className="cursor-pointer text-sm font-medium text-[var(--muted-foreground)]">
+            {t('Archived topics')} ({archivedTopics.length})
+          </summary>
+          <div className={`mt-3 ${pageGridClass(3)}`}>{archivedTopics.map(card)}</div>
+        </details>
+      )}
       {(action?.kind === 'create' || action?.kind === 'rename') && (
         <FolderNameDialog
           folder={action.kind === 'rename' ? action.folder : undefined}

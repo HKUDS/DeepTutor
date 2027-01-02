@@ -52,7 +52,7 @@ it('counts a shared path once per collection and once overall, with per-path rev
   expect([after.all.due, after.folders.get('a')?.due, after.folders.get('b')?.due]).toEqual([0, 0, 0])
 })
 
-it('includes archived reviews, excludes paused items and respects a cleared membership', () => {
+it('excludes archived topics, excludes paused reviews and respects a cleared membership', () => {
   const archived = topic('old')
   archived.metadata.status = 'archived'
   const paused = topic('paused')
@@ -60,10 +60,10 @@ it('includes archived reviews, excludes paused items and respects a cleared memb
   const legacy = topic('legacy')
   delete legacy.folders
   const { all, folders } = collectionOverview([archived, paused, legacy, topic('loose', [])], 'school')
-  expect(all).toMatchObject({ topics: 4, due: 6 })
-  expect(folders.get('a')).toMatchObject({ topics: 2, due: 2 })
+  expect(all).toMatchObject({ topics: 3, due: 4 })
+  expect(folders.get('a')).toMatchObject({ topics: 1, due: 0 })
   expect(folders.get('legacy')?.topics).toBe(1)
-  expect(folders.get('b')?.queue[0].topic.path_id).toBe('old')
+  expect(folders.get('b')?.queue).toEqual([])
 })
 
 it('checks the live queue on entry and again before advancing, preserving scope and the review prompt', async () => {

@@ -85,6 +85,8 @@ export function ReviewTrail({
   retentionBusy,
   retentionError,
   onRetentionChange,
+  paused = false,
+  onPauseChange,
   strategies,
   selectedStrategyId,
   strategyLoading,
@@ -105,6 +107,8 @@ export function ReviewTrail({
   retentionBusy: boolean;
   retentionError: string | null;
   onRetentionChange: (value: number) => void;
+  paused?: boolean;
+  onPauseChange?: (paused: boolean) => void;
   strategies: ReviewStrategy[];
   selectedStrategyId: string;
   strategyLoading: boolean;
@@ -250,6 +254,16 @@ export function ReviewTrail({
               ))}
             </select>
           </label>
+          {onPauseChange && (
+            <button
+              type="button"
+              onClick={() => onPauseChange(!paused)}
+              disabled={retentionBusy || strategyBusy}
+              className="h-7 rounded-md border border-[var(--border)] px-2 text-[11px] hover:bg-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-60"
+            >
+              {paused ? t("Resume reviews") : t("Pause reviews")}
+            </button>
+          )}
           {(retentionBusy || strategyBusy) && (
             <span className="inline-flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -399,9 +413,9 @@ export function ReviewTrail({
       {reviews.length === 0 ? (
         <div className="flex shrink-0 items-start gap-2 px-4 py-3.5 text-[12px] leading-5 text-[var(--muted-foreground)]">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
-          {t(
-            "Nothing is due today. Keep going — reviews will resurface at the right time.",
-          )}
+          {paused
+            ? t("Reviews paused")
+            : t("Nothing is due today. Keep going — reviews will resurface at the right time.")}
         </div>
       ) : (
         <div className="dt-panel-body min-h-0 overflow-y-auto pt-1">

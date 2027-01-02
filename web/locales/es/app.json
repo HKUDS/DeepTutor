@@ -7586,5 +7586,11 @@
   "Select copies to archive. Keep at least one.": "Selecciona las copias que quieras archivar. Conserva al menos una.",
   "Accuracy: {{rate}}%": "Aciertos: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "¿Archivar estas tarjetas? Hay {{due}} de {{total}} pendientes. Se conserva el historial. Puedes restaurarlas en cualquier momento.",
-  "Cards changed. Refresh and review again.": "Las tarjetas han cambiado. Actualiza la página y revísalas de nuevo."
+  "Cards changed. Refresh and review again.": "Las tarjetas han cambiado. Actualiza la página y revísalas de nuevo.",
+  "Reviews will stay paused.": "Los repasos seguirán en pausa.",
+  "Archived topics": "Temas archivados",
+  "Pause reviews": "Pausar repasos",
+  "Topic actions: {{name}}": "Acciones del tema: {{name}}",
+  "Reviews paused": "Repasos en pausa",
+  "Resume reviews": "Reanudar repasos"
 }

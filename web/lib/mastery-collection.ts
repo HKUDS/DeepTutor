@@ -41,6 +41,7 @@ export function collectionOverview(topics: CollectionTopic[], workspaceId: strin
   const folders = new Map<string, CollectionSummary>()
   const paths = new Set<string>()
   for (const topic of topics) {
+    if (topic.metadata.status === 'archived') continue
     if ((topic.content_workspace_id ?? '') !== workspaceId || paths.has(topic.path_id)) continue
     paths.add(topic.path_id)
     // The scheduler owns eligibility and due dates. Knowledge point IDs
