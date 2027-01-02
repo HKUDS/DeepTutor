@@ -41,6 +41,7 @@ class RetrievalConfig:
     fusion_num_queries: int = 1
     reranker_model: str = ""
     rerank_top_k: int = 50
+    jina_reranker_model: str = ""
 
     def candidate_top_k(self, top_k: int, multiplier: int) -> int:
         """Return the number of candidates to ask a child retriever for."""
@@ -50,7 +51,7 @@ class RetrievalConfig:
     def rerank_candidate_top_k(self, top_k: int) -> int:
         """Return the first-stage candidate count before optional reranking."""
         requested = max(1, int(top_k))
-        if not self.reranker_model:
+        if not (self.reranker_model or self.jina_reranker_model):
             return requested
         return max(requested, min(100, max(1, int(self.rerank_top_k))))
 
@@ -144,6 +145,11 @@ def retrieval_config_from_settings() -> RetrievalConfig:
         bm25_top_k_multiplier=int(settings.get("bm25_top_k_multiplier", 2) or 2),
         reranker_model=normalize_reranker_model(settings.get("reranker_model")),
         rerank_top_k=int(settings.get("rerank_top_k", 50) or 50),
+        jina_reranker_model=(
+            os.getenv("DEEPTUTOR_RAG_REMOTE_RERANK_MODEL", "").strip() or "jina-reranker-v3"
+            if os.getenv("DEEPTUTOR_RAG_REMOTE_RERANK_PROVIDER", "").strip().lower() == "jina"
+            else ""
+        ),
     )
 
 
