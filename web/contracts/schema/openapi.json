@@ -773,6 +773,19 @@
             "type": "array",
             "uniqueItems": true
           },
+          "keep_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9.223372036854776e+18,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Id"
+          },
           "scope": {
             "$ref": "#/components/schemas/DuplicateScope"
           },
@@ -54117,6 +54130,16 @@
       "post": {
         "operationId": "preview_duplicates_api_question_notebook_practice_duplicates_preview_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "similar",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Similar",
+              "type": "boolean"
+            }
+          },
           {
             "in": "header",
             "name": "Authorization",

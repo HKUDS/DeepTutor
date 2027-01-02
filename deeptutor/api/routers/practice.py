@@ -47,6 +47,7 @@ class DuplicateScope(BaseModel, extra="forbid"):
 
 class ArchiveDuplicates(BaseModel):
     scope: DuplicateScope
+    keep_id: int | None = Field(default=None, strict=True, gt=0, le=2**63 - 1)
     token: str = Field(pattern=r"^[0-9a-f]{64}$")
     entry_ids: set[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(
         min_length=1, max_length=500
@@ -167,11 +168,15 @@ async def _entry(entry_id: int) -> dict:
 
 
 @router.post("/duplicates/preview")
-async def preview_duplicates(scope: DuplicateScope):
+async def preview_duplicates(scope: DuplicateScope, similar: bool = False):
     store = PracticeStore(get_sqlite_session_store().db_path)
-    return await asyncio.to_thread(
-        duplicates.preview, store, QuestionBankQuery(**scope.model_dump())
-    )
+    query = QuestionBankQuery(**scope.model_dump())
+    if similar:
+        try:
+            return await duplicates.similar_preview(store, query)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return await asyncio.to_thread(duplicates.preview, store, query)
 
 
 @router.post("/duplicates/archive")
@@ -184,6 +189,7 @@ async def archive_duplicates(payload: ArchiveDuplicates):
             QuestionBankQuery(**payload.scope.model_dump()),
             payload.token,
             payload.entry_ids,
+            payload.keep_id,
         )
     except ReviewConflict as exc:
         raise HTTPException(409, str(exc)) from exc

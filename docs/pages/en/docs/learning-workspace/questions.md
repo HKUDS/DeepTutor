@@ -68,7 +68,9 @@ In Anki, use **File → Import** and select the downloaded UTF-8 text file. Its 
 
 ## Find duplicate questions
 
-Open **Question Bank → Find duplicates**. The scan covers every page matching your filters. It groups questions only when the stored type, wording, options and correct answer match exactly. It skips questions without an answer key. No AI service is involved.
+Open **Question Bank → Find duplicates**. The scan covers every page matching your filters. It groups questions only when the stored type, wording, options and correct answer match exactly. It skips questions without an answer key. Exact matching runs locally.
+
+To find paraphrases, narrow the filter to 128 cards or fewer and choose **Similar questions**. This sends only eligible question stems to your configured embedding provider, which may charge for usage. It compares cards with the same question type, options and answer key, and shows up to 50 pairs. Similar wording can hide different meanings. Compare both questions and confirm each archive yourself. Returning to exact matches, refreshing, or archiving does not send another request to the provider.
 
 Compare sources, attempts, reviews, accuracy and next review dates. Accuracy uses recorded grades, excluding self-ratings. Older cards may have only the latest grade. Select the copies to archive, leave at least one in the group, then choose **Archive**. Check how many are due now before you confirm. If a card changes, refresh the preview and choose again.
 

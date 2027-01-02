@@ -7580,5 +7580,8 @@
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte.",
   "Manage automatic Question Bank synchronization.": "Automatische Synchronisierung der Fragensammlung verwalten.",
   "Automatically add Mastery Path questions to the Question Bank": "Fragen aus dem Lernpfad automatisch zur Fragensammlung hinzufügen",
-  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Wenn deaktiviert, erstellen neue Bewertungen im Lernpfad keine Karten in der Fragensammlung. Lernfortschritt, Wiederholungsplanung und vorhandene Karten bleiben erhalten."
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Wenn deaktiviert, erstellen neue Bewertungen im Lernpfad keine Karten in der Fragensammlung. Lernfortschritt, Wiederholungsplanung und vorhandene Karten bleiben erhalten.",
+  "Similar questions": "Ähnliche Fragen",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Vergleiche bis zu 128 Karten. Nur der Fragetext geht an deinen Embedding-Anbieter. Prüfe jedes Paar vor dem Archivieren.",
+  "Same type, options and answer · Text similarity {{score}}%": "Gleicher Typ, gleiche Optionen und Antwort · Textähnlichkeit {{score}}%"
 }

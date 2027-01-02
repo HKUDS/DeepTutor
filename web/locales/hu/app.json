@@ -7580,5 +7580,8 @@
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Csak ez a mappa törlődik. Az útvonalak többi mappája, beszélgetései és előrehaladása megmarad.",
   "Manage automatic Question Bank synchronization.": "A kérdésbank automatikus szinkronizálásának kezelése.",
   "Automatically add Mastery Path questions to the Question Bank": "A tanulási útvonal kérdéseinek automatikus hozzáadása a kérdésbankhoz",
-  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kikapcsolva az új értékelések nem hoznak létre kártyákat a kérdésbankban. A tanulási előrehaladás, az ismétlési ütemezés és a meglévő kártyák megmaradnak."
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kikapcsolva az új értékelések nem hoznak létre kártyákat a kérdésbankban. A tanulási előrehaladás, az ismétlési ütemezés és a meglévő kártyák megmaradnak.",
+  "Similar questions": "Hasonló kérdések",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Legfeljebb 128 kártyát hasonlíthatsz össze. Csak a kérdés szövegét küldjük a beágyazási szolgáltatónak. Archiválás előtt ellenőrizz minden párt.",
+  "Same type, options and answer · Text similarity {{score}}%": "Azonos típus, lehetőségek és válasz · Szöveghasonlóság {{score}}%"
 }

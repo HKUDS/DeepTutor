@@ -1763,5 +1763,8 @@
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "이 폴더만 삭제됩니다. 학습 경로의 다른 폴더, 대화, 진행 상황은 유지됩니다.",
   "Manage automatic Question Bank synchronization.": "문제 은행 자동 동기화를 관리합니다.",
   "Automatically add Mastery Path questions to the Question Bank": "마스터리 경로 문제를 문제 은행에 자동으로 추가",
-  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "끄면 마스터리 경로의 새 평가에서 문제 은행 카드가 생성되지 않습니다. 학습 진도, 복습 일정, 기존 카드는 유지됩니다."
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "끄면 마스터리 경로의 새 평가에서 문제 은행 카드가 생성되지 않습니다. 학습 진도, 복습 일정, 기존 카드는 유지됩니다.",
+  "Similar questions": "유사한 문제",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "최대 128장의 카드를 비교합니다. 임베딩 제공자에게 문제 본문만 전송합니다. 보관하기 전에 각 쌍을 확인하세요.",
+  "Same type, options and answer · Text similarity {{score}}%": "유형, 선택지 및 정답 일치 · 문장 유사도 {{score}}%"
 }
