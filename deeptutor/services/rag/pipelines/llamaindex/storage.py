@@ -847,9 +847,9 @@ def _freshness_token(storage_dir: Path) -> tuple[int, ...]:
     return tuple(token)
 
 
-def _load_validated_index(storage_dir: Path) -> Any:
-    """Load an index once and validate its embeddings (cache-miss path)."""
-    index = vector_store.load_index(storage_dir)
+def _load_validated_index(storage_dir: Path, **load_options: Any) -> Any:
+    """Load once and validate the persisted embeddings before retrieval."""
+    index = vector_store.load_index(storage_dir, **load_options)
     _validate_persisted_embeddings(index, storage_dir)
     return index
 
@@ -998,6 +998,13 @@ def _copy_pruned_source_pages(existing_storage: Path, candidate_dir: Path, targe
         atomic_write_json(candidate_dir / "source_pages.json", {**payload, "pages": surviving})
 
 
+def _has_retrieval_hit(index: Any, embedding: list[float]) -> bool:
+    from llama_index.core.schema import QueryBundle
+
+    probe = QueryBundle(query_str="", embedding=embedding)
+    return bool(index.as_retriever(similarity_top_k=1).retrieve(probe))
+
+
 def _validate_pruned_candidate(
     candidate_dir: Path,
     *,
@@ -1007,12 +1014,8 @@ def _validate_pruned_candidate(
 ) -> None:
     """Reload ``candidate_dir`` once and verify geometry, mappings, and retrieval."""
     from llama_index.core.embeddings import MockEmbedding
-    from llama_index.core.schema import QueryBundle
 
-    reloaded = vector_store.load_index(
-        candidate_dir, embed_model=MockEmbedding(embed_dim=dimension)
-    )
-    _validate_persisted_embeddings(reloaded, candidate_dir)
+    reloaded = _load_validated_index(candidate_dir, embed_model=MockEmbedding(embed_dim=dimension))
     client = getattr(reloaded.vector_store, "client", None)
     expected_count = len(expected_nodes_dict)
     if (
@@ -1027,10 +1030,7 @@ def _validate_pruned_candidate(
     probe = (
         client.reconstruct(0).tolist() if expected_count else [1.0] + [0.0] * max(0, dimension - 1)
     )
-    hits = reloaded.as_retriever(similarity_top_k=1).retrieve(
-        QueryBundle(query_str="", embedding=probe)
-    )
-    if bool(hits) != bool(expected_count):
+    if _has_retrieval_hit(reloaded, probe) != bool(expected_count):
         raise ValueError("Pruned FAISS candidate failed retrieval verification.")
     if (
         expected_count
@@ -1048,6 +1048,16 @@ def _unreadable_prune_source(storage_dir: Path, exc: Exception) -> FaissPruneRes
     return FaissPruneResult(status="unsupported")
 
 
+def can_prune_faiss(storage_dir: Path) -> bool:
+    """Check prerequisites before staging. The loaded index must still be flat."""
+    return (
+        (storage_dir / "docstore.json").is_file()
+        and (storage_dir / "index_store.json").is_file()
+        and vector_store.detect_backend(storage_dir) == vector_store.BACKEND_FAISS
+        and vector_store.faiss_available()
+    )
+
+
 def prune_faiss_flat_document(
     existing_storage: Path,
     candidate_dir: Path,
@@ -1058,20 +1068,12 @@ def prune_faiss_flat_document(
     existing_storage, candidate_dir = Path(existing_storage), Path(candidate_dir)
     if (candidate_dir / "meta.json").exists():
         raise ValueError(f"Refusing to modify published index: {candidate_dir}")
-    if (
-        not (existing_storage / "docstore.json").is_file()
-        or not (existing_storage / "index_store.json").is_file()
-        or vector_store.detect_backend(existing_storage) != vector_store.BACKEND_FAISS
-        or not vector_store.faiss_available()
-    ):
+    if not can_prune_faiss(existing_storage):
         return FaissPruneResult(status="unsupported")
 
     import faiss
-    from llama_index.core import StorageContext
     from llama_index.core.data_structs.data_structs import IndexDict
     from llama_index.core.embeddings import MockEmbedding
-    from llama_index.core.storage.docstore import SimpleDocumentStore
-    from llama_index.core.storage.index_store import SimpleIndexStore
     import numpy as np
 
     # LlamaIndex decodes persisted mappings both on load and on docstore access.
@@ -1132,44 +1134,34 @@ def prune_faiss_flat_document(
     except source_decode_errors as exc:
         return _unreadable_prune_source(existing_storage, exc)
 
-    cosine_cls = vector_store._cosine_faiss_cls()
-    if cosine_cls is None:
+    context = vector_store.new_faiss_storage_context(dimension)
+    if context is None:
         return FaissPruneResult(status="unsupported")
-
-    new_faiss = faiss.IndexFlatIP(dimension)
     if kept_positions:
-        all_vectors = client.reconstruct_n(0, ntotal)
-        new_faiss.add(np.ascontiguousarray(all_vectors[kept_positions], dtype="float32"))
-
-    new_docstore = SimpleDocumentStore()
-    if kept_nodes:
-        new_docstore.add_documents(kept_nodes)
+        # Copy stored vectors directly, without re-embedding or renormalizing.
+        vectors = client.reconstruct_n(0, ntotal)[kept_positions]
+        context.vector_store.client.add(np.ascontiguousarray(vectors, dtype="float32"))
+        context.docstore.add_documents(kept_nodes)
     for ref_id, doc_hash in kept_hashes.items():
         if doc_hash is not None:
-            new_docstore.set_document_hash(ref_id, doc_hash)
+            context.docstore.set_document_hash(ref_id, doc_hash)
 
     expected_nodes_dict = {str(i): node_id for i, node_id in enumerate(kept_node_ids)}
     new_index_struct = IndexDict(
         index_id=index_struct.index_id, summary=getattr(index_struct, "summary", None)
     )
     new_index_struct.nodes_dict = dict(expected_nodes_dict)
-    new_index_store = SimpleIndexStore()
-    new_index_store.add_index_struct(new_index_struct)
+    context.index_store.add_index_struct(new_index_struct)
 
     candidate_dir.mkdir(parents=True, exist_ok=True)
-    new_storage_context = StorageContext.from_defaults(
-        docstore=new_docstore,
-        index_store=new_index_store,
-        vector_store=cosine_cls(faiss_index=new_faiss),
-    )
-    new_storage_context.persist(persist_dir=str(candidate_dir))
+    context.persist(persist_dir=str(candidate_dir))
     _copy_pruned_source_pages(existing_storage, candidate_dir, target_rel)
 
     bm25_persisted = False
     if kept_node_ids:
         in_memory_index = VectorStoreIndex(
             index_struct=new_index_struct,
-            storage_context=new_storage_context,
+            storage_context=context,
             embed_model=MockEmbedding(embed_dim=dimension),
         )
         bm25_persisted = _persist_bm25_sidecar(in_memory_index, candidate_dir, record_snapshot=True)
@@ -1190,8 +1182,7 @@ def prune_faiss_flat_document(
 
 def verify_persisted_index(storage_dir: Path) -> int | None:
     """Verify retrieval and return the persisted default vector width if uniform."""
-    index = vector_store.load_index(storage_dir)
-    _validate_persisted_embeddings(index, storage_dir)
+    index = _load_validated_index(storage_dir)
     if not index.docstore.docs:
         raise ValueError("Persisted index contains no retrievable nodes.")
     if not getattr(index, "index_struct", None):
@@ -1204,11 +1195,7 @@ def verify_persisted_index(storage_dir: Path) -> int | None:
         if client is None or not getattr(client, "ntotal", 0):
             raise ValueError("Persisted index contains no embedding vectors.")
         sample = client.reconstruct(0).tolist()
-    from llama_index.core.schema import QueryBundle
-
-    if not index.as_retriever(similarity_top_k=1).retrieve(
-        QueryBundle(query_str="", embedding=sample)
-    ):
+    if not _has_retrieval_hit(index, sample):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
 
     default_store = index.vector_store

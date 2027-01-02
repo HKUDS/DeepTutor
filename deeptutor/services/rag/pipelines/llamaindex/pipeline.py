@@ -6,7 +6,6 @@ import asyncio
 from contextvars import copy_context
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-import json
 import logging
 from pathlib import Path
 import threading
@@ -22,6 +21,7 @@ from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
     find_matching_version,
     list_kb_versions,
+    read_stored_version_meta,
     resolve_storage_dir_for_read,
     resolve_storage_dir_for_rebuild,
     write_version_meta,
@@ -52,6 +52,13 @@ from .indexing_params import (
     use_params,
     write_params,
 )
+
+
+def _source_version(kb_dir: Path, storage_dir: Path | None) -> dict[str, Any]:
+    if storage_dir is None:
+        return {}
+    path = str(storage_dir)
+    return next((v for v in list_kb_versions(kb_dir) if v.get("storage_path") == path), {})
 
 
 def _notify_indexed_files(documents: list[Any], callback: Callable[..., Any] | None) -> None:
@@ -310,13 +317,10 @@ class LlamaIndexPipeline:
     def _current_signature(self) -> EmbeddingSignature | None:
         return self._signature_provider()
 
-    def _cleanup_failed_version_dir(self, storage_dir: Path, signature: Optional[Any]) -> None:
-        _ = signature
+    def _cleanup_failed_version_dir(self, storage_dir: Path) -> None:
         try:
             if storage.cleanup_failed_version_dir(storage_dir):
-                self.logger.info(
-                    f"Removed empty version dir after failed pipeline run: {storage_dir}"
-                )
+                self.logger.info(f"Removed unpublished version dir: {storage_dir}")
         except Exception as cleanup_exc:  # pragma: no cover - best-effort
             self.logger.warning(
                 f"Could not clean up failed version dir for {storage_dir}: {cleanup_exc}"
@@ -387,7 +391,7 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.error("No valid documents found")
-                self._cleanup_failed_version_dir(storage_dir, signature)
+                self._cleanup_failed_version_dir(storage_dir)
                 return False
 
             self.logger.info(
@@ -449,7 +453,7 @@ class LlamaIndexPipeline:
             self.logger.error(traceback.format_exc())
             # A timed-out executor can still be writing to this directory.
             if not isinstance(exc, IndexingStallError):
-                self._cleanup_failed_version_dir(storage_dir, signature)
+                self._cleanup_failed_version_dir(storage_dir)
             raise
         finally:
             set_progress_callback(None)
@@ -670,7 +674,7 @@ class LlamaIndexPipeline:
             if not documents:
                 self.logger.warning("No valid documents to add")
                 if plan.existing_storage is None or plan.storage_dir != plan.existing_storage:
-                    self._cleanup_failed_version_dir(plan.storage_dir, signature)
+                    self._cleanup_failed_version_dir(plan.storage_dir)
                 return False
 
             await _publish_visual_assets(kb_dir, visual_candidates)
@@ -698,14 +702,7 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            source_version = next(
-                (
-                    v
-                    for v in list_kb_versions(kb_dir)
-                    if v.get("storage_path") == str(plan.existing_storage)
-                ),
-                {},
-            )
+            source_version = _source_version(kb_dir, plan.existing_storage)
             inherited = (
                 kwargs.get("on_embedding_dimension") is not None
                 or source_version.get("inferred_dimension") is True
@@ -741,7 +738,7 @@ class LlamaIndexPipeline:
             if not isinstance(exc, IndexingStallError) and (
                 plan.existing_storage is None or plan.storage_dir != plan.existing_storage
             ):
-                self._cleanup_failed_version_dir(plan.storage_dir, signature)
+                self._cleanup_failed_version_dir(plan.storage_dir)
             raise
         finally:
             set_progress_callback(None)
@@ -847,14 +844,7 @@ class LlamaIndexPipeline:
             write_params(candidate_dir, published_params)
 
         if signature is not None:
-            source = next(
-                (
-                    v
-                    for v in list_kb_versions(kb_dir)
-                    if v.get("storage_path") == str(existing_storage)
-                ),
-                {},
-            )
+            source = _source_version(kb_dir, existing_storage)
             inferred = source.get("inferred_dimension") is True
             pub_sig = (
                 replace(signature, dimension=int(source["dimension"]))
@@ -875,14 +865,7 @@ class LlamaIndexPipeline:
             )
             return
 
-        base: dict[str, Any] = {}
-        if (existing_storage / "meta.json").is_file():
-            try:
-                loaded = json.loads((existing_storage / "meta.json").read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    base = loaded
-            except (OSError, ValueError):
-                pass
+        base = read_stored_version_meta(existing_storage) or {}
         atomic_write_json(
             candidate_dir / "meta.json",
             {
@@ -904,8 +887,6 @@ class LlamaIndexPipeline:
         Keep the raw document recoverable until commit succeeds. Abort the
         candidate if removing the raw document fails.
         """
-        from . import vector_store
-
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         worker_key = str(kb_dir.resolve())
         marker = _claim_index_worker(worker_key)
@@ -914,11 +895,7 @@ class LlamaIndexPipeline:
         try:
             signature = self._current_signature()
             existing_storage = resolve_storage_dir_for_read(kb_dir, signature)
-            if (
-                existing_storage is None
-                or not (existing_storage / "docstore.json").is_file()
-                or vector_store.detect_backend(existing_storage) != vector_store.BACKEND_FAISS
-            ):
+            if existing_storage is None or not storage.can_prune_faiss(existing_storage):
                 return None
 
             candidate_dir = resolve_storage_dir_for_rebuild(
@@ -932,7 +909,7 @@ class LlamaIndexPipeline:
                 file_name,
             )
             if result.status != "pruned":
-                storage.cleanup_failed_version_dir(candidate_dir)
+                self._cleanup_failed_version_dir(candidate_dir)
                 return None
 
             staged_dir = candidate_dir
@@ -948,14 +925,14 @@ class LlamaIndexPipeline:
                     )
                     storage.clear_index_cache()
                 except BaseException:
-                    storage.cleanup_failed_version_dir(staged_dir)
+                    self._cleanup_failed_version_dir(staged_dir)
                     raise
                 finally:
                     _release_index_worker(worker_key, marker)
 
             def _abort() -> None:
                 try:
-                    storage.cleanup_failed_version_dir(staged_dir)
+                    self._cleanup_failed_version_dir(staged_dir)
                 finally:
                     _release_index_worker(worker_key, marker)
 
@@ -965,7 +942,7 @@ class LlamaIndexPipeline:
             )
         except BaseException:
             if candidate_dir is not None:
-                storage.cleanup_failed_version_dir(candidate_dir)
+                self._cleanup_failed_version_dir(candidate_dir)
             raise
         finally:
             if not handed_off:

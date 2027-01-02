@@ -100,6 +100,7 @@ from deeptutor.services.rag.factory import (
     LIGHTRAG_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    get_pipeline,
     normalize_provider_name,
     provider_uses_embedding_versions,
 )
@@ -4337,22 +4338,19 @@ async def delete_kb_file(kb_name: str, filename: str):
 
 
 def _stage_llamaindex_prune(
-    kb_dir: Path, kb_name: str, base_dir: str, rel_path: str, kb_entry: dict[str, Any] | None
+    kb_dir: Path, kb_name: str, base_dir: str, rel_path: str, kb_entry: dict[str, Any]
 ):
-    from deeptutor.services.rag.embedding_binding import entry_signature
-    from deeptutor.services.rag.factory import get_pipeline
-    from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+    from deeptutor.services.rag.embedding_binding import binding_status
+    from deeptutor.services.rag.embedding_signature import signature_from_config
 
-    if isinstance(kb_entry, dict) and kb_entry.get("embedding_selection"):
-        try:
-            sig = entry_signature(kb_entry, kb_dir=kb_dir)
-        except (OSError, ValueError):
-            return None
-        if sig is None:
-            return None
-        pipeline = LlamaIndexPipeline(kb_base_dir=base_dir, signature_provider=lambda: sig)
-    else:
-        pipeline = get_pipeline(DEFAULT_PROVIDER, kb_base_dir=base_dir)
+    try:
+        state, config = binding_status(kb_entry, kb_dir=kb_dir)
+    except (OSError, ValueError):
+        return None
+    if state not in {"legacy", "ready"}:
+        return None
+    options = {"signature_provider": lambda: signature_from_config(config)} if config else {}
+    pipeline = get_pipeline(DEFAULT_PROVIDER, kb_base_dir=base_dir, **options)
     return asyncio.run(pipeline.stage_remove_document(kb_name, rel_path))
 
 
@@ -4362,7 +4360,7 @@ def _delete_kb_file_locked(
     provider: str,
     kb_name: str,
     base_dir: str,
-    kb_entry: dict[str, Any] | None = None,
+    kb_entry: dict[str, Any],
 ):
     from contextlib import ExitStack
 
@@ -4383,8 +4381,6 @@ def _delete_kb_file_locked(
             target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
             staged_prune = None
             if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-                from deeptutor.services.rag.factory import get_pipeline
-
                 asyncio.run(
                     get_pipeline(provider, kb_base_dir=base_dir).remove_document(
                         kb_name, target.name
