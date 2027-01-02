@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -33,6 +35,7 @@ logger = logging.getLogger(__name__)
 SYNC_INTERVAL_HOURS = 24
 MAX_FILES_PER_SYNC = 200
 MAX_TOTAL_SYNC_BYTES = 250 * 1024 * 1024  # 250 MB per sync batch
+DEFAULT_DOWNLOAD_CONCURRENCY = 4
 _DOWNLOADABLE_LINK_MODES = frozenset({"imported_file", "imported_url", ""})
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 _PDF_MAGIC = b"%PDF-"
@@ -187,6 +190,127 @@ async def _remove_old_file(kb_dir: Path, raw_dir: Path, rel: str) -> bool:
         return False
 
 
+@dataclass
+class _DownloadOutcome:
+    content: bytes | None = None
+    error: Exception | None = None
+
+
+@asynccontextmanager
+async def _client_session(client: Any) -> AsyncIterator[Any]:
+    if isinstance(client, ZoteroClient):
+        async with client:
+            yield client
+    else:
+        yield client
+
+
+async def _download_one_attachment(
+    client: Any,
+    library_type: str,
+    library_id: str,
+    att: ZoteroAttachment,
+    *,
+    api_key: str,
+) -> _DownloadOutcome:
+    try:
+        content = await client.download_attachment_file(
+            library_type,
+            library_id,
+            att.key,
+            api_key=api_key,
+            max_bytes=MAX_PDF_BYTES,
+        )
+    except Exception as exc:
+        return _DownloadOutcome(error=exc)
+    return _DownloadOutcome(content=content)
+
+
+async def _fetch_attachment_wave(
+    client: Any,
+    library_type: str,
+    library_id: str,
+    wave: list[ZoteroAttachment],
+    *,
+    api_key: str,
+) -> list[_DownloadOutcome | None]:
+    if len(wave) == 1:
+        return [
+            await _download_one_attachment(
+                client, library_type, library_id, wave[0], api_key=api_key
+            )
+        ]
+
+    pending: dict[asyncio.Task[_DownloadOutcome], int] = {
+        asyncio.create_task(
+            _download_one_attachment(client, library_type, library_id, att, api_key=api_key)
+        ): offset
+        for offset, att in enumerate(wave)
+    }
+    cancelling: set[asyncio.Task[_DownloadOutcome]] = set()
+    outcomes: list[_DownloadOutcome | None] = [None] * len(wave)
+    stop_offset = len(wave)
+    saved_cancel: asyncio.CancelledError | None = None
+
+    try:
+        while pending:
+            done, _ = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                offset = pending.pop(task, None)
+                if offset is None:
+                    continue
+                if task.cancelled():
+                    raise asyncio.CancelledError()
+                exc = task.exception()
+                if exc is not None:
+                    if not isinstance(exc, Exception):
+                        raise exc
+                    outcome = _DownloadOutcome(error=exc)
+                else:
+                    outcome = task.result()
+
+                if offset >= stop_offset:
+                    continue
+
+                outcomes[offset] = outcome
+                err = outcome.error
+                if isinstance(err, ZoteroAPIError) and err.status_code in _STOP_STATUS_CODES:
+                    stop_offset = offset
+                    for j in range(stop_offset + 1, len(wave)):
+                        outcomes[j] = None
+                    for other_task, other_offset in list(pending.items()):
+                        if other_offset > stop_offset:
+                            pending.pop(other_task)
+                            cancelling.add(other_task)
+                            other_task.cancel()
+    except asyncio.CancelledError as exc:
+        saved_cancel = exc
+    finally:
+        for task in list(pending):
+            pending.pop(task)
+            cancelling.add(task)
+            task.cancel()
+
+        if cancelling:
+            all_cancelling = list(cancelling)
+            cancelling.clear()
+            gather_fut = asyncio.gather(*all_cancelling, return_exceptions=True)
+            while not gather_fut.done():
+                try:
+                    await asyncio.shield(gather_fut)
+                except asyncio.CancelledError as exc:
+                    if saved_cancel is None:
+                        saved_cancel = exc
+            for task in all_cancelling:
+                if task.done() and not task.cancelled():
+                    _ = task.exception()
+
+    if saved_cancel is not None:
+        raise saved_cancel
+
+    return outcomes
+
+
 async def sync_source(
     kb_name: str,
     source: dict[str, Any],
@@ -237,185 +361,214 @@ async def sync_source(
     }
     had_prior_truncation = bool(source.get("last_sync_truncated"))
 
-    try:
-        latest_version = await client.get_library_version(library_type, library_id, api_key=api_key)
-    except (ZoteroAPIError, ValueError) as exc:
-        error = redact_sync_error(exc)
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return ZoteroSyncResult(ok=False, error=error)
-    except Exception as exc:
-        error = f"Failed to probe Zotero library version: {redact_sync_error(exc)}"
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return ZoteroSyncResult(ok=False, error=error)
-
-    if (
-        not had_prior_truncation
-        and old_version > 0
-        and latest_version > 0
-        and old_version == latest_version
-    ):
-        await asyncio.to_thread(
-            _record_sync_success, kb_name, source, base_dir, version=latest_version
-        )
-        return ZoteroSyncResult(ok=True, skipped=True)
-
-    since_version = old_version if old_version > 0 else None
-    try:
-        attachments, fetched_version = await client.list_pdf_attachments(
-            library_type,
-            library_id,
-            api_key=api_key,
-            collection_key=collection_key,
-            since_version=None if collection_key else since_version,
-        )
-        effective_version = max(latest_version, fetched_version)
-
-        deleted_keys: list[str] = []
-        if collection_key:
-            # Collection sync receives the full active attachment set; prune any
-            # locally synced PDF whose attachment was deleted or removed from the
-            # collection.
-            active_keys = {att.key for att in attachments}
-            deleted_keys = [key for key in synced_files if key not in active_keys]
-        elif since_version is not None:
-            deleted_keys = await client.list_deleted_item_keys(
-                library_type,
-                library_id,
-                api_key=api_key,
-                since_version=since_version,
-            )
-    except (ZoteroAPIError, ValueError) as exc:
-        error = redact_sync_error(exc)
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return ZoteroSyncResult(ok=False, error=error)
-    except Exception as exc:
-        error = redact_sync_error(exc)
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return ZoteroSyncResult(ok=False, error=error)
-
-    def _is_already_synced(att: ZoteroAttachment) -> bool:
-        if att.key not in synced_files:
-            return False
-        if att.key in synced_versions:
-            return att.version <= synced_versions[att.key]
-        if old_version > 0:
-            return att.version <= old_version
-        return True
-
-    downloadable: list[ZoteroAttachment] = []
-    linked_skipped = 0
-    files_skipped = 0
-    for att in attachments:
-        if _is_already_synced(att):
-            continue
-        if att.link_mode not in _DOWNLOADABLE_LINK_MODES:
-            linked_skipped += 1
-            files_skipped += 1
-            continue
-        downloadable.append(att)
-
-    warnings: list[str] = []
-    truncated = False
-    if len(downloadable) > MAX_FILES_PER_SYNC:
-        overflow = len(downloadable) - MAX_FILES_PER_SYNC
-        logger.warning(
-            "Zotero sync: batch capped at %d PDFs for %s/%s (%d remaining for next sync).",
-            MAX_FILES_PER_SYNC,
-            library_type,
-            library_id,
-            overflow,
-        )
-        truncated = True
-        warnings.append(
-            f"Sync batch capped at {MAX_FILES_PER_SYNC} PDFs ({overflow} remaining). "
-            "Run sync again to continue syncing the rest."
-        )
-        files_skipped += overflow
-        downloadable = downloadable[:MAX_FILES_PER_SYNC]
-
-    downloaded_paths: list[str] = []
-    files_added = 0
-    files_updated = 0
-    total_bytes = 0
-    failures = 0
-    consecutive_failures = 0
-    failure = ""
-    report_source("download", 0, len(downloadable))
-
-    for idx, att in enumerate(downloadable):
+    async with _client_session(client):
         try:
-            content = await client.download_attachment_file(
+            latest_version = await client.get_library_version(
+                library_type, library_id, api_key=api_key
+            )
+        except (ZoteroAPIError, ValueError) as exc:
+            error = redact_sync_error(exc)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+            return ZoteroSyncResult(ok=False, error=error)
+        except Exception as exc:
+            error = f"Failed to probe Zotero library version: {redact_sync_error(exc)}"
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+            return ZoteroSyncResult(ok=False, error=error)
+
+        if (
+            not had_prior_truncation
+            and old_version > 0
+            and latest_version > 0
+            and old_version == latest_version
+        ):
+            await asyncio.to_thread(
+                _record_sync_success, kb_name, source, base_dir, version=latest_version
+            )
+            return ZoteroSyncResult(ok=True, skipped=True)
+
+        since_version = old_version if old_version > 0 else None
+        try:
+            attachments, fetched_version = await client.list_pdf_attachments(
                 library_type,
                 library_id,
-                att.key,
                 api_key=api_key,
-                max_bytes=MAX_PDF_BYTES,
+                collection_key=collection_key,
+                since_version=None if collection_key else since_version,
             )
-        except ZoteroFileTooLargeError as exc:
-            logger.info("Zotero sync: skipping oversized PDF: %s", exc)
-            files_skipped += 1
-            continue
+            effective_version = max(latest_version, fetched_version)
+
+            deleted_keys: list[str] = []
+            if collection_key:
+                # Collection sync receives the full active attachment set; prune any
+                # locally synced PDF whose attachment was deleted or removed from the
+                # collection.
+                active_keys = {att.key for att in attachments}
+                deleted_keys = [key for key in synced_files if key not in active_keys]
+            elif since_version is not None:
+                deleted_keys = await client.list_deleted_item_keys(
+                    library_type,
+                    library_id,
+                    api_key=api_key,
+                    since_version=since_version,
+                )
+        except (ZoteroAPIError, ValueError) as exc:
+            error = redact_sync_error(exc)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+            return ZoteroSyncResult(ok=False, error=error)
         except Exception as exc:
-            status_code = exc.status_code if isinstance(exc, ZoteroAPIError) else 0
-            if status_code == 404:
-                # Attachment metadata exists in Zotero, but the binary file was not
-                # uploaded to Zotero Cloud (e.g. WebDAV or disabled file sync).
-                logger.info("Zotero sync: PDF file missing on server for key '%s'", att.key)
+            error = redact_sync_error(exc)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+            return ZoteroSyncResult(ok=False, error=error)
+
+        def _is_already_synced(att: ZoteroAttachment) -> bool:
+            if att.key not in synced_files:
+                return False
+            if att.key in synced_versions:
+                return att.version <= synced_versions[att.key]
+            if old_version > 0:
+                return att.version <= old_version
+            return True
+
+        downloadable: list[ZoteroAttachment] = []
+        linked_skipped = 0
+        files_skipped = 0
+        for att in attachments:
+            if _is_already_synced(att):
+                continue
+            if att.link_mode not in _DOWNLOADABLE_LINK_MODES:
                 linked_skipped += 1
                 files_skipped += 1
                 continue
-            failure = redact_sync_error(exc)
-            logger.warning("Zotero sync: could not download '%s': %s", att.key, failure)
-            consecutive_failures += 1
-            if (
-                status_code in _STOP_STATUS_CODES
-                or consecutive_failures >= _MAX_CONSECUTIVE_FAILURES
-            ):
-                failures += len(downloadable) - idx
-                break
-            failures += 1
-            continue
+            downloadable.append(att)
 
-        consecutive_failures = 0
-        if not content.lstrip().startswith(_PDF_MAGIC):
-            logger.info("Zotero sync: skipping non-PDF payload for attachment '%s'", att.key)
-            files_skipped += 1
-            continue
-
-        if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
-            remaining = len(downloadable) - idx
+        warnings: list[str] = []
+        truncated = False
+        if len(downloadable) > MAX_FILES_PER_SYNC:
+            overflow = len(downloadable) - MAX_FILES_PER_SYNC
             logger.warning(
-                "Zotero sync: batch download budget (%d bytes) reached for %s/%s "
-                "(%d remaining for next sync).",
-                MAX_TOTAL_SYNC_BYTES,
+                "Zotero sync: batch capped at %d PDFs for %s/%s (%d remaining for next sync).",
+                MAX_FILES_PER_SYNC,
                 library_type,
                 library_id,
-                remaining,
+                overflow,
             )
             truncated = True
             warnings.append(
-                f"Sync batch reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download "
-                f"budget ({remaining} PDF(s) remaining). Run sync again to continue."
+                f"Sync batch capped at {MAX_FILES_PER_SYNC} PDFs ({overflow} remaining). "
+                "Run sync again to continue syncing the rest."
             )
-            files_skipped += remaining
-            break
+            files_skipped += overflow
+            downloadable = downloadable[:MAX_FILES_PER_SYNC]
 
-        rel = _attachment_rel_path(source_id, att)
-        prev_rel = synced_files.get(att.key)
-        if prev_rel and prev_rel != rel:
-            await _remove_old_file(kb_dir, raw_dir, prev_rel)
+        downloaded_paths: list[str] = []
+        files_added = 0
+        files_updated = 0
+        total_bytes = 0
+        failures = 0
+        consecutive_failures = 0
+        failure = ""
+        report_source("download", 0, len(downloadable))
 
-        dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
-        if dest is not None:
-            total_bytes += len(content)
-            downloaded_paths.append(str(dest))
-            synced_files[att.key] = rel
-            synced_versions[att.key] = att.version
-            if prev_rel:
-                files_updated += 1
+        effective_concurrency = max(1, int(DEFAULT_DOWNLOAD_CONCURRENCY))
+        probed = False
+        idx = 0
+        stopped = False
+        while idx < len(downloadable) and not stopped:
+            if not probed or consecutive_failures > 0 or total_bytes >= MAX_TOTAL_SYNC_BYTES:
+                wave_size = 1
             else:
-                files_added += 1
-        report_source("download", len(downloaded_paths), len(downloadable))
+                wave_size = min(effective_concurrency, len(downloadable) - idx)
+            wave = downloadable[idx : idx + wave_size]
+            outcomes = await _fetch_attachment_wave(
+                client,
+                library_type,
+                library_id,
+                wave,
+                api_key=api_key,
+            )
+            for offset, att in enumerate(wave):
+                item_idx = idx + offset
+                outcome = outcomes[offset]
+                outcomes[offset] = None
+                if outcome is None:
+                    continue
+                if outcome.error is not None:
+                    download_err = outcome.error
+                    if isinstance(download_err, ZoteroFileTooLargeError):
+                        logger.info("Zotero sync: skipping oversized PDF: %s", download_err)
+                        files_skipped += 1
+                        probed = True
+                        continue
+                    status_code = (
+                        download_err.status_code if isinstance(download_err, ZoteroAPIError) else 0
+                    )
+                    if status_code == 404:
+                        # Attachment metadata exists in Zotero, but the binary file was not
+                        # uploaded to Zotero Cloud (e.g. WebDAV or disabled file sync).
+                        logger.info("Zotero sync: PDF file missing on server for key '%s'", att.key)
+                        linked_skipped += 1
+                        files_skipped += 1
+                        probed = True
+                        continue
+                    failure = redact_sync_error(download_err)
+                    logger.warning("Zotero sync: could not download '%s': %s", att.key, failure)
+                    consecutive_failures += 1
+                    if (
+                        status_code in _STOP_STATUS_CODES
+                        or consecutive_failures >= _MAX_CONSECUTIVE_FAILURES
+                    ):
+                        failures += len(downloadable) - item_idx
+                        stopped = True
+                        break
+                    failures += 1
+                    continue
+
+                content = outcome.content or b""
+                probed = True
+                consecutive_failures = 0
+                if not content.lstrip().startswith(_PDF_MAGIC):
+                    logger.info(
+                        "Zotero sync: skipping non-PDF payload for attachment '%s'", att.key
+                    )
+                    files_skipped += 1
+                    continue
+
+                if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
+                    remaining = len(downloadable) - item_idx
+                    logger.warning(
+                        "Zotero sync: batch download budget (%d bytes) reached for %s/%s "
+                        "(%d remaining for next sync).",
+                        MAX_TOTAL_SYNC_BYTES,
+                        library_type,
+                        library_id,
+                        remaining,
+                    )
+                    truncated = True
+                    warnings.append(
+                        f"Sync batch reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download "
+                        f"budget ({remaining} PDF(s) remaining). Run sync again to continue."
+                    )
+                    files_skipped += remaining
+                    stopped = True
+                    break
+
+                rel = _attachment_rel_path(source_id, att)
+                prev_rel = synced_files.get(att.key)
+                if prev_rel and prev_rel != rel:
+                    await _remove_old_file(kb_dir, raw_dir, prev_rel)
+
+                dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
+                if dest is not None:
+                    total_bytes += len(content)
+                    downloaded_paths.append(str(dest))
+                    synced_files[att.key] = rel
+                    synced_versions[att.key] = att.version
+                    if prev_rel:
+                        files_updated += 1
+                    else:
+                        files_added += 1
+                report_source("download", len(downloaded_paths), len(downloadable))
+            idx += len(wave)
 
     # Clean up deleted or removed-from-collection Zotero attachments.
     removed_count = 0

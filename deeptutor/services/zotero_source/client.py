@@ -9,6 +9,8 @@ discovery, and bounded streaming PDF downloads.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import logging
 import re
@@ -147,7 +149,13 @@ def _attachment_from_item(
 
 
 class ZoteroClient:
-    """Async client for Zotero Web API v3."""
+    """Async client for Zotero Web API v3.
+
+    Supports ``async with ZoteroClient(...) as client:`` to reuse a single
+    underlying ``httpx.AsyncClient`` across requests in a sync session.
+    An open session is intended for a single sync flow and should not be
+    entered or exited concurrently across unrelated tasks.
+    """
 
     def __init__(
         self,
@@ -157,11 +165,43 @@ class ZoteroClient:
     ) -> None:
         self._timeout_s = timeout_s
         self._client_factory = client_factory
+        self._shared_cm: Any = None
+        self._shared_client: Any = None
+        self._session_depth: int = 0
 
     def _make_client(self) -> httpx.AsyncClient:
         if self._client_factory is not None:
             return self._client_factory()
         return httpx.AsyncClient(timeout=self._timeout_s, follow_redirects=True)
+
+    async def __aenter__(self) -> ZoteroClient:
+        if self._session_depth == 0:
+            cm = self._make_client()
+            entered = await cm.__aenter__()
+            self._shared_cm = cm
+            self._shared_client = entered
+        self._session_depth += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if self._session_depth <= 0:
+            return False
+        self._session_depth -= 1
+        if self._session_depth == 0:
+            cm = self._shared_cm
+            self._shared_cm = None
+            self._shared_client = None
+            if cm is not None:
+                await cm.__aexit__(exc_type, exc_val, exc_tb)
+        return False
+
+    @asynccontextmanager
+    async def _acquire_http_client(self) -> AsyncIterator[Any]:
+        if self._shared_client is not None:
+            yield self._shared_client
+            return
+        async with self._make_client() as client:
+            yield client
 
     async def _request_json(
         self,
@@ -170,7 +210,7 @@ class ZoteroClient:
         api_key: str = "",
         params: dict[str, Any] | None = None,
     ) -> tuple[Any, httpx.Headers]:
-        async with self._make_client() as client:
+        async with self._acquire_http_client() as client:
             resp = await client.get(url, headers=_headers(api_key), params=params)
         backoff = resp.headers.get("Backoff") or resp.headers.get("Retry-After")
         if backoff and resp.status_code < 400:
@@ -370,7 +410,7 @@ class ZoteroClient:
         prefix = _library_prefix(library_type, library_id)
         url = f"{prefix}/items/{key}/file"
 
-        async with self._make_client() as client:
+        async with self._acquire_http_client() as client:
             async with client.stream("GET", url, headers=_headers(api_key)) as resp:
                 if resp.status_code >= 400:
                     body = await resp.aread()
