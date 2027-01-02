@@ -508,13 +508,18 @@ class PracticeStore:
             origin_ref = "practice-import"
             created, skipped = 0, 0
             for question in questions:
+                # The preview token binds the selected mode. Duplicate rows never
+                # overwrite existing answers, grades or review schedules.
+                snapshot = question["practice_result"] if staged["target"] == "restore" else {}
+                default_result = "incorrect" if staged["target"] == "mistakes" else "ungraded"
                 cursor = conn.execute(
                     """
                     INSERT OR IGNORE INTO notebook_entries(
                         session_id, origin_type, origin_ref, question_id, question, question_type,
                         options_json, correct_answer, explanation, difficulty, user_answer, source,
-                        result, assessment_type, created_at, updated_at, material_title, material_id)
-                    VALUES(NULL, 'external_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, 'quiz', ?, ?, ?, ?)
+                        result, assessment_type, created_at, updated_at, material_title, material_id,
+                        is_correct, resolved)
+                    VALUES(NULL, 'external_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, 'quiz', ?, ?, ?, ?, ?, ?)
                 """,
                     (
                         origin_ref,
@@ -526,11 +531,13 @@ class PracticeStore:
                         question["explanation"],
                         question["difficulty"],
                         question["user_answer"],
-                        "incorrect" if staged["target"] == "mistakes" else "ungraded",
-                        now,
+                        snapshot.get("result", default_result),
+                        snapshot.get("created_at", now),
                         now,
                         staged["filename"],
                         "import:" + token,
+                        snapshot.get("is_correct", False),
+                        snapshot.get("resolved", False),
                     ),
                 )
                 created += cursor.rowcount

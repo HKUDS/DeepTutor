@@ -2139,6 +2139,7 @@
   "Could not load settings from the backend.": "無法從後端載入設定。",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "請確認後端正在執行，且 NEXT_PUBLIC_API_BASE 指向可存取的主機。Docker 部署請參考 data/user/settings/system.json。",
   "Delete this turn?": "刪除此輪對話？",
+  "Couldn't confirm the deletion. Try again.": "無法確認刪除是否成功，請重試。",
   "Failed to load GeoGebra": "載入 GeoGebra 失敗",
   "GeoGebra rejected {{count}} command(s)": "GeoGebra 拒絕了 {{count}} 條命令",
   "Loading GeoGebra...": "正在載入 GeoGebra...",
@@ -7591,5 +7592,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "題型、選項和答案相同 · 題幹相似度 {{score}}%",
   "Ask for feedback": "請導師點評",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "將題目、參考答案和你的作答傳給 AI 導師。只有提交自評才會記錄複習。",
-  "Feedback unavailable. You can still rate your recall.": "暫時無法取得點評，你仍可自評。"
+  "Feedback unavailable. You can still rate your recall.": "暫時無法取得點評，你仍可自評。",
+  "bankImport.restoreResults": "題庫（還原作答結果）",
+  "bankImport.restoreHint": "從 DeepTutor 匯出檔還原作答、評分、已解決狀態和日期。保留現有成績，重新安排複習。"
 }

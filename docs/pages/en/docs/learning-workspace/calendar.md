@@ -24,6 +24,8 @@ Open **Schedule** (the fourth fixed place in the Focus sidebar), which groups **
 | **Automations** | Scheduled `cron` chat instructions and their expected run times |
 | **Footprints** | Completed conversations, practice sessions, and recorded mastery evidence |
 
+In the same chat or note, ask to reschedule specific blocks or cancel individual events in a plan you previously added. Check the old and new times, reminders and removals, then choose **Apply calendar changes**. Unlisted events stay in place. If the calendar changed while the preview was open, request a fresh preview. Edit recurring and all-day events directly in Calendar.
+
 ## 2. Track concrete actions on the Task Board
 
 ![Workspace Task Board](/screenshots/dev/task-board.png)

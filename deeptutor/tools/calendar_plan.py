@@ -6,7 +6,7 @@ import asyncio
 import sqlite3
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
-from deeptutor.services.calendar.models import MAX_REMINDER, EventInput
+from deeptutor.services.calendar.models import MAX_REMINDER, CalendarEvent, EventInput
 from deeptutor.services.calendar.plan import MAX_BLOCKS, CalendarPlan, PlanBlock
 from deeptutor.services.calendar.recurrence import parse_instant, zone
 from deeptutor.services.calendar.store import get_calendar_store
@@ -23,7 +23,7 @@ def plan_scope(context) -> str:
     return f"chat:{context.session_id}" if context.session_id else ""
 
 
-def _preview_row(event: EventInput) -> str:
+def _preview_row(event: EventInput | CalendarEvent) -> str:
     tz = zone(event.tzid)
     start = parse_instant(event.start).astimezone(tz)
     end = parse_instant(event.end).astimezone(tz)
@@ -45,7 +45,9 @@ class ProposeCalendarPlanTool(BaseTool):
                 "Offer to add a dated study or work plan from this conversation or note to "
                 "the learner's DeepTutor calendar. Call this when presenting scheduled time "
                 "blocks. Use the plan's time zone; ask if it is unknown. The user can review "
-                "all new blocks and confirm in place. Previously added blocks are skipped. "
+                "the preview. Reuse plan_id and block_id when changing a plan. "
+                "Existing blocks are skipped unless update_existing is true. "
+                "Only explicitly cancelled IDs in remove_block_ids are removed. "
                 "This tool only proposes events; never report them as added before confirmation."
             ),
             parameters=[
@@ -56,8 +58,22 @@ class ProposeCalendarPlanTool(BaseTool):
                     "array",
                     "Each dated block in the plan.",
                     items=PlanBlock.model_json_schema(),
-                    min_items=1,
+                    min_items=0,
                     max_items=MAX_BLOCKS,
+                ),
+                ToolParameter(
+                    "update_existing",
+                    "boolean",
+                    "Update the listed blocks. Omitted notes and reminders are preserved.",
+                    required=False,
+                ),
+                ToolParameter(
+                    "remove_block_ids",
+                    "array",
+                    "Explicit cancellations in this plan. Pass blocks=[] for cancellations only.",
+                    items={"type": "string"},
+                    max_items=MAX_BLOCKS,
+                    required=False,
                 ),
                 ToolParameter(
                     "reminder_minutes",
@@ -85,6 +101,8 @@ class ProposeCalendarPlanTool(BaseTool):
 
     @staticmethod
     def _preview(plan: CalendarPlan, scope: str, language: str) -> ToolResult:
+        if plan.update_existing or plan.remove_block_ids:
+            return _preview_changes(plan, scope, language.startswith("zh"))
         events = plan.events(scope)
         missing = get_calendar_store().import_plan_events(events)
         count = len(missing)
@@ -101,39 +119,75 @@ class ProposeCalendarPlanTool(BaseTool):
             f"{existing} already on the calendar. Times are in {plan.tzid}, "
             f"with a reminder {plan.reminder_minutes} minutes before each event."
         )
-        card = AskUserPayload(
-            questions=(
-                AskUserQuestion(
-                    id=_QUESTION_ID,
-                    prompt=prompt,
-                    options=(
-                        AskUserOption(confirm),
-                        AskUserOption("取消" if chinese else "Cancel"),
-                    ),
-                    allow_free_text=False,
-                ),
-            )
-        ).to_dict()
-        card["calendar_preview"] = [_preview_row(event) for event in missing.values()]
-        return ToolResult(
-            content=prompt,
-            metadata={
-                "ask_user": card,
-                "calendar_plan": {
-                    "scope": scope,
-                    "confirm": confirm,
-                    "events": {
-                        key: event.model_dump(exclude_defaults=True)
-                        for key, event in missing.items()
-                    },
+        return _confirmation(
+            prompt,
+            confirm,
+            chinese,
+            [_preview_row(event) for event in missing.values()],
+            {
+                "scope": scope,
+                "events": {
+                    key: event.model_dump(exclude_defaults=True) for key, event in missing.items()
                 },
             },
-            pause_for_user=card,
         )
 
 
+def _preview_changes(plan: CalendarPlan, scope: str, chinese: bool) -> ToolResult:
+    changes = get_calendar_store().revise_plan(plan, scope)
+    if not changes.count:
+        return ToolResult(content="No changes to the calendar.")
+    add, edit, remove = ("新增", "修改", "删除") if chinese else ("Add", "Change", "Remove")
+    confirm = "确认修改日历" if chinese else "Apply calendar changes"
+    counts = f"{add} {len(changes.added)} · {edit} {len(changes.updated)} · {remove} {len(changes.removed)}"
+    prompt = f"{counts} ({plan.tzid})"
+
+    def describe(event: CalendarEvent | EventInput) -> str:
+        minutes = ", ".join(map(str, event.reminders)) or "—"
+        unit = "分钟前提醒" if chinese else "min before"
+        return f"{_preview_row(event)} · {event.tzid} · {minutes} {unit}"
+
+    rows = [f"{add} · {describe(event)}" for event in changes.added.values()]
+    rows.extend(
+        f"{edit} · {describe(old)} → {describe(old.model_copy(update=values))}"
+        for old, values in changes.updated
+    )
+    rows.extend(f"{remove} · {describe(old)}" for old in changes.removed)
+    return _confirmation(
+        prompt,
+        confirm,
+        chinese,
+        rows,
+        {"scope": scope, "revision": changes.revision, "plan": plan.model_dump(exclude_unset=True)},
+    )
+
+
+def _confirmation(
+    prompt: str, confirm: str, chinese: bool, rows: list[str], request: dict
+) -> ToolResult:
+    card = AskUserPayload(
+        questions=(
+            AskUserQuestion(
+                id=_QUESTION_ID,
+                prompt=prompt,
+                options=(
+                    AskUserOption(confirm),
+                    AskUserOption("取消" if chinese else "Cancel"),
+                ),
+                allow_free_text=False,
+            ),
+        )
+    ).to_dict()
+    card["calendar_preview"] = rows
+    return ToolResult(
+        content=prompt,
+        metadata={"ask_user": card, "calendar_plan": {**request, "confirm": confirm}},
+        pause_for_user=card,
+    )
+
+
 def resolve_calendar_plan(scope, metadata, reply_text, answers) -> str:
-    """Apply just the displayed new blocks when the user approves this specific card."""
+    """Apply just the displayed changes when the user approves this specific card."""
     request = metadata.get("calendar_plan")
     if not isinstance(request, dict) or not scope or request.get("scope") != scope:
         return "The calendar proposal is unavailable. Request another preview."
@@ -144,6 +198,13 @@ def resolve_calendar_plan(scope, metadata, reply_text, answers) -> str:
     if choices != [request["confirm"]]:
         return "Calendar import cancelled. No events added."
     try:
+        if "plan" in request:
+            plan = CalendarPlan.model_validate(request["plan"])
+            revision = request.get("revision")
+            if type(revision) is not int:
+                raise ValueError("Request a fresh calendar preview.")
+            changes = get_calendar_store().revise_plan(plan, scope, expected_revision=revision)
+            return f"Added {len(changes.added)}, changed {len(changes.updated)}, removed {len(changes.removed)} calendar events."
         events = {key: EventInput.model_validate(data) for key, data in request["events"].items()}
         added = get_calendar_store().import_plan_events(events, confirm=True)
     except (ValueError, sqlite3.Error) as exc:

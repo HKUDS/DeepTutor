@@ -9,7 +9,6 @@ import {
   buildVisiblePath,
   persistedBranchSelections,
   selectChildBranch,
-  tipMessageId,
 } from "../lib/message-branches";
 import type { MessageItem } from "../features/chat/ChatStateAdapter";
 
@@ -126,7 +125,7 @@ test("a turn's two optimistic rows reconcile to distinct persisted ids", () => {
   // The follow-up message must chain under the assistant reply, not the
   // previous user message.
   const visible = buildVisiblePath(reconciled as unknown as MessageItem[], {});
-  assert.equal(tipMessageId(visible.messages), 167);
+  assert.equal(visible.tipId, 167);
 });
 
 test("the previous reply stays visible once the next turn is queued", () => {

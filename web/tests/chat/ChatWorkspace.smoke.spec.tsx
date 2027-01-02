@@ -397,6 +397,21 @@ describe('ChatWorkspace smoke', () => {
     window.localStorage.clear()
   })
 
+  it('uses the first transcript user as the Markdown download title', async () => {
+    const messages: MessageItem[] = [
+      { id: 1, role: 'user', content: '', hiddenFromTranscript: true, parentMessageId: null },
+      { id: 2, role: 'assistant', content: 'Opening reply', parentMessageId: 1 },
+      { id: 3, role: 'user', content: 'Visible question', parentMessageId: 2 },
+    ]
+    fixture.routeSessionId = 'A'
+    applyState({ sessionId: 'A', sessionKey: 'A', sessionTitle: 'Renamed conversation', messages })
+    renderWorkspace()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download Markdown' }))
+    expect(downloadChatMarkdown).toHaveBeenCalledWith(messages.slice(1), { title: 'Visible question' })
+  })
+
   it('waits for the URL session load before reporting a missing resource message', async () => {
     fixture.routeSessionId = 'linked-session'
     fixture.query = 'message_id=missing'

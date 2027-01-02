@@ -1506,7 +1506,8 @@
             "default": "bank",
             "enum": [
               "bank",
-              "mistakes"
+              "mistakes",
+              "restore"
             ],
             "title": "Target",
             "type": "string"

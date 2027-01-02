@@ -114,6 +114,24 @@ def _uses_openrouter(spec: "ProviderSpec | None", api_base: str | None) -> bool:
     return bool(api_base and "openrouter" in api_base.lower())
 
 
+def apply_session_header(request: dict[str, Any], header: str, session_id: str | None) -> None:
+    """Bind routing to the current conversation, never the shared SDK client."""
+    if not header:
+        return
+    from deeptutor.services.request_access import current_owner_id
+
+    value = (
+        uuid.uuid5(uuid.NAMESPACE_URL, f"deeptutor:{current_owner_id()}:{session_id}").hex
+        if session_id
+        else uuid.uuid4().hex
+    )
+    # Preserve unrelated per-request headers and replace stale routing headers.
+    headers = {
+        k: v for k, v in (request.get("extra_headers") or {}).items() if k.lower() != header.lower()
+    }
+    request["extra_headers"] = {**headers, header: value}
+
+
 def openai_sdk_client_kwargs(
     *,
     api_key: str | None,
@@ -136,6 +154,10 @@ def openai_sdk_client_kwargs(
     headers: dict[str, str] = {}
     if session_affinity:
         headers["x-session-affinity"] = uuid.uuid4().hex
+    if spec is not None and spec.name in {"opencode_go", "opencode_zen"}:
+        from deeptutor.__version__ import __version__
+
+        headers["User-Agent"] = f"DeepTutor/{__version__}"
     if _uses_openrouter(spec, base_url):
         headers.update(OPENROUTER_ATTRIBUTION_HEADERS)
     if extra_headers:

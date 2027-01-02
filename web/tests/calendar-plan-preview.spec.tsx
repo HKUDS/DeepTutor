@@ -5,8 +5,10 @@ import { initI18n } from '@/i18n/init'
 
 initI18n('en')
 
-it('lets the learner inspect all proposed times before answering the calendar card', async () => {
-  const row = '2026-12-08 09:00 – 09:45 · Practice 0 · Solve three problems'
+it.each([
+  ['Create 1 event?', 'Add to calendar', '2026-12-08 09:00 – 09:45 · Practice 0 · Solve three problems'],
+  ['新增 0 · 修改 1 · 删除 1 (Asia/Shanghai)', '确认修改日历', '修改 · 2026-12-08 09:00 → 2026-12-09 10:00'],
+])('lets the learner inspect the proposed changes before choosing %s', async (prompt, confirm, row) => {
   const data = extractAskUserPayload([
     {
       type: 'tool_result',
@@ -22,8 +24,8 @@ it('lets the learner inspect all proposed times before answering the calendar ca
             questions: [
               {
                 id: 'calendar_plan',
-                prompt: 'Create 1 event?',
-                options: ['Add to calendar', 'Cancel'],
+                prompt,
+                options: [confirm, 'Cancel'],
               },
             ],
           },
@@ -36,9 +38,9 @@ it('lets the learner inspect all proposed times before answering the calendar ca
   fireEvent.click(await screen.findByText('Preview'))
   expect(screen.getByText(row)).toBeVisible()
   expect(submit).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Add to calendar' }))
+  fireEvent.click(screen.getByRole('button', { name: confirm }))
   expect(submit).toHaveBeenCalledWith({
-    text: 'Add to calendar',
-    answers: [{ questionId: 'calendar_plan', text: 'Add to calendar' }],
+    text: confirm,
+    answers: [{ questionId: 'calendar_plan', text: confirm }],
   })
 })

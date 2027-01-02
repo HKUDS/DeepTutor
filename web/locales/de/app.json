@@ -2044,6 +2044,7 @@
   "Could not load settings from the backend.": "Einstellungen konnten nicht vom Backend geladen werden.",
   "Verify the backend is running and NEXT_PUBLIC_API_BASE points to a reachable host. For Docker, see data/user/settings/system.json.": "Überprüfe, ob das Backend läuft und NEXT_PUBLIC_API_BASE auf einen erreichbaren Host verweist. Für Docker siehe data/user/settings/system.json.",
   "Delete this turn?": "Diesen Turn löschen?",
+  "Couldn't confirm the deletion. Try again.": "Das Löschen konnte nicht bestätigt werden. Versuche es erneut.",
   "Failed to load GeoGebra": "GeoGebra konnte nicht geladen werden",
   "GeoGebra rejected {{count}} command(s)": "GeoGebra hat {{count}} Befehl(e) abgelehnt",
   "Loading GeoGebra...": "GeoGebra wird geladen...",
@@ -7591,5 +7592,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Gleicher Typ, gleiche Optionen und Antwort · Textähnlichkeit {{score}}%",
   "Ask for feedback": "Feedback anfordern",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Sende die Frage, die Musterlösung und deine Antwort an deinen KI-Tutor. Erst deine Bewertung speichert die Wiederholung.",
-  "Feedback unavailable. You can still rate your recall.": "Feedback ist nicht verfügbar. Du kannst dich trotzdem selbst einschätzen."
+  "Feedback unavailable. You can still rate your recall.": "Feedback ist nicht verfügbar. Du kannst dich trotzdem selbst einschätzen.",
+  "bankImport.restoreResults": "Fragenbank mit Ergebnissen",
+  "bankImport.restoreHint": "Antworten, Bewertungen, Erledigungsstatus und Datum aus einem DeepTutor-Export wiederherstellen. Vorhandene Noten bleiben erhalten. Wiederholungen werden neu geplant."
 }
