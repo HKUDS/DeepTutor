@@ -305,8 +305,25 @@ export interface SessionViewerPanelProps {
 
 const NO_AGENTS: { name: string; kind?: string }[] = [];
 
-function fileTabIdFor(a: MessageAttachment, fallback: number): string {
-  return `file:${a.id ?? a.workspace_item_id ?? a.url ?? a.filename ?? `idx-${fallback}`}`;
+function fileTabIdFor(
+  a: MessageAttachment,
+  tabs: ViewerTab[],
+  closedTabs: ViewerTab[],
+  sequence: number,
+): string {
+  // Pasted images can share a filename. Reuse the preview payload for
+  // comparison without embedding potentially large data in the tab key.
+  if (a.base64 && !a.id && !a.workspace_item_id && !a.url) {
+    const existing = [...tabs, ...closedTabs].find(
+      (tab) =>
+        tab.kind === "file" &&
+        tab.id.startsWith("inline:") &&
+        tab.source.filename === (a.filename ?? "") &&
+        tab.source.base64 === a.base64,
+    );
+    return existing?.id ?? `inline:${sequence}`;
+  }
+  return `file:${a.id ?? a.workspace_item_id ?? a.url ?? a.filename ?? `idx-${tabs.length}`}`;
 }
 
 function webTabIdFor(url: string): string {
@@ -660,10 +677,12 @@ function SessionViewerPanelInner(
     }
   }, [reboundFromKey, tabsKey]);
 
+  const fileSequence = useRef(0);
   const openFileTab = useCallback(
     (a: MessageAttachment) => {
+      const sequence = ++fileSequence.current;
       setTabs((prev) => {
-        const id = fileTabIdFor(a, prev.length);
+        const id = fileTabIdFor(a, prev, closedTabs, sequence);
         const existingIdx = prev.findIndex((tab) => tab.id === id);
         if (existingIdx >= 0) {
           setActiveTabId(id);
@@ -681,7 +700,7 @@ function SessionViewerPanelInner(
       });
       onAutoOpen();
     },
-    [onAutoOpen],
+    [closedTabs, onAutoOpen],
   );
 
   const openWebTab = useCallback(

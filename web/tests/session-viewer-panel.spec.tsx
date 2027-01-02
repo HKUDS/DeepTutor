@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileText } from "lucide-react";
-import { useRef } from "react";
+import { createRef, useRef } from "react";
 import { expect, it, vi } from "vitest";
 
 import SessionViewerPanel, {
@@ -272,4 +272,42 @@ it("opens a published video lesson in the existing script-isolated player", asyn
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("distinguishes inline screenshots with the same name and size", async () => {
+  const viewer = createRef<SessionViewerPanelHandle>();
+  render(
+    <SessionViewerPanel
+      ref={viewer}
+      open
+      sessionId="inline-images"
+      activity={buildSessionActivity([])}
+      onClose={() => {}}
+      onAutoOpen={() => {}}
+    />,
+  );
+  const filename = "图片.png";
+  const openImage = (base64: string, id?: string) => {
+    act(() => viewer.current!.openFileTab({ type: "image", filename, mime_type: "image/png", base64, id }));
+  };
+  openImage("AAAA");
+  const image = await screen.findByRole("img", { name: filename });
+  expect(image).toHaveAttribute("src", "data:image/png;base64,AAAA");
+  openImage("BBBB");
+  expect(screen.getByRole("img", { name: filename })).toHaveAttribute("src", "data:image/png;base64,BBBB");
+  openImage("AAAA");
+  expect(screen.getByRole("img", { name: filename })).toHaveAttribute("src", "data:image/png;base64,AAAA");
+  const tabs = () => screen.getAllByRole("button", { name: filename });
+  expect(tabs()).toHaveLength(2);
+
+  openImage("AAAA", "saved");
+  openImage("BBBB", "saved");
+  expect(tabs()).toHaveLength(3);
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Close tab" })[0]);
+  expect(tabs()).toHaveLength(2);
+  openImage("AAAA");
+  expect(tabs()).toHaveLength(3);
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  expect(screen.queryByText("Recently closed")).toBeNull();
 });
