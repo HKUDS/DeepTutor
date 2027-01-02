@@ -208,6 +208,7 @@ def test_requested_count_stays_inside_the_vendor_limit(web, name, field, most) -
         ("bocha", 401, {"code": "401", "message": "Invalid key", "log_id": "r"}),
         ("jina", 401, {"code": 401, "readableMessage": "Invalid key"}),
         ("perplexity", 401, {"error": {"message": "Invalid key"}}),
+        ("openai_responses", 401, {"error": {"message": "Invalid key", "code": "x"}}),
     ],
 )
 def test_http_failures_keep_their_status_and_reason(web, name, status, payload) -> None:
@@ -232,6 +233,7 @@ def test_http_failures_keep_their_status_and_reason(web, name, status, payload) 
         ("qianfan", {"requestId": "r", "code": 216003, "message": "Out of credits"}),
         ("zhipu", {"error": {"code": "1701", "message": "Out of credits"}}),
         ("serpapi", {"search_metadata": {"status": "Error"}, "error": "Out of credits"}),
+        ("openai_responses", {"status": "failed", "error": {"message": "Out of credits"}}),
     ],
 )
 def test_failures_inside_a_200_are_not_empty_results(web, name, payload) -> None:
@@ -335,6 +337,156 @@ def test_perplexity_answers_through_the_agent_endpoint(web) -> None:
 def test_perplexity_reports_a_failed_run(web) -> None:
     with pytest.raises(SearchProviderError, match="Out of credits"):
         web.search("perplexity", {"status": "failed", "error": {"message": "Out of credits"}})
+
+
+# ---- OpenAI web search: one Responses call answers and cites together
+
+
+def _marker(*references: str) -> str:
+    """A citation marker as the API writes it into the answer text."""
+    return "\ue200cite\ue201" + "".join(references) + "\ue201"
+
+
+def _cited(
+    text: str, *annotations: dict[str, Any], status: str = "completed", searched: bool = True
+) -> dict[str, Any]:
+    output: list[dict[str, Any]] = []
+    if searched:
+        output.append({"type": "web_search_call", "id": "ws_1", "status": "completed"})
+    output.append(
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": text, "annotations": list(annotations)}],
+        }
+    )
+    return {
+        "id": "resp_1",
+        "model": "gpt-6-luna",
+        "status": status,
+        "output": output,
+        "usage": {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+    }
+
+
+_PARIS = {"type": "url_citation", "url": "https://a.example/friday", "title": "Friday in Paris"}
+_OSLO = {"type": "url_citation", "url": "https://b.example/oslo", "title": "Oslo on Monday"}
+
+
+def test_openai_web_search_asks_the_responses_api_and_reads_its_citations(web) -> None:
+    reply = _cited(
+        "Paris saw 18"
+        + "\N{DEGREE SIGN}C"
+        + _marker("turn0search0")
+        + ", as A also notes"
+        + _marker("turn0search1")
+        + ". Oslo saw 5"
+        + "\N{DEGREE SIGN}C"
+        + _marker("turn0search2")
+        + ".",
+        _PARIS,
+        _PARIS,  # the same page, cited again from the next sentence
+        _OSLO,
+    )
+    response = web.search("openai_responses", reply, max_results=4)
+
+    assert web.sent["url"] == "https://api.openai.com/v1/responses"
+    # OpenAI's tool has no result count, so none is sent.
+    assert web.sent["json"] == {
+        "model": "gpt-6-luna",
+        "input": "q",
+        "tools": [{"type": "web_search"}],
+    }
+    assert web.sent["headers"]["Authorization"] == "Bearer secret-key"
+    assert web.sent["proxies"] == {"http": PROXY, "https": PROXY}
+    # Each marker became the number of the page it cites, pages counted once.
+    assert (
+        response.answer
+        == "Paris saw 18\N{DEGREE SIGN}C[1], as A also notes[1]. Oslo saw 5\N{DEGREE SIGN}C[2]."
+    )
+    assert [(c.id, c.reference, c.url, c.title) for c in response.citations] == [
+        (1, "[1]", "https://a.example/friday", "Friday in Paris"),
+        (2, "[2]", "https://b.example/oslo", "Oslo on Monday"),
+    ]
+    assert [(row.title, row.source) for row in response.search_results] == [
+        ("Friday in Paris", "a.example"),
+        ("Oslo on Monday", "b.example"),
+    ]
+    assert response.model == "gpt-6-luna"
+    assert response.usage == {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+        "total_tokens": 10,
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Two pages behind a single marker.
+        "A fact" + _marker("turn0search0turn0search1") + ".",
+        # A marker the reply carries no annotation for.
+        "A fact" + _marker("turn0search9") + ".",
+    ],
+)
+def test_openai_web_search_drops_markers_it_cannot_line_up(web, text) -> None:
+    response = web.search("openai_responses", _cited(text, _PARIS, _OSLO))
+
+    assert response.answer == "A fact."
+    # The pages are still listed; only the pointer inside the prose is gone.
+    assert [c.url for c in response.citations] == [_PARIS["url"], _OSLO["url"]]
+
+
+def test_openai_web_search_reads_every_text_block_of_the_message(web) -> None:
+    reply = _cited("First" + _marker("turn0search0") + ".")
+    reply["output"][1]["content"].append(
+        {
+            "type": "output_text",
+            "text": " Then" + _marker("turn0search1") + ".",
+            "annotations": [_OSLO],
+        }
+    )
+    reply["output"][1]["content"][0]["annotations"] = [_PARIS]
+    response = web.search("openai_responses", reply)
+
+    assert response.answer == "First[1]. Then[2]."
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "sent"),
+    [
+        ({}, "gpt-6-luna"),
+        ({"search_engine": "gpt-5"}, "gpt-5"),
+        ({"model": "gpt-4.1", "search_engine": "gpt-5"}, "gpt-4.1"),
+    ],
+)
+def test_openai_web_search_takes_another_model(web, kwargs, sent) -> None:
+    web.search("openai_responses", _cited("Answer", _PARIS), **kwargs)
+    assert web.sent["json"]["model"] == sent
+
+
+def test_openai_web_search_reaches_a_gateway_at_the_address_given(web) -> None:
+    web.search(
+        "openai_responses",
+        _cited("Answer", _PARIS),
+        base_url="https://gateway.example/v1/responses",
+    )
+    assert web.sent["url"] == "https://gateway.example/v1/responses"
+
+
+def test_openai_web_search_refuses_an_answer_from_memory(web) -> None:
+    reply = _cited("The capital of France is Paris.", searched=False)
+    with pytest.raises(SearchProviderError, match="without searching the web"):
+        web.search("openai_responses", reply)
+
+
+def test_openai_web_search_refuses_a_reply_that_stopped_short(web) -> None:
+    reply = _cited("", status="incomplete")
+    reply["incomplete_details"] = {"reason": "content_filter"}
+    with pytest.raises(SearchProviderError, match="content_filter"):
+        web.search("openai_responses", reply)
+    with pytest.raises(SearchProviderError, match="no answer"):
+        web.search("openai_responses", {"status": "completed", "output": []})
 
 
 # ---- Rules that differ inside one vendor

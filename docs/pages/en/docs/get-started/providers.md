@@ -148,6 +148,7 @@ Changing the embedding model after creating a knowledge base will cause a mismat
 | SerpApi | `serpapi` | API key | Google results |
 | SearchApi | `searchapi` | API key | Google results; web, News and Scholar |
 | SpecStream | `specstream` | API key | Writes an answer |
+| <img src="/provider-icons/openai.svg" alt="" width="16" height="16" /> OpenAI Web Search | `openai_responses` | API key | Searches the web and writes the answer through the Responses API |
 | <img src="/provider-icons/deepseek-color.svg" alt="" width="16" height="16" /> DeepSeek | `deepseek` | API key | China-hosted; same key as its chat models |
 | <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | API key | China-hosted; same key as its chat models |
 | <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu | `zhipu` | API key | China-hosted; same key as its chat models |

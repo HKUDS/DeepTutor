@@ -110,6 +110,14 @@ SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
         soft_fallback=False,
         supports_answer=True,
     ),
+    # An OpenAI model searches with the Responses API's web_search tool and
+    # writes the answer. Billed to an API key, so it never falls back either.
+    "openai_responses": SearchProviderSpec(
+        label="OpenAI Web Search",
+        requires_api_key=True,
+        soft_fallback=False,
+        supports_answer=True,
+    ),
 }
 
 # The credential-free provider every soft fallback lands on.

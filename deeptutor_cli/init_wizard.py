@@ -197,6 +197,13 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
         hint="answer-style search · paid",
     ),
     SearchProviderSpec(
+        name="openai_responses",
+        label="OpenAI Web Search",
+        requires_api_key=True,
+        env_keys=("OPENAI_API_KEY", "SEARCH_API_KEY"),
+        hint="answer-style search · billed to an OpenAI API key",
+    ),
+    SearchProviderSpec(
         name="firecrawl",
         label="Firecrawl",
         requires_api_key=True,
