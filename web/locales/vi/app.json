@@ -7574,5 +7574,8 @@
   "Select copies to archive. Keep at least one.": "Chọn các bản sao để lưu trữ. Giữ lại ít nhất một bản.",
   "Accuracy: {{rate}}%": "Độ chính xác: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Lưu trữ {{total}} thẻ ({{due}} thẻ đến hạn)? Lịch sử được giữ lại. Bạn có thể khôi phục bất cứ lúc nào.",
-  "Cards changed. Refresh and review again.": "Thẻ đã thay đổi. Hãy làm mới và kiểm tra lại."
+  "Cards changed. Refresh and review again.": "Thẻ đã thay đổi. Hãy làm mới và kiểm tra lại.",
+  "All topics": "Tất cả chủ đề",
+  "Edit folders for {{name}}": "Chỉnh sửa thư mục của {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Chỉ thư mục này bị xóa. Các lộ trình vẫn giữ các thư mục khác, cuộc trò chuyện và tiến độ."
 }

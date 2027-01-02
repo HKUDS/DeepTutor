@@ -7592,5 +7592,8 @@
   "Select copies to archive. Keep at least one.": "Selecione as cópias para arquivar. Mantenha pelo menos uma.",
   "Accuracy: {{rate}}%": "Acertos: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Arquivar {{total}} cartões ({{due}} para rever agora)? O histórico será mantido. Pode restaurá-los a qualquer momento.",
-  "Cards changed. Refresh and review again.": "Os cartões mudaram. Atualize e verifique novamente."
+  "Cards changed. Refresh and review again.": "Os cartões mudaram. Atualize e verifique novamente.",
+  "All topics": "Todos os tópicos",
+  "Edit folders for {{name}}": "Editar pastas de {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Somente esta pasta será removida. Os percursos mantêm as outras pastas, as conversas e o progresso."
 }

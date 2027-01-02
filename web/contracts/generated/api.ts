@@ -4331,7 +4331,7 @@ export interface paths {
     readonly post?: never;
     /**
      * Delete Topic Folder
-     * @description Delete a folder. Its paths move to Uncategorized; none are deleted.
+     * @description Delete a folder and only its memberships. Other folders and paths remain.
      */
     readonly delete: operations["delete_topic_folder_api_mastery_paths_folders__folder_id__delete"];
     readonly options?: never;
@@ -14863,6 +14863,8 @@ export interface components {
        * @default
        */
       readonly folder_id: string;
+      /** Folder Ids */
+      readonly folder_ids?: readonly string[] | null;
       /** Goal */
       readonly goal: string;
       /** Modules */
@@ -17616,7 +17618,7 @@ export interface components {
     };
     /**
      * MoveTopicFolderRequest
-     * @description File a path into a folder; an empty folder_id means Uncategorized.
+     * @description Replace memberships. Legacy clients can still send a single folder_id.
      */
     readonly MoveTopicFolderRequest: {
       /**
@@ -17624,6 +17626,8 @@ export interface components {
        * @default
        */
       readonly folder_id: string;
+      /** Folder Ids */
+      readonly folder_ids?: readonly string[] | null;
     };
     /** NarrationVoice */
     readonly NarrationVoice: {

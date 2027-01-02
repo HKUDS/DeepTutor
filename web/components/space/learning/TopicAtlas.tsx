@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 
 import { deleteMasteryFolder, type MasteryFolder, type MasteryTopic } from '@/lib/learning-api'
-import { groupByFolder, UNCATEGORIZED_FOLDER, type FolderGroup, type FolderRef } from '@/lib/mastery-folders'
+import { groupByFolder, topicFolders, type FolderGroup, type FolderRef } from '@/lib/mastery-folders'
 import { browserStorage } from '@/shared/storage'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import {
@@ -90,6 +90,7 @@ export function TopicAtlas({
   const [filters, setFilters] = useState<TopicFilters>({ query: '', status: 'all', order: 'updated' })
   const [filteredCollapsed, setFilteredCollapsed] = useState<Record<string, boolean>>({})
   const [action, setAction] = useState<FolderAction | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState('')
   const actionTriggerRef = useRef<HTMLElement | null>(null)
@@ -137,12 +138,12 @@ export function TopicAtlas({
   const filtered = !!filters.query.trim() || filters.status !== 'all'
   const visible = visibleTopics(activeTopics, filters, t)
   // Without any folder the atlas stays one grid; with one, every path is
-  // listed under its folder and the rest under Uncategorized, last.
+  // listed in each selected folder. The flat view still uses each topic once.
   const groups =
-    folders.length > 0
+    folders.length > 0 && !showAll
       ? groupByFolder(
           visible,
-          topic => folderRefs.get(topic.metadata.folder_id ?? UNCATEGORIZED_FOLDER) ?? null,
+          topic => topicFolders(topic).flatMap(folder => folderRefs.get(folder.id) ?? []),
           filtered ? [] : [...folderRefs.values()]
         )
       : null
@@ -151,7 +152,7 @@ export function TopicAtlas({
       key={libraryItemKey(topic, topic.path_id)}
       pin={onPinned && <TopicPin topic={topic} onPinned={onPinned} onError={setActionError} />}
       topic={topic}
-      onMove={groups ? trigger => startAction({ kind: 'move', topic }, trigger) : undefined}
+      onMove={folders.length ? trigger => startAction({ kind: 'move', topic }, trigger) : undefined}
       onChanged={changed}
     />
   )
@@ -230,6 +231,22 @@ export function TopicAtlas({
             </Link>
           )}
         </section>
+      )}
+
+      {!loading && folders.length > 0 && (
+        <div className="mt-5 inline-flex rounded-xl bg-[var(--muted)] p-1 text-sm">
+          {[false, true].map(flat => (
+            <button
+              key={String(flat)}
+              type="button"
+              aria-pressed={showAll === flat}
+              onClick={() => setShowAll(flat)}
+              className="rounded-lg px-3 py-1.5 text-[var(--muted-foreground)] aria-pressed:bg-[var(--card)] aria-pressed:text-[var(--foreground)] aria-pressed:shadow-sm"
+            >
+              {flat ? t('All topics') : t('Folders')}
+            </button>
+          ))}
+        </div>
       )}
 
       {error && <LearningErrorState message={error} onRetry={onRetry} />}
@@ -343,7 +360,7 @@ export function TopicAtlas({
         <ConfirmDialog
           title={t('Delete folder “{{name}}”?', { name: action.folder.name })}
           description={t(
-            'Its paths move to Uncategorized. No path, conversation or learning progress is deleted.'
+            'Only this folder is removed. Paths keep their other folders, conversations and progress.'
           )}
           confirmLabel={t('Delete folder')}
           cancelLabel={t('Cancel')}

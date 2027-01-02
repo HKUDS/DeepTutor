@@ -7592,5 +7592,8 @@
   "Pause reviews": "Pausar repasos",
   "Topic actions: {{name}}": "Acciones del tema: {{name}}",
   "Reviews paused": "Repasos en pausa",
-  "Resume reviews": "Reanudar repasos"
+  "Resume reviews": "Reanudar repasos",
+  "All topics": "Todos los temas",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Solo se eliminará esta carpeta. Las rutas conservarán sus otras carpetas, conversaciones y progreso.",
+  "Edit folders for {{name}}": "Editar carpetas de {{name}}"
 }

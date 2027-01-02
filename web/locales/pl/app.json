@@ -7610,5 +7610,8 @@
   "Select copies to archive. Keep at least one.": "Wybierz kopie do archiwizacji. Zachowaj co najmniej jedną.",
   "Accuracy: {{rate}}%": "Poprawność: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Zarchiwizować karty ({{total}}, do powtórki: {{due}})? Historia zostanie zachowana. Karty można przywrócić w każdej chwili.",
-  "Cards changed. Refresh and review again.": "Karty się zmieniły. Odśwież i sprawdź ponownie."
+  "Cards changed. Refresh and review again.": "Karty się zmieniły. Odśwież i sprawdź ponownie.",
+  "All topics": "Wszystkie tematy",
+  "Edit folders for {{name}}": "Edytuj foldery tematu {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Usunięty zostanie tylko ten folder. Ścieżki zachowają pozostałe foldery, rozmowy i postępy."
 }

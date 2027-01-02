@@ -22,7 +22,7 @@ export function TopicMapCard({
 }: {
   pin?: ReactNode
   topic: MasteryTopic
-  /** Offers "Move to…" on the card; the path's folder is the only thing it changes. */
+  /** Edit folder memberships without changing the learning path. */
   onMove?: (trigger: HTMLButtonElement) => void
   onChanged: () => void
 }) {
@@ -74,11 +74,11 @@ export function TopicMapCard({
       {pin}
       <div className="absolute bottom-1.5 right-2 flex gap-1">
         {onMove && (
-          <Tooltip label={t('Move to…')}>
+          <Tooltip label={t('Folders')}>
             <button
               type="button"
               onClick={event => onMove(event.currentTarget)}
-              aria-label={t('Move {{name}} to a folder', { name: displayName })}
+              aria-label={t('Edit folders for {{name}}', { name: displayName })}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             >
               <FolderInput size={14} />

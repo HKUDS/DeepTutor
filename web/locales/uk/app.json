@@ -7610,5 +7610,8 @@
   "Select copies to archive. Keep at least one.": "Виберіть копії для архівування. Залиште принаймні одну.",
   "Accuracy: {{rate}}%": "Правильних відповідей: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Архівувати {{total}} карток (до повторення: {{due}})? Історія збережеться. Картки можна відновити будь-коли.",
-  "Cards changed. Refresh and review again.": "Картки змінилися. Оновіть і перевірте ще раз."
+  "Cards changed. Refresh and review again.": "Картки змінилися. Оновіть і перевірте ще раз.",
+  "All topics": "Усі теми",
+  "Edit folders for {{name}}": "Змінити теки теми «{{name}}»",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Видаляється лише ця тека. Інші теки, розмови та прогрес зберігаються."
 }

@@ -7574,5 +7574,8 @@
   "Select copies to archive. Keep at least one.": "アーカイブするカードを選択し、少なくとも1枚は残してください。",
   "Accuracy: {{rate}}%": "正答率 {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} 枚（復習期限到来 {{due}} 枚）をアーカイブしますか？履歴は保持され、いつでも復元できます。",
-  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。"
+  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。",
+  "All topics": "すべてのトピック",
+  "Edit folders for {{name}}": "「{{name}}」のフォルダーを編集",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "このフォルダーだけを削除します。学習パスの他のフォルダー、会話、進捗は保持されます。"
 }

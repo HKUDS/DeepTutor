@@ -8,6 +8,12 @@ For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-scho
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 
+## Keep a topic in several folders
+
+For a topic you study in two courses, select both folders when you create it. Use **Folders** on the card or the topic page to change the selection. Each folder opens the same path, with the same conversations, progress and review schedule.
+
+**All topics** shows the path once. The learning sidebar also lists it once under **All** and in each selected folder under **Mastery Path**. Removing one folder leaves the others intact. With no folders left, the path appears under **Uncategorized**.
+
 ## Follow one topic until it is recorded
 
 1. Open **Learning → Mastery Path** and create a **New mastery goal**.

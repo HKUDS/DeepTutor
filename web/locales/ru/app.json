@@ -7610,5 +7610,8 @@
   "Select copies to archive. Keep at least one.": "Выберите копии для архива. Оставьте хотя бы одну.",
   "Accuracy: {{rate}}%": "Верных ответов: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Отправить в архив {{total}} карточек (к повторению: {{due}})? История сохранится. Карточки можно восстановить в любой момент.",
-  "Cards changed. Refresh and review again.": "Карточки изменились. Обновите и проверьте снова."
+  "Cards changed. Refresh and review again.": "Карточки изменились. Обновите и проверьте снова.",
+  "All topics": "Все темы",
+  "Edit folders for {{name}}": "Изменить папки темы «{{name}}»",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Удаляется только эта папка. Остальные папки, беседы и прогресс сохраняются."
 }

@@ -7574,5 +7574,8 @@
   "Select copies to archive. Keep at least one.": "Jelöld ki az archiválandó másolatokat. Legalább egyet tarts meg.",
   "Accuracy: {{rate}}%": "Pontosság: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archiválsz {{total}} kártyát (most esedékes: {{due}})? Az előzmények megmaradnak. A kártyákat bármikor visszaállíthatod.",
-  "Cards changed. Refresh and review again.": "A kártyák megváltoztak. Frissíts és ellenőrizd újra."
+  "Cards changed. Refresh and review again.": "A kártyák megváltoztak. Frissíts és ellenőrizd újra.",
+  "All topics": "Összes téma",
+  "Edit folders for {{name}}": "{{name}} mappáinak szerkesztése",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Csak ez a mappa törlődik. Az útvonalak többi mappája, beszélgetései és előrehaladása megmarad."
 }

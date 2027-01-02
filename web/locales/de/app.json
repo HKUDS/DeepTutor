@@ -7574,5 +7574,8 @@
   "Select copies to archive. Keep at least one.": "Kopien zum Archivieren auswählen. Mindestens eine behalten.",
   "Accuracy: {{rate}}%": "Richtig: {{rate}} %",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} Karten archivieren ({{due}} fällig)? Der Verlauf bleibt erhalten. Die Karten können jederzeit wiederhergestellt werden.",
-  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen."
+  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen.",
+  "All topics": "Alle Themen",
+  "Edit folders for {{name}}": "Ordner für {{name}} bearbeiten",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte."
 }

@@ -7574,5 +7574,8 @@
   "Select copies to archive. Keep at least one.": "Select copies to archive. Keep at least one.",
   "Accuracy: {{rate}}%": "Accuracy: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.",
-  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again."
+  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again.",
+  "All topics": "All topics",
+  "Edit folders for {{name}}": "Edit folders for {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Only this folder is removed. Paths keep their other folders, conversations and progress."
 }
