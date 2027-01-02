@@ -41,6 +41,7 @@ from deeptutor.learning.prerequisite_check import (
     change_prerequisite_check,
     prerequisite_candidates,
     prerequisite_check_view,
+    select_study_point,
 )
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import (
@@ -363,6 +364,12 @@ class ResumeObjectiveRequest(BaseModel):
     deferred_at: float = Field(..., allow_inf_nan=False)
 
 
+class StudyPointRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=256)
+    knowledge_point_id: str = Field(min_length=1, max_length=256)
+    expected_revision: StrictInt = Field(ge=0)
+
+
 class PrerequisiteCheckRequest(BaseModel):
     action: Literal["start", "resume", "return", "cancel"]
     request_id: str = Field(min_length=1, max_length=96)
@@ -572,6 +579,7 @@ def _topic_payload_from_snapshot(
         "sources": sources,
         "path_revision": progress.version,
         "prerequisite_check": prerequisite_check_view(progress),
+        "study_selections": progress.study_selections,
         "next": learning_policy.next_objective(
             projected,
             now=moment,
@@ -793,27 +801,46 @@ async def get_prerequisite_candidates(path_id: str, origin_id: str):
     }
 
 
-@router.post("/topics/{path_id}/prerequisite-check")
-async def update_prerequisite_check(path_id: str, body: PrerequisiteCheckRequest):
-    """Apply an explicit learner decision while preserving the pending question."""
+async def _require_study_session(
+    store: LearningStore, path_id: str, session_id: str, *, allow_other_modes: bool = False
+) -> None:
     from deeptutor.capabilities.mastery.mode import normalize_mode
     from deeptutor.services.session import get_session_store
 
+    bound_path = await asyncio.to_thread(store.path_id_for_session, session_id)
+    if bound_path != path_id:
+        raise HTTPException(status_code=404, detail="Session not found on this path")
+    session = await get_session_store().get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found on this path")
+    preferences = session.get("preferences") or {}
+    if not allow_other_modes and normalize_mode(preferences.get("mastery_session_mode")) != "study":
+        raise HTTPException(status_code=409, detail="Open a study session first.")
+
+
+@router.put("/topics/{path_id}/study-point")
+async def update_study_point(path_id: str, body: StudyPointRequest):
+    """Select a study waypoint in this session without changing the learner's grades."""
     _validate_book_id(path_id)
     store = LearningStore()
     async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
-        bound_path = await asyncio.to_thread(store.path_id_for_session, body.session_id)
-        if bound_path != path_id:
-            raise HTTPException(status_code=404, detail="Session not found on this path")
-        session = await get_session_store().get_session(body.session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail="Session not found on this path")
-        preferences = session.get("preferences") or {}
-        if (
-            body.action != "cancel"
-            and normalize_mode(preferences.get("mastery_session_mode")) != "study"
-        ):
-            raise HTTPException(status_code=409, detail="Open a study session first.")
+        await _require_study_session(store, path_id, body.session_id)
+        try:
+            await asyncio.to_thread(select_study_point, store, path_id, **body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return await asyncio.to_thread(_topic_payload, store, path_id)
+
+
+@router.post("/topics/{path_id}/prerequisite-check")
+async def update_prerequisite_check(path_id: str, body: PrerequisiteCheckRequest):
+    """Apply an explicit learner decision while preserving the pending question."""
+    _validate_book_id(path_id)
+    store = LearningStore()
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+        await _require_study_session(
+            store, path_id, body.session_id, allow_other_modes=body.action == "cancel"
+        )
         try:
             await asyncio.to_thread(change_prerequisite_check, store, path_id, **body.model_dump())
         except PrerequisiteCheckConflict as exc:
