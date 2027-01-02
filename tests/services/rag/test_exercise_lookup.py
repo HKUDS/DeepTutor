@@ -109,6 +109,18 @@ class ExerciseLookupTests(unittest.TestCase):
         requested_exercises("exercise 3.5" + " " * 50_000 + "3.6")
         self.assertLess(time.perf_counter() - started, 2)
 
+    def test_oversized_range_asks_for_batches_instead_of_looking_up_only_endpoints(self):
+        self.assertEqual(requested_exercises("习题2-1至2-30")[0], [(2, n) for n in range(1, 31)])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for query in ("习题2-1至2-31", "习题3.10到3.100", "习题4-12~4-999"):
+                with self.subTest(query=query):
+                    result = lookup_exercises(query, root, root)
+                    self.assertIsNotNone(result)
+                    self.assertIn("分批检索", result["content"])
+                    self.assertEqual(result["sources"], [])
+                    self.assertEqual(result["exercise_status"], [])
+
     def test_a_range_from_an_impossible_number_does_not_fail(self):
         self.assertEqual(requested_exercises("习题2-0至2-3")[0], [(2, 3)])
 
