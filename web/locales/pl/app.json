@@ -7619,5 +7619,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Po wyłączeniu nowe oceny na ścieżce opanowania nie tworzą kart w banku pytań. Postępy, harmonogram powtórek i istniejące karty pozostają zachowane.",
   "Similar questions": "Podobne pytania",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Porównaj do 128 kart. Do dostawcy modelu osadzeń wysyłamy tylko treść pytań. Sprawdź każdą parę przed archiwizacją.",
-  "Same type, options and answer · Text similarity {{score}}%": "Ten sam typ, opcje i odpowiedź · Podobieństwo tekstu {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Ten sam typ, opcje i odpowiedź · Podobieństwo tekstu {{score}}%",
+  "Ask for feedback": "Poproś o opinię",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Wyślij pytanie, wzorcową odpowiedź i swoją odpowiedź do nauczyciela AI. Powtórka zostanie zapisana dopiero po samoocenie.",
+  "Feedback unavailable. You can still rate your recall.": "Opinia jest niedostępna. Nadal możesz ocenić, ile pamiętasz."
 }

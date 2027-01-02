@@ -7583,5 +7583,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kikapcsolva az új értékelések nem hoznak létre kártyákat a kérdésbankban. A tanulási előrehaladás, az ismétlési ütemezés és a meglévő kártyák megmaradnak.",
   "Similar questions": "Hasonló kérdések",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Legfeljebb 128 kártyát hasonlíthatsz össze. Csak a kérdés szövegét küldjük a beágyazási szolgáltatónak. Archiválás előtt ellenőrizz minden párt.",
-  "Same type, options and answer · Text similarity {{score}}%": "Azonos típus, lehetőségek és válasz · Szöveghasonlóság {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Azonos típus, lehetőségek és válasz · Szöveghasonlóság {{score}}%",
+  "Ask for feedback": "Visszajelzés kérése",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Küldd el a kérdést, a mintaválaszt és a válaszod az MI-oktatónak. Az ismétlést csak a saját értékelésed menti.",
+  "Feedback unavailable. You can still rate your recall.": "A visszajelzés nem érhető el. Az önértékelés továbbra is elérhető."
 }

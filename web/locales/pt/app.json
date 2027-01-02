@@ -7601,5 +7601,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Quando desativada, novas avaliações da trilha de domínio não criam cartões no banco de questões. O progresso, o cronograma de revisão e os cartões existentes são preservados.",
   "Similar questions": "Perguntas semelhantes",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Compare até 128 cartões. Apenas o enunciado é enviado ao provedor de embeddings. Confira cada par antes de arquivar.",
-  "Same type, options and answer · Text similarity {{score}}%": "Mesmo tipo, opções e resposta · Semelhança do texto {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Mesmo tipo, opções e resposta · Semelhança do texto {{score}}%",
+  "Ask for feedback": "Pedir comentários",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envie a pergunta, a resposta de referência e a sua resposta ao tutor de IA. Apenas a sua avaliação salva a revisão.",
+  "Feedback unavailable. You can still rate your recall.": "Comentários indisponíveis. Ainda é possível avaliar o que você lembra."
 }

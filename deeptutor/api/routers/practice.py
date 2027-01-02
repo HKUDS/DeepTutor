@@ -106,6 +106,16 @@ class AnswerRequest(BaseModel):
     answer: str = Field(default="", max_length=20000)
 
 
+class PracticeFeedbackRequest(AnswerRequest):
+    version: int = Field(ge=0)
+
+
+class PracticeFeedback(BaseModel):
+    result: Literal["correct", "partial", "incorrect"]
+    feedback: str
+    missing: str = ""
+
+
 class ReviewRequest(AnswerRequest):
     self_report: bool = False
     request_id: str = Field(min_length=16, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -304,6 +314,49 @@ async def check(entry_id: int, payload: AnswerRequest, question_bank: bool = Fal
     entry = await _entry(entry_id)
     grade = check_bank_answer if question_bank else check_answer
     return {"correct": grade(entry, payload.answer)}
+
+
+@router.post("/questions/{entry_id}/feedback", response_model=PracticeFeedback)
+async def practice_feedback(entry_id: int, payload: PracticeFeedbackRequest):
+    """Offer advice about one original quiz card without recording a review."""
+    from deeptutor.learning.semantic_assessment import AssessmentUnavailable, judge_answers
+
+    async def current_card():
+        card = await practice_question(entry_id)
+        if card["state"]["version"] != payload.version:
+            raise HTTPException(409, "The question changed. Reload it before requesting feedback.")
+        return card["entry"]
+
+    entry = await current_card()
+    answer = payload.answer.strip()
+    if (
+        entry.get("source") != "mastery_path"
+        or not entry.get("mastery_path_id")
+        or entry.get("assessment_type") != "quiz"
+        or entry.get("result") == "voided"
+        or entry.get("options")
+        or not answer
+        or not (entry.get("correct_answer") or "").strip()
+        or check_answer(entry, answer) is not None
+    ):
+        raise HTTPException(422, "Feedback requires an answered, self-assessed Mastery quiz.")
+
+    # Never send stored learner history, session metadata or other cards.
+    item = {
+        "question_id": "review",
+        "prompt": entry["question"],
+        "expected_answer": entry["correct_answer"],
+        "answer": answer,
+    }
+    try:
+        decisions = await judge_answers(None, [item])
+    except AssessmentUnavailable as exc:
+        raise HTTPException(503, "Tutor feedback is unavailable.") from exc
+    await current_card()
+    verdict = decisions["review"].receipt()
+    if not verdict["final"]:
+        raise HTTPException(422, "The tutor could not assess this answer confidently.")
+    return PracticeFeedback.model_validate(verdict)
 
 
 @router.post("/questions/{entry_id}/review")

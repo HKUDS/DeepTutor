@@ -112,6 +112,16 @@ export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: st
     json({ answer }),
     workspaceId
   )
+export interface PracticeFeedback {
+  result: 'correct' | 'partial' | 'incorrect'
+  feedback: string
+  missing: string
+}
+export const getPracticeFeedback = (
+  id: number, version: number, answer: string, workspaceId?: string, signal?: AbortSignal
+) => request<PracticeFeedback>(
+  `/questions/${id}/feedback`, { ...json({ version, answer }), signal }, workspaceId
+)
 export const savePracticeReview = (
   id: number,
   body: {

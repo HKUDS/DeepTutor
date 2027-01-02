@@ -1766,5 +1766,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "끄면 마스터리 경로의 새 평가에서 문제 은행 카드가 생성되지 않습니다. 학습 진도, 복습 일정, 기존 카드는 유지됩니다.",
   "Similar questions": "유사한 문제",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "최대 128장의 카드를 비교합니다. 임베딩 제공자에게 문제 본문만 전송합니다. 보관하기 전에 각 쌍을 확인하세요.",
-  "Same type, options and answer · Text similarity {{score}}%": "유형, 선택지 및 정답 일치 · 문장 유사도 {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "유형, 선택지 및 정답 일치 · 문장 유사도 {{score}}%",
+  "Ask for feedback": "피드백 요청",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "문제, 모범 답안, 내 답변을 AI 튜터에게 보냅니다. 직접 평가해야 복습이 기록됩니다.",
+  "Feedback unavailable. You can still rate your recall.": "피드백을 받을 수 없습니다. 직접 평가는 계속할 수 있습니다."
 }
