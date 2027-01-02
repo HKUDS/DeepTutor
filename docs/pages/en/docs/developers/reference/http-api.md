@@ -445,6 +445,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `DELETE` | `/api/calendar/events/{id}` |
 | `POST` | `/api/calendar/events/{id}/task` |
 | `DELETE` | `/api/calendar/events/{id}/task` |
+| `PUT` | `/api/calendar/events/{id}/task/autostart` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |
@@ -500,6 +501,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/knowledge-bases/rag-pipelines/pageindex/config` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/ima/config` |
 | `PUT` | `/api/knowledge-bases/rag-pipelines/ima/config` |
+| `GET` | `/api/knowledge-bases/zotero/config` |
+| `PUT` | `/api/knowledge-bases/zotero/config` |
+| `GET` | `/api/knowledge-bases/zotero/collections` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/llamaindex/config` |
 | `PUT` | `/api/knowledge-bases/rag-pipelines/llamaindex/config` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/graphrag/config` |
@@ -518,6 +522,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/knowledge-bases/configs` |
 | `GET` | `/api/knowledge-bases/{kb_name}/config` |
 | `PUT` | `/api/knowledge-bases/{kb_name}/config` |
+| `GET` | `/api/knowledge-bases/{kb_name}/indexing-params` |
+| `PUT` | `/api/knowledge-bases/{kb_name}/indexing-params` |
 | `POST` | `/api/knowledge-bases/configs/sync` |
 | `GET` | `/api/knowledge-bases/default` |
 | `PUT` | `/api/knowledge-bases/default/{kb_name}` |
@@ -527,6 +533,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/knowledge-bases/connect-folder` |
 | `POST` | `/api/knowledge-bases/probe-lightrag-server` |
 | `POST` | `/api/knowledge-bases/connect-lightrag-server` |
+| `GET` | `/api/knowledge-bases/mcp-sources` |
+| `POST` | `/api/knowledge-bases/probe-mcp` |
+| `POST` | `/api/knowledge-bases/connect-mcp` |
 | `POST` | `/api/knowledge-bases/probe-weknora` |
 | `POST` | `/api/knowledge-bases/connect-weknora` |
 | `POST` | `/api/knowledge-bases/list-ima` |
@@ -571,6 +580,10 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/knowledge-bases/{kb_name}/github-sources` |
 | `DELETE` | `/api/knowledge-bases/{kb_name}/github-source/{source_id}` |
 | `POST` | `/api/knowledge-bases/{kb_name}/sync-github` |
+| `POST` | `/api/knowledge-bases/{kb_name}/zotero-source` |
+| `GET` | `/api/knowledge-bases/{kb_name}/zotero-sources` |
+| `DELETE` | `/api/knowledge-bases/{kb_name}/zotero-source/{source_id}` |
+| `POST` | `/api/knowledge-bases/{kb_name}/sync-zotero` |
 | `POST` | `/api/knowledge-bases/{kb_name}/web-source` |
 | `GET` | `/api/knowledge-bases/{kb_name}/web-sources` |
 | `DELETE` | `/api/knowledge-bases/{kb_name}/web-source/{source_id}` |
@@ -625,11 +638,13 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/mastery-paths/folders` |
 | `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
 | `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/pin` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/resume` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/modules/{module_id}/checks` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/module-checks` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/module-checks/{run_id}` |
@@ -787,7 +802,11 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/partners/{partner_id}/links` |
 | `DELETE` | `/api/partners/{partner_id}/links/{key:path}` |
 | `GET` | `/api/partners/{partner_id}/history` |
+| `GET` | `/api/partners/{partner_id}/scheduled-tasks` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/validate` |
 | `GET` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `DELETE` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}/trigger` |
 | `PUT` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
 | `POST` | `/api/partners/{partner_id}/scheduled-tasks` |
 | `GET` | `/api/partners/{partner_id}/history/page` |
@@ -840,12 +859,19 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 | Method | Path |
 | --- | --- |
+| `POST` | `/api/question-notebook/practice/duplicates/preview` |
+| `POST` | `/api/question-notebook/practice/duplicates/archive` |
+| `GET` | `/api/question-notebook/practice/duplicates/archived` |
+| `POST` | `/api/question-notebook/practice/duplicates/restore` |
 | `GET` | `/api/question-notebook/practice/summary` |
 | `GET` | `/api/question-notebook/practice/queue` |
 | `GET` | `/api/question-notebook/practice/analytics` |
+| `POST` | `/api/question-notebook/practice/questions` |
+| `PUT` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `GET` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/check` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/review` |
+| `POST` | `/api/question-notebook/practice/export` |
 | `GET` | `/api/question-notebook/practice/import/template` |
 | `POST` | `/api/question-notebook/practice/import/preview` |
 | `POST` | `/api/question-notebook/practice/import/commit` |
@@ -912,6 +938,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/reading/materials/{material_id}/bookmarks` |
 | `DELETE` | `/api/reading/materials/{material_id}/bookmarks/{bookmark_id}` |
 | `PUT` | `/api/reading/materials/{material_id}/annotations` |
+| `PUT` | `/api/reading/materials/{material_id}/annotations/pdf-highlights` |
 | `DELETE` | `/api/reading/materials/{material_id}/annotations/{annotation_id}` |
 | `GET` | `/api/reading/materials/{material_id}/export` |
 
@@ -1048,6 +1075,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | --- | --- |
 | `GET` | `/api/creations/drafts/{draft_id}` |
 | `POST` | `/api/creations/drafts/{draft_id}/approve` |
+| `GET` | `/api/creations/pages` |
+| `GET` | `/api/creations/pages/{name}` |
+| `DELETE` | `/api/creations/pages/{name}` |
 
 #### `dashboard:router` — `/api/dashboard` · learning
 
@@ -1060,6 +1090,17 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/dashboard/source-library/{kind}` |
 | `GET` | `/api/dashboard/learning-library/{kind}` |
 | `GET` | `/api/dashboard/{entry_id}` |
+
+#### `feedback:router` — `/api/feedback` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/feedback/github` |
+| `POST` | `/api/feedback/github/connect` |
+| `POST` | `/api/feedback/github/poll` |
+| `DELETE` | `/api/feedback/github` |
+| `POST` | `/api/feedback/preview` |
+| `POST` | `/api/feedback/issues` |
 
 #### `file_preview:router` — `/api/file-preview` · authenticated
 
@@ -1139,6 +1180,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | Method | Path |
 | --- | --- |
 | `GET` | `/api/sessions/capabilities` |
+| `GET` | `/api/sessions/{session_id}/submissions` |
+| `GET` | `/api/sessions/{session_id}/submissions/{submission_id}` |
+| `POST` | `/api/sessions/{session_id}/submissions/{submission_id}/retire` |
 | `POST` | `/api/sessions/submission-replacement` |
 | `GET` | `/api/sessions` |
 | `GET` | `/api/sessions/search` |
@@ -1148,6 +1192,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/sessions/recycle-bin` |
 | `POST` | `/api/sessions/{session_id}/migrate-watching` |
 | `GET` | `/api/sessions/{session_id}` |
+| `GET` | `/api/sessions/{session_id}/context-summary` |
+| `POST` | `/api/sessions/{session_id}/compact` |
 | `GET` | `/api/sessions/{session_id}/organization` |
 | `GET` | `/api/sessions/{session_id}/threads` |
 | `GET` | `/api/sessions/{session_id}/messages/{message_id}/events` |
@@ -1160,6 +1206,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `DELETE` | `/api/sessions/{session_id}/purge` |
 | `PUT` | `/api/sessions/{session_id}/branch-selection` |
 | `DELETE` | `/api/sessions/{session_id}/messages/{message_id}` |
+| `POST` | `/api/sessions/{session_id}/attachments/{attachment_id}/skill` |
 | `POST` | `/api/sessions/{session_id}/quiz-results` |
 
 #### `settings:public_router` — `/api/settings` · public
@@ -1193,6 +1240,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/settings/network` |
 | `GET` | `/api/settings/web-fetch` |
 | `PUT` | `/api/settings/web-fetch` |
+| `GET` | `/api/settings/harness` |
+| `PUT` | `/api/settings/harness` |
 | `GET` | `/api/settings/chat-consult` |
 | `PUT` | `/api/settings/chat-consult` |
 | `GET` | `/api/settings/chat-attachments` |
@@ -1231,10 +1280,13 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/settings/test-provider` |
 | `POST` | `/api/settings/fetch-models` |
 | `POST` | `/api/settings/model-capabilities` |
+| `GET` | `/api/settings/model-catalog/status` |
+| `POST` | `/api/settings/model-catalog/refresh` |
 | `PUT` | `/api/settings/theme` |
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
 | `PUT` | `/api/settings/voice-math-speak` |
+| `PUT` | `/api/settings/default-persona` |
 | `PUT` | `/api/settings/chat-response-timeout` |
 | `GET` | `/api/settings/page-customization` |
 | `PUT` | `/api/settings/page-customization/chat` |
@@ -1242,6 +1294,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/display` |
 | `GET` | `/api/settings/mastery` |
 | `PUT` | `/api/settings/mastery` |
+| `GET` | `/api/settings/user-profile` |
+| `PUT` | `/api/settings/user-profile` |
 | `PUT` | `/api/settings/ui` |
 | `POST` | `/api/settings/reset` |
 | `GET` | `/api/settings/themes` |
@@ -1284,6 +1338,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/workspace/data/operations` |
 | `POST` | `/api/settings/workspace/data/operations/{operation_id}/recover` |
 | `GET` | `/api/settings/workspace/data/exports/{operation_id}` |
+| `POST` | `/api/settings/workspace/data/import/preview` |
+| `POST` | `/api/settings/workspace/data/import` |
 | `GET` | `/api/settings/workspace/registrations` |
 | `POST` | `/api/settings/workspace/registrations/migrate-root` |
 | `POST` | `/api/settings/workspace/registrations/{workspace_id}/migrate` |
@@ -1293,6 +1349,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/workspace/resources` |
 | `POST` | `/api/settings/workspace/registrations` |
 | `PATCH` | `/api/settings/workspace/registrations/{workspace_id}` |
+| `GET` | `/api/settings/workspace/registrations/{workspace_id}/removal-preview` |
+| `POST` | `/api/settings/workspace/registrations/{workspace_id}/remove` |
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |
@@ -1324,9 +1382,13 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/skills/list` |
 | `GET` | `/api/skills/hub/catalog` |
 | `GET` | `/api/skills/hub/detail` |
+| `GET` | `/api/skills/hub/lesson` |
 | `GET` | `/api/skills/{name}` |
 | `POST` | `/api/skills/create` |
 | `POST` | `/api/skills/install` |
+| `GET` | `/api/skills/{name}/share` |
+| `POST` | `/api/skills/{name}/share/suggest` |
+| `POST` | `/api/skills/{name}/share` |
 | `PUT` | `/api/skills/{name}` |
 | `DELETE` | `/api/skills/{name}` |
 
@@ -1433,6 +1495,15 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | Method | Path |
 | --- | --- |
 | `WS` | `/ws/questions/judge` |
+
+### video-lesson
+
+#### `video_lessons:router` — `/api/video-lessons` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/video-lessons/{lesson_id}/narration` |
+| `POST` | `/api/video-lessons/{lesson_id}/narration` |
 
 ### visualize
 

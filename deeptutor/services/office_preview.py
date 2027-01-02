@@ -23,6 +23,7 @@ from deeptutor.services.pptx_fonts import (
     pptx_for_rendering,
     pptx_render_environment,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 MAX_OFFICE_BYTES = 25 * 1024 * 1024
 MAX_PREVIEW_PDF_BYTES = 60 * 1024 * 1024
@@ -148,6 +149,7 @@ def _render_sync(data: bytes, suffix: str, cache_dir: Path, soffice: str) -> byt
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=os.name == "posix",
+                **no_window_kwargs(),
             )
         except OSError as exc:
             raise OfficePreviewConversionFailed("Could not start LibreOffice") from exc

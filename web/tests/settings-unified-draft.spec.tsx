@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -467,6 +468,62 @@ it("stages parser URL edits immediately and keeps them when changing parser pane
   expect(resources["document-parsing"].engines).not.toHaveProperty("mineru");
 });
 
+it("offers only the MinerU choices supported by the selected mode", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid" },
+    api_token_set: false,
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const local = await screen.findByRole("combobox", { name: "Model version" });
+  expect(within(local).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm-engine", "hybrid-engine", "vlm-http-client (Coming soon)", "hybrid-http-client (Coming soon)"]);
+  expect(local).toHaveValue("hybrid-engine");
+  expect(within(local).getByRole("option", { name: /vlm-http-client/ })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Cloud API" }));
+
+  const cloud = screen.getByRole("combobox", { name: "Model version" });
+  expect(within(cloud).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm"]);
+  expect(cloud).toHaveValue("pipeline");
+});
+
+it("disables backends that the checked MinerU CLI cannot use", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid-engine" },
+    api_token_set: false,
+  };
+  resources.test = {
+    ok: true,
+    message: "Legacy CLI detected; upgrade for all backends.",
+    supported_backends: ["hybrid-engine"],
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+  await user.click(await screen.findByRole("button", { name: "Check" }));
+  const select = screen.getByRole("combobox", { name: "Model version" });
+  await waitFor(() => expect(within(select).getByRole("option", { name: "vlm-engine" })).toBeDisabled());
+  expect(within(select).getByRole("option", { name: "hybrid-engine" })).not.toBeDisabled();
+});
+
+it("shows the MinerU CLI failure in its own row below Check", async () => {
+  const message = `Could not run /very/${"long-path-".repeat(20)}mineru`;
+  resources.mineru = { settings: { mode: "local" }, api_token_set: false };
+  resources.test = { ok: false, message };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const check = await screen.findByRole("button", { name: "Check" });
+  await user.click(check);
+
+  const result = await screen.findByText(message);
+  const resultRow = result.closest('[role="status"]');
+  expect(resultRow?.previousElementSibling).toContainElement(check);
+  expect(check).toBeEnabled();
+});
+
 it("stages MinerU credentials and restores them when revisiting the page", async () => {
   resources.mineru = {
     settings: { mode: "cloud", api_base_url: "http://mineru" },
@@ -795,8 +852,12 @@ it("preserves invalid input across pages and prevents applying it from another p
   view.rerender(<App page="capabilities" />);
   expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(3601);
   expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number between 1 and 3600 seconds for code repair.");
-  await act(() => settings.discardDraft());
+  // Use the toolbar so the remounted page registers its pending edit before discard.
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
   await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(180));
+  expect(settings.draftState).toBe("clean");
+  expect(settings.pendingExtensionPayload("capabilities")).toBeUndefined();
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
 });
 
 it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying from another page", async (value) => {
@@ -809,6 +870,34 @@ it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying fro
   await act(() => settings.applyCatalog());
   expect(resources.capabilities.math_animator.repair_timeout).toBe(Number(value));
   expect(typeof resources.capabilities.math_animator.repair_timeout).toBe("number");
+});
+
+it("saves the agent context across pages independently of provider settings", async () => {
+  const view = render(<App page="capabilities" />);
+  const window = await screen.findByLabelText("settings.globalContext.label");
+  expect(window).toHaveValue("131072");
+  fireEvent.change(window, { target: { value: "250000" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  view.rerender(<App />);
+  await screen.findByLabelText("workspace");
+  await act(() => settings.saveDraft());
+  expect(stored.extensions.capabilities.chat.context_window).toBe(250000);
+  expect(resources.capabilities.chat.context_window).toBeUndefined();
+  await act(() => settings.applyCatalog());
+  expect(resources.capabilities.chat.context_window).toBe(250000);
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+});
+
+it("blocks invalid agent windows before saving any settings", async () => {
+  render(<App page="capabilities" />);
+  const input = await screen.findByLabelText("settings.globalContext.label");
+  for (const value of ["", "0", "3.5", "1000001", "1e3"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByRole("alert")).toHaveTextContent("settings.globalContext.invalid");
+    await act(() => settings.applyCatalog());
+  }
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
 });
 
 it("discards an unsaved repair timeout without writing it", async () => {

@@ -1,12 +1,14 @@
 "use client";
 
 import { Clapperboard, Code2, ExternalLink, Timer } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatFileLink } from "@/components/common/ChatFileLink";
 import { useInlineFileCardContext } from "@/components/common/InlineFileCard";
+import VideoLessonNarrationPanel from "@/components/video-lesson/VideoLessonNarrationPanel";
 import { apiUrl } from "@/lib/api";
 import { isChatVideoLessonLink } from "@/lib/chat-file-link";
-import type { VideoLessonResult } from "@/lib/video-lesson-types";
+import { videoLessonId, type VideoLessonResult } from "@/lib/video-lesson-types";
 
 export function VideoLessonFrame({
   src,
@@ -39,10 +41,14 @@ export default function VideoLessonViewer({
   const { t } = useTranslation();
   const onOpen = useInlineFileCardContext()?.onOpen;
   const url = result.page.url;
+  // A new recording keeps the page URL; the revision makes the frame load it again.
+  const [revision, setRevision] = useState(0);
+  const [durationSeconds, setDurationSeconds] = useState(result.durationSeconds);
+  const page = revision ? `${url}${url.includes("?") ? "&" : "?"}v=${revision}` : url;
   const src =
-    url.startsWith("http://") || url.startsWith("https://")
-      ? url
-      : apiUrl(url);
+    page.startsWith("http://") || page.startsWith("https://")
+      ? page
+      : apiUrl(page);
   const title = result.title || t("Video Lesson");
   const actionClass = "inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]";
 
@@ -75,12 +81,21 @@ export default function VideoLessonViewer({
         className="aspect-video w-full rounded-xl border border-[var(--border)] bg-[#fdfcf9]"
       />
 
-      {result.durationSeconds || result.attempts > 1 ? (
+      <VideoLessonNarrationPanel
+        lessonId={videoLessonId(url)}
+        summary={result.narration}
+        onRecorded={(narration) => {
+          setRevision((value) => value + 1);
+          if (narration.duration_seconds) setDurationSeconds(narration.duration_seconds);
+        }}
+      />
+
+      {durationSeconds || result.attempts > 1 ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-          {result.durationSeconds ? (
+          {durationSeconds ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5">
               <Timer size={12} />
-              {t("{{seconds}} s", { seconds: result.durationSeconds })}
+              {t("{{seconds}} s", { seconds: durationSeconds })}
             </span>
           ) : null}
           {result.attempts > 1 ? (

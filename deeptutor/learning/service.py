@@ -83,6 +83,21 @@ def _unresolved_choice_reply(question: PendingQuestion, reply: str) -> bool:
     )
 
 
+def _repair_expected_answer(question: PendingQuestion | None, answer: str) -> str:
+    from deeptutor.learning.pending import resolve_choice_repair
+
+    if question is None or question.question_type != "choice":
+        return answer
+    label = resolve_choice_repair(answer, question.choice_map)
+    if not label:
+        raise MasteryInteractionError(
+            "Pass the full option body that uniquely matches a stored choice. "
+            "If the body is the same as a label, enclose the body in backticks (for example `A`). "
+            "If the original options are unavailable, void the question."
+        )
+    return label
+
+
 def _source_page_key(source: dict) -> tuple | None:
     """Conservative physical-page identity, shared by native visual/lesson refs."""
     ref = source.get("source_ref") or source.get("ref") or source
@@ -393,6 +408,10 @@ _UNINSPECTED_VISUAL_REPAIR = (
 
 class NoPendingInteractionError(MasteryInteractionError):
     """Raised when grading or resuming without an outstanding question."""
+
+
+class DeferralChangedError(MasteryInteractionError):
+    """Raised when a caller tries to clear a deferral that has been replaced."""
 
 
 class StaleInteractionError(MasteryInteractionError):
@@ -933,6 +952,9 @@ class LearningService:
         Retrying within the same session returns the existing interaction.
         A validated question from a different session archives the old pending
         interaction. Previously committed answers must be assessed first.
+        An unanswered single card for a different objective is also archived
+        when a new single question for the current objective validates, so a
+        stale card cannot block the learner's next objective.
         """
 
         if pending_action not in {"retain", "replace", "resume"}:
@@ -1027,11 +1049,29 @@ class LearningService:
                     not active.question.questions
                     and active.status == InteractionStatus.ANSWERED
                     and not _unresolved_choice_reply(active.question, active.user_answer)
+                    and not tx.reviewed_clarification(active)
                 ):
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
                     )
-            if active is not None and pending_action == "retain" and not new_session:
+            supersedes_objective = bool(
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not pending.questions
+                and not active.question.questions
+                and active.status
+                in {InteractionStatus.REGISTERED, InteractionStatus.AWAITING_INPUT}
+                and not active.user_answer
+                and not active.answers
+                and pending.knowledge_point_id != active.question.knowledge_point_id
+            )
+            if (
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not supersedes_objective
+            ):
                 if bool(pending.questions) != bool(active.question.questions):
                     raise MasteryInteractionError(
                         "An incompatible question is already pending; retain it or explicitly "
@@ -1127,7 +1167,13 @@ class LearningService:
                     "interaction.abandoned",
                     {
                         "interaction_id": active.interaction_id,
-                        "reason": "new_session" if new_session else "explicit_replacement",
+                        "reason": (
+                            "new_session"
+                            if new_session
+                            else (
+                                "new_objective" if supersedes_objective else "explicit_replacement"
+                            )
+                        ),
                         "replacement_id": pending.question_id,
                     },
                     session_id=session_id,
@@ -2991,10 +3037,12 @@ class LearningService:
             question_type = question.question_type if question is not None else "short"
             previous_expected = original_expected
             previous_is_correct = attempts[0].is_correct if attempts else None
+            new_expected = previous_expected
+            if action_name == "correct":
+                new_expected = _repair_expected_answer(question, str(expected_answer).strip())
             if action_name == "correct" and question is not None and question.visual_context:
                 from deeptutor.learning.visual_practice import prepare_visual
 
-                candidate_answer = str(expected_answer or question.expected_answer)
                 if not question.visual_context.get("pixels_inspected"):
                     raise MasteryInteractionError(_UNINSPECTED_VISUAL_REPAIR)
                 try:
@@ -3004,7 +3052,7 @@ class LearningService:
                             "accepted_answers": [],
                             "key_status": "verified",
                         },
-                        expected_answer=candidate_answer,
+                        expected_answer=new_expected,
                         options=question.choice_map,
                     )
                 except (OSError, ValueError, TypeError) as exc:
@@ -3022,7 +3070,6 @@ class LearningService:
             )
 
             repaired_correct: bool | None = previous_is_correct
-            new_expected = previous_expected
             evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
             matched_evidence = [tx.progress.learning_evidence[index] for index in evidence_matches]
             # A repair is performed in a new turn, but the card belongs to the
@@ -3049,7 +3096,7 @@ class LearningService:
                 ),
                 None,
             )
-            repair_event_id = f"mastery-repair:{book_id}:{resolved_id}:{tx.base_revision + 1}"
+            repair_revision = tx.base_revision + 1
             repair_event_at = time.time()
             if action_name == "void":
                 for attempt in attempts:
@@ -3070,7 +3117,7 @@ class LearningService:
                         **dict(interaction.result or {}),
                         "voided": True,
                         "reason": note,
-                        "repair_event_id": repair_event_id,
+                        "repair_revision": repair_revision,
                         "repair_event_at": repair_event_at,
                     }
                     tx.put_interaction(interaction)
@@ -3081,8 +3128,8 @@ class LearningService:
                 ]
                 repaired_correct = None
             else:
-                new_expected = str(expected_answer or "").strip()
                 from deeptutor.learning.lesson_evidence import LessonUnavailable, validate_evidence
+                from deeptutor.learning.pending import resolve_choice_submission
 
                 try:
                     if _assessment:
@@ -3110,12 +3157,17 @@ class LearningService:
                         if attempt.voided:
                             continue
                         receipt = _assessment.get("receipt") if _assessment else None
+                        learner_answer = str(attempt.user_answer or "")
+                        if question is not None and question_type == "choice":
+                            learner_answer = resolve_choice_submission(
+                                learner_answer, question.choice_map
+                            )
                         is_correct = (
                             receipt["result"] == "correct"
                             if receipt
                             else bool(new_expected)
                             and grade_answer(
-                                str(attempt.user_answer or ""),
+                                learner_answer,
                                 new_expected,
                                 question_type,
                             )
@@ -3174,7 +3226,7 @@ class LearningService:
                         "is_correct": repaired_correct,
                         "corrected": True,
                         "reason": note,
-                        "repair_event_id": repair_event_id,
+                        "repair_revision": repair_revision,
                         "repair_event_at": repair_event_at,
                         **repair_receipt,
                     }
@@ -3242,7 +3294,7 @@ class LearningService:
                 "question_bank_session_id": bank_session_id,
                 "question_bank_turn_id": bank_turn_id,
                 "question_bank_evidence": bank_evidence.model_dump() if bank_evidence else {},
-                "repair_event_id": repair_event_id,
+                "repair_revision": repair_revision,
                 "repair_event_at": repair_event_at,
             }
 
@@ -3354,6 +3406,31 @@ class LearningService:
             return {"knowledge_point_id": target_id, "abandoned_question": abandoned}
 
         return self._store.mutate(book_id, defer)
+
+    def resume_objective(self, book_id: str, kp_id: str, *, deferred_at: float) -> LearningProgress:
+        """Clear the deferral created at *deferred_at*, and nothing else.
+
+        A deferral that is already gone is a no-op without a revision or event.
+        A newer one raises ``DeferralChangedError``: the caller never saw it.
+        """
+
+        def resume(tx):
+            from deeptutor.learning.policy import find_knowledge_point
+
+            if find_knowledge_point(tx.progress, kp_id)[0] is None:
+                raise MasteryInteractionError(f"Unknown objective {kp_id!r}")
+            deferral = tx.progress.deferred_objectives.get(kp_id)
+            if deferral is None:
+                return
+            if deferral.created_at != deferred_at:
+                raise DeferralChangedError(
+                    "This knowledge point was skipped again. Check its latest status and try again."
+                )
+            del tx.progress.deferred_objectives[kp_id]
+            tx.emit("objective.deferral_cleared", {"knowledge_point_id": kp_id})
+
+        progress, _ = self._store.mutate(book_id, resume)
+        return progress
 
     def record_qualitative(
         self,
@@ -3671,6 +3748,7 @@ class LearningService:
         kp_id,
         *,
         learner_answer,
+        tutor_prompt="",
         config=None,
         prerequisite_binding: tuple[str, str, str] | None = None,
         **kwargs,
@@ -3685,6 +3763,7 @@ class LearningService:
             validate_qualitative_evidence,
         )
         from deeptutor.learning.policy import find_knowledge_point
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
 
         answer = str(learner_answer or "").strip()
         if not answer or len(answer) > 10000:
@@ -3735,22 +3814,45 @@ class LearningService:
         # the earlier explanation in this session; grading it alone would
         # mark a full answer partial.
         pending = ""
+        pending_turns: list[str] = []
         pending_binding: tuple[str, str] | None = None
         if session_id:
-            _, pending_context = self._store.mutate(
+            _, (pending_context, pending_turns) = self._store.mutate(
                 book_id,
-                lambda tx: tx.pending_explanation_context(
-                    kp_id, session_id=session_id, turn_id=turn_id
+                lambda tx: (
+                    tx.pending_explanation_context(kp_id, session_id=session_id, turn_id=turn_id),
+                    tx.pending_explanation_turns(kp_id, session_id=session_id, turn_id=turn_id),
                 ),
             )
             pending, pending_binding = pending_context
+        task_context = {}
+        mode = kwargs.get("mastery_mode", "")
+        if (
+            tutor_prompt
+            and session_id
+            and turn_id
+            and not pending
+            and progress.pending_question is None
+            and lesson_objective_id(progress, mode() if callable(mode) else mode, session_id)
+            == kp_id
+        ):
+            task_context["tutor_prompt"] = tutor_prompt
+        turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
+            turns = [*pending_turns, answer]
             answer = f"{pending}\n\n{answer}"
             if prerequisite_binding and pending_binding != prerequisite_binding[:2]:
                 prerequisite_binding = None
         else:
             pending = ""
             pending_binding = None
+        # Ordered turns let a later correction supersede an earlier claim; a
+        # flat string made a withdrawn claim an open contradiction (#3539).
+        learner_answer_field: dict[str, object] = (
+            {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
+            if len(turns) > 1
+            else {"answer": answer}
+        )
         from deeptutor.learning.prerequisite_check import (
             prerequisite_binding as current_prerequisite_binding,
         )
@@ -3772,6 +3874,7 @@ class LearningService:
                 turn_id=turn_id,
                 prerequisite_binding=confirmed,
                 base_binding=pending_binding,
+                turns=turns,
             )
 
         evidence = assessment_evidence(progress, kp_id)
@@ -3809,12 +3912,13 @@ class LearningService:
                         "question_id": kp_id,
                         "assessment_type": "qualitative",
                         "prompt": "Explain this objective in your own words: " + kp.name,
+                        **task_context,
                         "expected_answer": expected
                         + " Require only what this objective itself states.",
                         "out_of_scope": out_of_scope,
                         "objective": kp.model_dump(),
                         "module_id": module_id,
-                        "answer": answer,
+                        **learner_answer_field,
                         "source_evidence": evidence,
                     }
                 ],
@@ -4017,21 +4121,12 @@ class LearningService:
                 "Correct an exact stored leaf question_id; otherwise void the unsupported record."
             )
         question = interaction.question.model_copy(deep=True)
-        question.expected_answer = str(kwargs.get("expected_answer") or "").strip()
+        expected_answer = str(kwargs.get("expected_answer") or "").strip()
+        if not expected_answer:
+            raise MasteryInteractionError("Correcting a question requires its answer key.")
+        question.expected_answer = _repair_expected_answer(question, expected_answer)
         if question.expected_answer != interaction.question.expected_answer:
             question.accepted_answers = []
-        if not question.expected_answer:
-            raise MasteryInteractionError("Correcting a question requires its answer key.")
-        if question.question_type == "choice" and question.choice_map:
-            from deeptutor.learning.pending import resolve_choice_submission
-
-            corrected_label = resolve_choice_submission(
-                question.expected_answer, question.choice_map
-            )
-            if not corrected_label:
-                raise MasteryInteractionError("The corrected key must identify one stored option.")
-            question.expected_answer = corrected_label
-            kwargs["expected_answer"] = corrected_label
         answers = {
             str(a.user_answer or "")
             for a in progress.quiz_attempts

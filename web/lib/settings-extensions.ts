@@ -27,10 +27,12 @@ export const EXTENSION_ENDPOINTS = {
   "chat-consult": "/api/settings/chat-consult",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",
+  "default-persona": "/api/settings/default-persona",
   capabilities: "/api/capabilities/settings",
   memory: "/api/memory/settings",
   network: "/api/settings/network",
   "web-fetch": "/api/settings/web-fetch",
+  harness: "/api/settings/harness",
 } as const;
 
 export type ExtensionKey = keyof typeof EXTENSION_ENDPOINTS;
@@ -49,11 +51,25 @@ export function repairTimeoutError(value: unknown): string | null {
     : "Enter a whole number between 1 and 3600 seconds for code repair.";
 }
 
+export function contextWindowError(value: unknown): string | null {
+  const tokens = typeof value === "string" && /^\d+$/.test(value.trim())
+    ? Number(value)
+    : value;
+  return typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0 && tokens <= 1_000_000
+    ? null
+    : "settings.globalContext.invalid";
+}
+
 export function settingsExtensionValidationError(
   key: string,
   payload: unknown,
 ): string | null {
   if (key !== "capabilities" || !payload || typeof payload !== "object") return null;
+  const chat = (payload as Record<string, unknown>).chat;
+  if (chat && typeof chat === "object" && "context_window" in chat) {
+    const error = contextWindowError(chat.context_window);
+    if (error) return error;
+  }
   const animator = (payload as Record<string, unknown>).math_animator;
   if (!animator || typeof animator !== "object" || !("repair_timeout" in animator)) return null;
   return repairTimeoutError(animator.repair_timeout);
@@ -67,12 +83,13 @@ export function normalizeSettingsExtensionPayload(
   const error = settingsExtensionValidationError(key, payload);
   if (error) throw new Error(error);
   if (key !== "capabilities" || !payload || typeof payload !== "object") return payload;
-  const animator = (payload as Record<string, unknown>).math_animator;
-  if (!animator || typeof animator !== "object" || !("repair_timeout" in animator)) return payload;
-  return {
-    ...payload,
-    math_animator: { ...animator, repair_timeout: Number(animator.repair_timeout) },
-  };
+  const { chat, math_animator } = payload as Record<string, unknown>;
+  const normalized = { ...payload } as Record<string, unknown>;
+  if (chat && typeof chat === "object" && "context_window" in chat)
+    normalized.chat = { ...chat, context_window: Number(chat.context_window) };
+  if (math_animator && typeof math_animator === "object" && "repair_timeout" in math_animator)
+    normalized.math_animator = { ...math_animator, repair_timeout: Number(math_animator.repair_timeout) };
+  return normalized;
 }
 
 /** Write one drafted payload to the endpoint that owns it. */
@@ -127,5 +144,10 @@ export async function applyExtensionPayload(
   if (key === "tools") {
     const { invalidateEnabledOptionalToolsCache } = await import("@/lib/tools-settings");
     invalidateEnabledOptionalToolsCache();
+  }
+  if (key === "default-persona") {
+    const { publishDefaultPersona } = await import("@/lib/default-persona");
+    const name = (payload as { default_persona?: unknown }).default_persona;
+    publishDefaultPersona(typeof name === "string" ? name : "");
   }
 }

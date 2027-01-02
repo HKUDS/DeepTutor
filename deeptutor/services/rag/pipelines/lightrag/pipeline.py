@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import contextvars
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+import functools
 import logging
+import os
 from pathlib import Path
 import shutil
+import threading
 import traceback
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
@@ -33,6 +38,31 @@ from .worker import OwnerLoopBridge, run_in_worker_loop
 
 logger = logging.getLogger(__name__)
 DEFAULT_KB_BASE_DIR = str(get_runtime_data_root() / "knowledge_bases")
+
+_STAGING_CANCEL_GRACE_SECONDS = 10.0
+_STAGING_EXECUTOR_LOCK = threading.Lock()
+_STAGING_EXECUTOR: concurrent.futures.ThreadPoolExecutor | None = None
+_STAGING_EXECUTOR_PID: int | None = None
+
+
+def _staging_executor() -> concurrent.futures.ThreadPoolExecutor:
+    """Return the single-worker executor that serializes LightRAG staging off _WORKER_LOOP.
+
+    Keeping LightRAG staging serialized in-process preserves parse-cache reservation
+    safety across concurrent knowledge bases while leaving _WORKER_LOOP responsive.
+    """
+    global _STAGING_EXECUTOR, _STAGING_EXECUTOR_PID
+    with _STAGING_EXECUTOR_LOCK:
+        pid = os.getpid()
+        if _STAGING_EXECUTOR_PID != pid:
+            _STAGING_EXECUTOR = None
+            _STAGING_EXECUTOR_PID = pid
+        if _STAGING_EXECUTOR is None:
+            _STAGING_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+                max_workers=1,
+                thread_name_prefix="lightrag-staging",
+            )
+        return _STAGING_EXECUTOR
 
 
 @dataclass(frozen=True)
@@ -121,35 +151,126 @@ class LightRagPipeline:
             default=lr_config.DEFAULT_MODE,
         )
 
+    def _cleanup_staged(self, staged: list[ingress.StagedDocument]) -> None:
+        """Best-effort removal of unaccepted staged ingress without masking errors."""
+        for item in staged:
+            try:
+                ingress.remove_unaccepted(item)
+            except Exception:
+                self.logger.warning(
+                    "Failed to remove unaccepted LightRAG ingress for %s",
+                    getattr(item, "canonical_name", item),
+                    exc_info=True,
+                )
+
     def _stage_documents(
         self,
         working_dir: Path,
         file_paths: List[str],
         *,
         vision_available: bool,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[list[ingress.StagedDocument], dict[str, str]]:
+        if cancel_event is not None and cancel_event.is_set():
+            return [], {}
         from deeptutor.services.parsing import get_parse_service
+        from deeptutor.services.parsing.progress import IndexingCancelled, current_run
 
         parse_service = get_parse_service()
         staged: list[ingress.StagedDocument] = []
         failures: dict[str, str] = {}
         seen: set[str] = set()
-        for raw_path in file_paths:
-            path = Path(raw_path)
-            name = path.name
-            if name in seen:
-                failures[name] = "duplicate canonical basename in request"
-                continue
-            seen.add(name)
-            try:
-                parsed = parse_service.parse(path)
-                item = ingress.freeze_document(working_dir, path, parsed)
-                if "i" in item.process_options and not vision_available:
-                    item = replace(item, process_options=item.process_options.replace("i", ""))
-                staged.append(item)
-            except Exception as exc:
-                failures[name or str(path)] = str(exc)
+        cancelled = False
+        try:
+            for raw_path in file_paths:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                if (run := current_run()) is not None:
+                    run.check()
+                path = Path(raw_path)
+                name = path.name
+                if name in seen:
+                    failures[name] = "duplicate canonical basename in request"
+                    continue
+                seen.add(name)
+                try:
+                    parsed = parse_service.parse(path)
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        break
+                    item = ingress.freeze_document(working_dir, path, parsed)
+                    if "i" in item.process_options and not vision_available:
+                        item = replace(item, process_options=item.process_options.replace("i", ""))
+                    staged.append(item)
+                except IndexingCancelled:
+                    raise
+                except Exception as exc:
+                    failures[name or str(path)] = str(exc)
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+            if cancelled:
+                self._cleanup_staged(staged)
+                return [], {}
+            if (run := current_run()) is not None:
+                run.check()
+        except BaseException:
+            self._cleanup_staged(staged)
+            raise
         return staged, failures
+
+    async def _stage_documents_off_loop(
+        self,
+        working_dir: Path,
+        file_paths: List[str],
+        *,
+        vision_available: bool,
+    ) -> tuple[list[ingress.StagedDocument], dict[str, str]]:
+        cancel_event = threading.Event()
+        ctx = contextvars.copy_context()
+        cf_future = _staging_executor().submit(
+            ctx.run,
+            functools.partial(
+                self._stage_documents,
+                working_dir,
+                file_paths,
+                vision_available=vision_available,
+                cancel_event=cancel_event,
+            ),
+        )
+        owner_loop = asyncio.get_running_loop()
+        completion = asyncio.wrap_future(cf_future, loop=owner_loop)
+        try:
+            return await asyncio.shield(completion)
+        except asyncio.CancelledError:
+            cancel_event.set()
+            if not cf_future.cancel():
+                grace = max(float(_STAGING_CANCEL_GRACE_SECONDS), 0.0)
+                deadline = owner_loop.time() + grace
+                while not completion.done() and owner_loop.time() < deadline:
+                    try:
+                        remaining = max(deadline - owner_loop.time(), 0.0)
+                        await asyncio.wait({completion}, timeout=remaining)
+                    except asyncio.CancelledError:
+                        cancel_event.set()
+                if not completion.done():
+                    self.logger.warning(
+                        "LightRAG staging worker did not stop within %.1fs; "
+                        "waiting for confirmed completion",
+                        grace,
+                    )
+                    while not completion.done():
+                        try:
+                            await asyncio.wait({completion})
+                        except asyncio.CancelledError:
+                            cancel_event.set()
+                try:
+                    leaked_staged, _ = completion.result()
+                except BaseException:
+                    pass
+                else:
+                    self._cleanup_staged(leaked_staged)
+            raise
 
     async def _reconcile(
         self,
@@ -293,18 +414,22 @@ class LightRagPipeline:
 
             embedding_config = deepcopy(get_embedding_config())
 
-        async def job(io_bridge: OwnerLoopBridge) -> BatchOutcome:
-            io_bridge.raise_if_cancelled()
-            staged, preflight_failed = self._stage_documents(
-                working_dir,
-                file_paths,
-                vision_available=snapshot.vision_available and snapshot.image_analysis is not False,
+        staged, preflight_failed = await self._stage_documents_off_loop(
+            working_dir,
+            file_paths,
+            vision_available=snapshot.vision_available and snapshot.image_analysis is not False,
+        )
+        if not staged:
+            raise LightRagBatchError(
+                BatchOutcome(requested=len(file_paths), preflight_failed=preflight_failed)
             )
-            if not staged:
-                raise LightRagBatchError(
-                    BatchOutcome(requested=len(file_paths), preflight_failed=preflight_failed)
-                )
+
+        handed_off = threading.Event()
+
+        async def job(io_bridge: OwnerLoopBridge) -> BatchOutcome:
+            handed_off.set()
             try:
+                io_bridge.raise_if_cancelled()
                 rag = engine.build_rag(
                     working_dir,
                     io_bridge=io_bridge,
@@ -313,8 +438,7 @@ class LightRagPipeline:
                     embedding_config=embedding_config,
                 )
             except BaseException:
-                for item in staged:
-                    ingress.remove_unaccepted(item)
+                self._cleanup_staged(staged)
                 raise
             failed = True
             accepted = False
@@ -362,10 +486,14 @@ class LightRagPipeline:
                         raise
                     self.logger.exception("LightRAG cleanup failed while indexing was aborting")
                 finally:
-                    for item in cleanup:
-                        ingress.remove_unaccepted(item)
+                    self._cleanup_staged(cleanup)
 
-        outcome = await run_in_worker_loop(job)
+        try:
+            outcome = await run_in_worker_loop(job)
+        except BaseException:
+            if not handed_off.is_set():
+                self._cleanup_staged(staged)
+            raise
         published_policy = snapshot.persisted_policy()
         if published_policy.get("policy") == "pending_pinned":
             published_policy["policy"] = "pinned"
@@ -453,7 +581,8 @@ class LightRagPipeline:
             policy["vlm_used"] = outcome.vlm_used
             before_publish = kwargs.get("before_publish")
             if before_publish is not None:
-                before_publish(root_dir)
+                # Initialization persists KB metadata before the version is visible.
+                await asyncio.to_thread(before_publish, root_dir)
             self._publish_new_version(
                 root_dir,
                 policy,
@@ -631,7 +760,7 @@ class LightRagPipeline:
 
             embedding_config = deepcopy(get_embedding_config())
             storage.require_compatible_embedding(root_dir, embedding_config)
-            query_roles = resolve_query_roles()
+            query_roles = await asyncio.to_thread(resolve_query_roles)
 
             async def job(io_bridge: OwnerLoopBridge) -> Any:
                 rag = engine.build_rag(

@@ -16,6 +16,7 @@ from string import punctuation
 from typing import TYPE_CHECKING, Any
 
 from deeptutor.utils.text_display import (
+    decode_escaped_fenced_code_for_display,
     decode_escaped_unicode_for_display,
     inline_formatting_markers,
 )
@@ -196,6 +197,22 @@ def resolve_choice_submission(answer: str, options: dict[str, str]) -> str:
     return mentioned[0] if len(mentioned) == 1 else ""
 
 
+def resolve_choice_repair(answer: str, options: dict[str, str]) -> str:
+    """Match one full option body against the persisted presentation order."""
+    candidate = _squeezed(answer)
+    labels = {_squeezed(label) for label in options}
+    if not candidate or candidate in labels:
+        return ""
+    if candidate.startswith("`") and candidate.endswith("`") and candidate[1:-1] in labels:
+        # Explicitly quoted text can name a body that also happens to be a label.
+        # A legacy label-only snapshot provides no evidence of such a body.
+        if all(_squeezed(label) == _squeezed(body) for label, body in options.items()):
+            return ""
+        candidate = candidate[1:-1]
+    matches = [label for label, body in options.items() if _squeezed(body) == candidate]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) -> bool:
     """Whether *answer* identifies exactly one option on a choice question.
 
@@ -327,7 +344,7 @@ def public_pending_question(pending: PendingQuestion) -> PublicPendingQuestion:
     )
     return PublicPendingQuestion(
         question_id=pending.question_id,
-        prompt=decode_escaped_unicode_for_display(pending.prompt),
+        prompt=decode_escaped_fenced_code_for_display(pending.prompt),
         question_type=pending.question_type,
         questions=tuple(public_pending_question(q) for q in pending.questions),
         options=tuple(
@@ -353,5 +370,6 @@ __all__ = [
     "positional_label",
     "public_pending_question",
     "resolve_answer",
+    "resolve_choice_repair",
     "resolve_choice_submission",
 ]

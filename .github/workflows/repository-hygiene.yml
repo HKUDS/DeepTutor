@@ -26,10 +26,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
       - name: Run repository hygiene check
         run: python3 scripts/check_workspace_hygiene.py
+
+      - name: Test the issue and PR automation scripts
+        run: |
+          node .github/scripts/state-sync.mjs --self-test
+          node .github/scripts/maintainer-commands.mjs --self-test
+          node .github/scripts/pr-labeler.mjs --self-test
 
       - name: Compare the router index with its sources
         run: python3 -m deeptutor.api.router_index

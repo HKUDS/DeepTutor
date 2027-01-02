@@ -97,7 +97,14 @@ async def investigate_native(
             "snapshots": {},
             "user": {"role": "user", "content": user},
             "contextWindow": resolve_effective_context_window(
-                context_window=cfg.context_window, model=cfg.model, max_tokens=tokens
+                context_window=cfg.context_window,
+                model=cfg.model,
+                max_tokens=tokens,
+                binding=getattr(cfg, "binding", None),
+                base_url=str(
+                    getattr(cfg, "base_url", "") or getattr(cfg, "effective_url", "") or ""
+                )
+                or None,
             ),
             "outputTokens": tokens,
             "model": cfg.model,

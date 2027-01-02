@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+from pydantic import ValidationError
 import pytest
 
 from deeptutor.api.routers import settings as settings_router
@@ -76,7 +77,7 @@ async def test_ui_languages_are_persisted_independently(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr", "ko"])
+@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr", "ko", "es"])
 async def test_ui_settings_persist_supported_languages_independently(
     monkeypatch: pytest.MonkeyPatch, tmp_path, language: str
 ) -> None:
@@ -523,28 +524,36 @@ async def test_chat_starter_settings_keep_ask_hint_when_omitted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "model_version"), [("cloud", "vlm"), ("local", "hybrid-engine")])
 async def test_mineru_settings_roundtrip_redacts_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path, mode: str, model_version: str
 ) -> None:
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
     monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
 
     payload = settings_router.MinerUSettingsUpdate(
-        mode="cloud",
+        mode=mode,
         api_base_url="https://mineru.net/",
         api_token="secret-token",
-        model_version="vlm",
+        model_version=model_version,
     )
     response = await settings_router.update_mineru_settings(payload)
 
     # The raw token never leaves the backend; only a boolean flag does.
     assert response["api_token_set"] is True
     assert "api_token" not in response["settings"]
-    assert response["settings"]["mode"] == "cloud"
+    assert response["settings"]["mode"] == mode
     assert response["settings"]["api_base_url"] == "https://mineru.net"
-    assert response["settings"]["model_version"] == "vlm"
+    assert response["settings"]["model_version"] == model_version
+    assert response["backend_options"]["local"] == ["pipeline", "vlm-engine", "hybrid-engine"]
     # Persisted on disk under the canonical key.
     assert service.load_mineru()["api_token"] == "secret-token"
+    assert service.load_mineru()["model_version"] == model_version
+
+
+def test_mineru_cloud_rejects_hybrid_backend() -> None:
+    with pytest.raises(ValidationError, match="cloud mode supports: pipeline, vlm"):
+        settings_router.MinerUSettingsUpdate(mode="cloud", model_version="hybrid")
 
 
 @pytest.mark.asyncio
@@ -629,12 +638,14 @@ async def test_mineru_test_connection_local_mode(monkeypatch: pytest.MonkeyPatch
 
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
     monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
+    cli = tmp_path / "mineru"
+    cli.touch(mode=0o700)
 
     # CLI present → ok with version detail.
     monkeypatch.setattr(
         mineru_backend,
         "local_cli_probe",
-        lambda *a: {"found": True, "command": "mineru", "path": "/env/bin/mineru"},
+        lambda *a: {"found": True, "command": "mineru", "path": str(cli)},
     )
     monkeypatch.setattr(mineru_backend, "local_cli_version", lambda cmd: "mineru, version 3.4.5")
     result = await settings_router.test_mineru_connection(
@@ -642,14 +653,37 @@ async def test_mineru_test_connection_local_mode(monkeypatch: pytest.MonkeyPatch
     )
     assert result["ok"] is True
     assert "3.4.5" in result["message"]
+    assert result["supported_backends"] == ["pipeline", "vlm-engine", "hybrid-engine"]
 
-    # An old CLI is present but cannot provide the current format/API surface.
-    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda cmd: "mineru, version 2.5.0")
-    result = await settings_router.test_mineru_connection(
-        settings_router.MinerUSettingsUpdate(mode="local")
+    for version in ("2.5.0", "4.0.0"):
+        mineru_backend._cached_cli_version.cache_clear()
+        monkeypatch.setattr(
+            mineru_backend, "local_cli_version", lambda cmd, v=version: f"mineru, version {v}"
+        )
+        result = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local")
+        )
+        assert result["ok"] is True
+        assert 'uv pip install -U "mineru[all]>=3.4.5,<4"' in result["message"]
+        assert result["supported_backends"] == ["hybrid-engine"]
+        incompatible = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local", model_version="vlm-engine")
+        )
+        assert incompatible["ok"] is False
+        assert incompatible["supported_backends"] == ["hybrid-engine"]
+        unsupported_options = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local", is_ocr=True)
+        )
+        assert unsupported_options["ok"] is False
+        assert "cannot apply the selected parsing options" in unsupported_options["message"]
+
+    mineru_backend._cached_cli_version.cache_clear()
+    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "mineru, version 3.4.4")
+    previous_pipeline = await settings_router.test_mineru_connection(
+        settings_router.MinerUSettingsUpdate(mode="local", model_version="pipeline")
     )
-    assert result["ok"] is False
-    assert "3.4.5" in result["message"]
+    assert previous_pipeline["ok"] is True
+    assert previous_pipeline["supported_backends"] == ["pipeline", "hybrid-engine"]
 
     # CLI absent → actionable failure message.
     monkeypatch.setattr(
@@ -767,11 +801,11 @@ def test_media_and_voice_provider_choices_include_dashscope() -> None:
         item["base_url"] == "https://dashscope.aliyuncs.com/api/v1" for item in dashscope.values()
     )
     assert dashscope["tts"]["default_model"] == "qwen3-tts-flash"
-    # Voice IDs are selected explicitly from provider discovery or entered by the user.
-    assert dashscope["tts"]["default_voice"] == ""
+    # A Qwen voice belongs to its model, so the default model brings one that fits it.
+    assert dashscope["tts"]["default_voice"] == "Cherry"
     assert dashscope["stt"]["default_model"] == "paraformer-realtime-v2"
-    assert dashscope["imagegen"]["default_model"] == "wanx2.1-t2i-turbo"
-    assert dashscope["videogen"]["default_model"] == "wanx2.1-t2v-turbo"
+    assert dashscope["imagegen"]["default_model"] == "qwen-image-3.0"
+    assert dashscope["videogen"]["default_model"] == "wan3.0-video"
 
 
 def test_llm_provider_choices_include_atlascloud() -> None:
@@ -787,6 +821,14 @@ def test_llm_provider_choices_include_modelgo() -> None:
     assert llm["modelgo"]["label"] == "ModelGo"
     assert llm["modelgo"]["base_url"] == "https://api.modelgo.ai/v1"
     assert llm["modelgo"]["base_urls"]["anthropic"] == "https://api.modelgo.ai"
+
+
+def test_llm_provider_choices_include_modelflare() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelflare"]["label"] == "Modelflare"
+    assert llm["modelflare"]["base_url"] == "https://modelflare.dev/v1"
+    assert llm["modelflare"]["base_urls"]["anthropic"] == "https://modelflare.dev"
 
 
 def test_llm_provider_choices_include_unifically() -> None:
@@ -836,6 +878,13 @@ def test_llm_provider_choices_include_onomeo() -> None:
 
     assert llm["onomeo"]["label"] == "onomeo"
     assert llm["onomeo"]["base_url"] == "https://onomeo.com/v1"
+
+
+def test_llm_provider_choices_include_fluence() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["fluence"]["label"] == "Fluence"
+    assert llm["fluence"]["base_url"] == "https://api.fluence.cloud/v1"
 
 
 def test_llm_provider_choices_include_runcrate() -> None:
@@ -1087,6 +1136,85 @@ def test_denied_catalog_replace_retains_settings_draft_and_runtime(
     assert client.post("/api/settings/apply").status_code == 200
     assert service.load()["services"]["llm"]["profiles"][0]["name"] == "Unapplied change"
     assert resets == ["llm", "embedding"]
+
+
+@pytest.fixture
+def damaged_catalog(tmp_path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A stored provider that a stray comma has put out of reach."""
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+    from deeptutor.services.config.settings_draft import SettingsDraftService
+
+    service = ModelCatalogService(tmp_path / "model_catalog.json")
+    service.save(
+        _build_catalog(
+            llm_model="gpt-test",
+            llm_base_url="https://llm.example/v1",
+            llm_api_key="test-key",
+            embedding_model="embedding-test",
+            embedding_base_url="https://embedding.example/v1",
+            embedding_api_key="test-key",
+        )
+    )
+    intact = service.path.read_bytes()
+    damaged = intact.replace(b'"gpt-test",', b'"gpt-test",,', 1)
+    service.path.write_bytes(damaged)
+    draft = SettingsDraftService(tmp_path / "settings_draft.json")
+    monkeypatch.setattr(settings_router, "get_model_catalog_service", lambda: service)
+    monkeypatch.setattr(settings_router, "get_settings_draft_service", lambda: draft)
+    monkeypatch.setattr(settings_router, "_require_settings_admin", lambda: None)
+    return SimpleNamespace(path=service.path, intact=intact, damaged=damaged)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["catalog", "apply", "draft", "preset"])
+async def test_settings_page_cannot_replace_an_unreadable_catalog(
+    damaged_catalog: SimpleNamespace, endpoint: str
+) -> None:
+    """The page shows the defaults then, so what it sends would drop the saved provider."""
+    from deeptutor.core.errors import AccessError
+
+    page = (await settings_router.get_catalog())["catalog"]
+    assert page["services"]["llm"]["profiles"] == []
+    requests = {
+        "catalog": lambda: settings_router.update_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "apply": lambda: settings_router.apply_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "draft": lambda: settings_router.update_settings_draft(
+            settings_router.SettingsDraftPayload(catalog=page)
+        ),
+        "preset": lambda: settings_router.stage_settings_preset(
+            "university_study", settings_router.SettingsPresetDraftRequest(catalog=page)
+        ),
+    }
+    with pytest.raises(AccessError) as refused:
+        await requests[endpoint]()
+
+    assert refused.value.status_code == 503
+    assert "model_catalog.json" in refused.value.detail
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
+
+    # Apply promotes a stored draft. One made from the defaults would undo the
+    # repair, so none may be left behind.
+    damaged_catalog.path.write_bytes(damaged_catalog.intact)
+    await settings_router.apply_catalog()
+    stored = json.loads(damaged_catalog.path.read_bytes())
+    assert stored == json.loads(damaged_catalog.intact)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_catalog_does_not_block_other_settings_drafts(
+    damaged_catalog: SimpleNamespace,
+) -> None:
+    """Ordinary users stage their own preferences here and never send a catalog."""
+    payload = settings_router.SettingsDraftPayload(extensions={"ui": {"theme": "dark"}})
+
+    saved = await settings_router.update_settings_draft(payload)
+
+    assert saved["draft"]["extensions"] == {"ui": {"theme": "dark"}}
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
 
 
 @pytest.mark.asyncio
@@ -1767,6 +1895,7 @@ def test_codex_provider_choice_is_advertised_as_oauth() -> None:
         "label": "OpenAI Codex",
         "base_url": "https://chatgpt.com/backend-api",
         "auth_mode": "oauth",
+        "requires_api_key": False,
         "supports_wire_api_selection": False,
         # OAuth fixes the protocol: nothing for a profile to choose.
         "api_formats": [],
@@ -2174,6 +2303,75 @@ def test_mastery_question_bank_sync_rejects_non_boolean_values(value):
         settings_router.MasteryQuestionBankSettings(mastery_question_bank_sync=value)
 
 
+@pytest.mark.asyncio
+async def test_default_persona_persists_clears_and_stays_out_of_public_ui(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#3623: the account default persona for new chats is a personal UI
+    preference in interface.json — persisted alone, clearable back to
+    Default (""), and never part of the pre-session public /ui payload."""
+    settings_file = tmp_path / "interface.json"
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(
+        settings_router,
+        "visible_persona_exists",
+        lambda name: name == "teacher",
+    )
+
+    assert settings_router.load_ui_settings()["default_persona"] == ""
+
+    response = await settings_router.update_default_persona(
+        settings_router.DefaultPersonaUpdate(default_persona="teacher")
+    )
+    assert response == {"default_persona": "teacher"}
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored == {"default_persona": "teacher"}
+    assert settings_router.load_ui_settings()["default_persona"] == "teacher"
+    assert "default_persona" not in await settings_router.get_ui_settings()
+
+    response = await settings_router.update_default_persona(
+        settings_router.DefaultPersonaUpdate(default_persona="")
+    )
+    assert response == {"default_persona": ""}
+    assert settings_router.load_ui_settings()["default_persona"] == ""
+
+
+@pytest.mark.asyncio
+async def test_default_persona_rejects_unknown_persona(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """A default pointing at a persona that does not exist (any more) must
+    not be persisted; the previous value survives the rejected write."""
+    from fastapi import HTTPException
+
+    settings_file = tmp_path / "interface.json"
+    settings_file.write_text('{"default_persona": "teacher"}', encoding="utf-8")
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(settings_router, "visible_persona_exists", lambda name: False)
+
+    with pytest.raises(HTTPException) as excinfo:
+        await settings_router.update_default_persona(
+            settings_router.DefaultPersonaUpdate(default_persona="ghost")
+        )
+    assert excinfo.value.status_code == 404
+    assert settings_router.load_ui_settings()["default_persona"] == "teacher"
+
+
+def test_default_persona_read_sanitizes_stored_junk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Hand-edited interface.json values normalize instead of leaking into
+    the turn path: non-strings and invalid slugs read as Default ("")."""
+    settings_file = tmp_path / "interface.json"
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(interface_settings, "_interface_settings_file", lambda: settings_file)
+
+    for raw, expected in [(123, ""), (None, ""), ("Not A Slug!", ""), (" Teacher ", "teacher")]:
+        settings_file.write_text(json.dumps({"default_persona": raw}), encoding="utf-8")
+        assert settings_router.load_ui_settings()["default_persona"] == expected
+        assert interface_settings.get_default_persona() == expected
+
+
 def test_llm_provider_choices_include_opper() -> None:
     llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
 
@@ -2297,6 +2495,13 @@ def test_llm_provider_choices_include_cloudgpu() -> None:
 
     assert llm["cloudgpu"]["label"] == "CloudGPU"
     assert llm["cloudgpu"]["base_url"] == "https://cloudgpu.app/v1"
+
+
+def test_llm_provider_choices_include_sidehop() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["sidehop"]["label"] == "Sidehop"
+    assert llm["sidehop"]["base_url"] == "https://api.sidehop.com/v1"
 
 
 def test_llm_provider_choices_include_standardcompute() -> None:

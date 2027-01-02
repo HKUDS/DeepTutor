@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type {
   ReviewIntervalType,
@@ -79,6 +79,7 @@ function parseStrategyForm(form: StrategyForm): ReviewStrategyInput | null {
 }
 
 export function ReviewTrail({
+  questionReview,
   reviews,
   desiredRetention,
   retentionBusy,
@@ -98,6 +99,7 @@ export function ReviewTrail({
   onSelect,
   onStartReview,
 }: {
+  questionReview?: React.ReactNode;
   reviews: TopicReview[];
   desiredRetention: number;
   retentionBusy: boolean;
@@ -122,6 +124,8 @@ export function ReviewTrail({
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const [useSuggestedOrder, setUseSuggestedOrder] = useState(false);
+  const editorSession = useRef(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState<StrategyForm>(() =>
     formFromStrategy(undefined),
@@ -136,9 +140,14 @@ export function ReviewTrail({
   );
   const editingCustom = Boolean(selectedStrategy && !selectedStrategy.builtin);
   const due = reviews.filter((review) => review.due);
+  const canSuggestOrder = due.some((review) => (review.repeated_independent_failures ?? 0) > 0 && review.recommended_rank != null);
   const ordered = [...reviews].sort(
     (left, right) =>
       Number(right.due) - Number(left.due) ||
+      (useSuggestedOrder && canSuggestOrder && left.due
+        ? (left.recommended_rank ?? Number.MAX_SAFE_INTEGER) -
+          (right.recommended_rank ?? Number.MAX_SAFE_INTEGER)
+        : 0) ||
       (left.due
         ? right.forgetting_risk - left.forgetting_risk
         : left.due_at - right.due_at),
@@ -157,6 +166,7 @@ export function ReviewTrail({
       return;
     }
     setFormError(null);
+    const session = editorSession.current;
     const templateId =
       savedDraft?.form === form
         ? savedDraft.templateId
@@ -164,9 +174,10 @@ export function ReviewTrail({
             input,
             savedDraft?.templateId ?? (editingCustom ? selectedStrategyId : undefined),
           );
-    if (!templateId) return;
+    if (!templateId || session !== editorSession.current) return;
     setSavedDraft({ form, templateId });
-    if (await onStrategyChange(templateId)) setEditorOpen(false);
+    const bound = await onStrategyChange(templateId);
+    if (bound && session === editorSession.current) setEditorOpen(false);
   };
 
   return (
@@ -177,12 +188,14 @@ export function ReviewTrail({
             {t("Review plan")}
           </h2>
         </Tooltip>
+        {questionReview}
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <span>{t("Strategy")}</span>
             <select
               value={selectedStrategyId}
               onChange={(event) => {
+                editorSession.current += 1;
                 setEditorOpen(false);
                 onStrategyChange(event.target.value);
               }}
@@ -204,6 +217,7 @@ export function ReviewTrail({
             <button
               type="button"
               onClick={() => {
+                editorSession.current += 1;
                 const next = !editorOpen;
                 setEditorOpen(next);
                 if (next) {
@@ -245,6 +259,12 @@ export function ReviewTrail({
           <span className="text-[11px] tabular-nums text-[var(--muted-foreground)]">
             {due.length} {t("due")}
           </span>
+          {canSuggestOrder && (
+            <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+              <input type="checkbox" checked={useSuggestedOrder} onChange={(event) => setUseSuggestedOrder(event.target.checked)} />
+              {t("Suggested review order")}
+            </label>
+          )}
         </div>
       </div>
       {!editorOpen && strategies.every((strategy) => strategy.builtin) && (
@@ -419,6 +439,11 @@ export function ReviewTrail({
                 <span className="block truncate text-[10px] text-[var(--muted-foreground)]">
                   {review.reason}
                 </span>
+                {(review.repeated_independent_failures ?? 0) > 0 && (
+                  <span className="block text-[10px] text-[var(--muted-foreground)]">
+                    {t("Repeated independent failures: {{count}}", { count: review.repeated_independent_failures })}
+                  </span>
+                )}
               </button>
               <button
                 type="button"

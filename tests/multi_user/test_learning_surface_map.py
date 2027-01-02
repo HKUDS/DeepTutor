@@ -46,6 +46,10 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/mastery-paths/progress/book-1", "GET", "chat"),
         ("/api/mastery-paths/progress/book-1", "PATCH", "chat"),
         ("/api/mastery-paths/progress/book-1/redo", "POST", "chat"),
+        # Re-recording the narration of the learner's own chat video lessons.
+        ("/api/video-lessons/turn-1/narration", "GET", "chat"),
+        ("/api/video-lessons/turn-1/narration", "POST", "chat"),
+        ("/api/video-lessons-private", "GET", ""),
         # KB writes stay denied, even when the route is otherwise browsable.
         ("/api/knowledge-bases", "POST", ""),
         ("/api/knowledge-bases/kb1/upload", "POST", ""),
@@ -61,6 +65,8 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/dashboard/learning-library/materials-private", "GET", ""),
         ("/api/partners", "GET", ""),
         ("/api/memory/overview", "GET", ""),
+        # Feedback is posted in public under the reader's own GitHub name.
+        ("/api/feedback/issues", "POST", ""),
         ("", "GET", ""),
     ],
 )
@@ -134,12 +140,12 @@ def test_learner_kb_get_allowlist(path: str, route_path: str, expected: str) -> 
         ("/api/settings/draft", "PUT", "/api/settings/draft", "chat"),
         ("/api/settings/draft", "DELETE", "/api/settings/draft", "chat"),
         # Workspace self-management.
-        ("/api/settings/workspace", "PUT", "/api/settings/workspace", "chat"),
+        ("/api/settings/workspace", "PUT", "/api/settings/workspace", ""),
         (
             "/api/settings/workspace/validate",
             "POST",
             "/api/settings/workspace/validate",
-            "chat",
+            "",
         ),
         (
             "/api/settings/workspace/registrations",
@@ -216,6 +222,16 @@ def test_learner_settings_write_allowlist(
         # The chat composer records a question and reads answers aloud.
         ("/api/voice/stt", "POST", "/api/voice/stt", "chat"),
         ("/api/voice/tts", "POST", "/api/voice/tts", "chat"),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/suggestions", "chat"),
+        (
+            "/api/dashboard/suggestions/refresh",
+            "POST",
+            "/api/dashboard/suggestions/refresh",
+            "chat",
+        ),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/{entry_id}", ""),
+        ("/api/dashboard/suggestions", "POST", "/api/dashboard/suggestions", ""),
+        ("/api/dashboard/suggestions/refresh", "GET", "/api/dashboard/suggestions/refresh", ""),
         # Exact route template and method only: the admin voice catalog shares
         # the prefix, and the router serves no GET under it.
         ("/api/voice/stt", "GET", "/api/voice/stt", ""),
@@ -225,12 +241,30 @@ def test_learner_settings_write_allowlist(
         ("/api/voice/tts/clone", "POST", "/api/voice/tts/clone", ""),
     ],
 )
-def test_learner_voice_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
+def test_learner_chat_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
     assert _learning_surface_for_path(path, method, route_path=route_path) == expected
     if expected:
         # Without the resolved route template the guard must stay denied:
         # prefix matching alone cannot tell these from admin operations.
         assert _learning_surface_for_path(path, method) == ""
+
+
+def test_reading_only_learner_can_list_workspaces_but_cannot_change_storage(monkeypatch):
+    from deeptutor.api.routers.auth import require_auth, require_learning_surface
+    from deeptutor.multi_user import learning_access
+
+    monkeypatch.setattr(
+        learning_access, "current_learning_policy", lambda: {"allowed_surfaces": ["reading"]}
+    )
+    app = FastAPI(dependencies=[Depends(require_learning_surface)])
+    app.dependency_overrides[require_auth] = lambda: None
+    path = "/api/settings/workspace/registrations"
+    app.add_api_route(path, lambda: {}, methods=["GET", "POST"])
+    app.add_api_route(path + "/system-snapshot", lambda: {}, methods=["GET"])
+    client = TestClient(app)
+    assert client.get(path).status_code == 200
+    assert client.post(path).status_code == 403
+    assert client.get(path + "/system-snapshot").status_code == 403
 
 
 def test_route_template_is_passed_to_surface_guard(monkeypatch) -> None:
@@ -683,8 +717,12 @@ def test_display_presentation_read_allows_chat_and_reading_learners_without_cros
         response = client.get("/api/settings/display", headers=headers[name])
         assert response.status_code == 200, response.text
         assert response.json() == expected[name]
+        # The workspace shell itself: every learning account may read its own
+        # ui block, and nothing else of the settings document.
+        shell = client.get("/api/settings", headers=headers[name])
+        assert shell.status_code == 200, shell.text
+        assert set(shell.json()) == {"ui"}
         for method, path in [
-            ("GET", "/api/settings"),
             ("GET", "/api/settings/network"),
             ("POST", "/api/settings/apply"),
         ]:
@@ -702,11 +740,104 @@ def test_display_presentation_read_keeps_real_auth_and_method_boundary(display_s
     )
     # These methods have no real endpoint. FastAPI returns 405 before a handler
     # dependency runs; the separate guard matrix tests their policy exclusion.
-    for method in ("PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+    for method in ("PUT", "POST", "PATCH", "DELETE", "OPTIONS"):
         assert (
             client.request(method, "/api/settings/display", headers=headers["bob"]).status_code
             == 405
         )
+    # FastAPI 0.169+ routes HEAD to the GET endpoint, where the guard refuses it.
+    assert client.head("/api/settings/display", headers=headers["bob"]).status_code in {403, 405}
+
+
+@pytest.mark.parametrize("surfaces", [["chat"], ["reading"]])
+@pytest.mark.parametrize(
+    "method,path,route_path",
+    [
+        # The workspace shell reads belong to no learning surface, so an
+        # account with either surface can still load its workspace.
+        ("GET", "/api/settings", "/api/settings"),
+        ("GET", "/api/settings/draft", "/api/settings/draft"),
+        ("GET", "/api/system/status", "/api/system/status"),
+    ],
+)
+def test_learner_shell_reads_are_admitted_for_every_surface(
+    monkeypatch, surfaces, method, path, route_path
+):
+    """#: a fresh learning account could not load its workspace at all.
+
+    Every mount reads GET /api/settings and /api/system/status; both denied
+    learners by default, so the shell reported "Settings fetch failed: HTTP
+    403" instead of rendering.
+    """
+    import asyncio
+    from types import SimpleNamespace
+
+    from deeptutor.api.routers import auth
+    from deeptutor.multi_user import learning_access
+
+    def deny_ungranted(surface):
+        raise PermissionError("Not a granted learning surface")
+
+    monkeypatch.setattr(learning_access, "assert_learning_surface", deny_ungranted)
+    monkeypatch.setattr(
+        learning_access,
+        "learning_surface_allowed",
+        lambda surface: surface in surfaces,
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "route": SimpleNamespace(path=route_path),
+        }
+    )
+    assert asyncio.run(auth.require_learning_surface(request, None)) is None
+
+
+@pytest.mark.parametrize(
+    "method,path,route_path",
+    [
+        # Same prefixes, wider matches: none of these may ride along.
+        ("GET", "/api/settings/display-extra", "/api/settings/display-extra"),
+        ("GET", "/api/settings/network", "/api/settings/network"),
+        ("GET", "/api/settings/connections", "/api/settings/connections"),
+        ("PUT", "/api/settings", "/api/settings"),
+        ("POST", "/api/settings/apply", "/api/settings/apply"),
+        ("GET", "/api/system/runtime", "/api/system/runtime"),
+        ("POST", "/api/system/status", "/api/system/status"),
+        # An unresolved route template must not admit the raw path either.
+        ("GET", "/api/settings", None),
+    ],
+)
+def test_learner_shell_reads_stay_exactly_bounded(monkeypatch, method, path, route_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers import auth
+    from deeptutor.multi_user import learning_access
+
+    def deny_ungranted(surface):
+        assert surface == ""
+        raise PermissionError("Not a granted learning surface")
+
+    monkeypatch.setattr(learning_access, "assert_learning_surface", deny_ungranted)
+    monkeypatch.setattr(learning_access, "learning_surface_allowed", lambda surface: False)
+    request = Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [],
+            "route": SimpleNamespace(path=route_path),
+        }
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(auth.require_learning_surface(request, None))
+    assert error.value.status_code == 403
 
 
 def test_mastery_question_bank_setting_is_private_to_each_account(display_settings_http):

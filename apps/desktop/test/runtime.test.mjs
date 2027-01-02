@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { localURL, externalURL, validateConfig } from '../src/config.mjs';
-import { canonicalManifest, verifyManifest, installBundle, sha256, newerRuntime, startupRuntime } from '../src/bundles.mjs';
+import { canonicalManifest, verifyManifest, installBundle, renameWithRetry, sha256, newerRuntime, startupRuntime } from '../src/bundles.mjs';
 import { runtimeLayout, systemTar } from '../src/platform.mjs';
 import { ProcessGroup, availablePort, probe, waitReady, withinTime } from '../src/processes.mjs';
 import { SourceRuntime, stageBundledWeb } from '../src/runtime.mjs';
@@ -77,6 +77,47 @@ test('boot keeps the saved core unless the app ships a newer signed one that has
   const interrupted = { phase: 'recovered', previous: saved, candidate: seed };
   assert.equal(startupRuntime({ saved, seed, transaction: interrupted, publicKey }).upgrade, true);
   assert.throws(() => startupRuntime({ saved: { ...saved, runtimeId: '../outside' }, seed, publicKey }));
+});
+
+test('an installed core is moved into place once a transient Windows lock is released', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    if (calls < 3) {
+      const code = calls === 1 ? 'EPERM' : 'EBUSY';
+      throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+    }
+  };
+  await renameWithRetry('staging', 'destination', { move, wait: async delay => { waits.push(delay); } });
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [100, 250]);
+});
+
+test('a rename failure that is not a sharing or access error is not retried', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    throw Object.assign(new Error('ENOENT: no such file or directory, rename'), { code: 'ENOENT' });
+  };
+  await assert.rejects(renameWithRetry('staging', 'destination', { move, wait: async delay => { waits.push(delay); } }), { code: 'ENOENT' });
+  assert.equal(calls, 1);
+  assert.deepEqual(waits, []);
+});
+
+test('a rename that stays locked fails with the last error after the retry budget', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    throw Object.assign(new Error(`EPERM ${calls}`), { code: 'EPERM' });
+  };
+  await assert.rejects(renameWithRetry('staging', 'destination', {
+    move, wait: async delay => { waits.push(delay); }, delays: [1, 2],
+  }), /EPERM 3/);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [1, 2]);
 });
 
 test('occupied ports are left alone and an available port is chosen', async t => {
@@ -220,6 +261,34 @@ test('a page load that never settles fails after its deadline', async () => {
   await assert.rejects(withinTime(failing, 20, 'page did not load'), /page did not load/);
   late(new Error('ERR_FAILED'));
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test('bundled initialization and backend ignore user-site Python packages', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'Open DeepTutor test '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, 'core');
+  const webPath = path.join(root, 'web');
+  await mkdir(path.join(sourcePath, 'deeptutor_cli'), { recursive: true });
+  await writeFile(path.join(sourcePath, 'deeptutor_cli/main.py'), '');
+  await mkdir(path.join(webPath, '.next'), { recursive: true });
+  await writeFile(path.join(webPath, 'server.js'), '');
+
+  const runtime = new SourceRuntime();
+  const calls = [];
+  runtime.group.run = async (_command, args) => { calls.push(args); };
+  runtime.group.spawn = (_command, args) => {
+    calls.push(args);
+    throw new Error('stop before launching the backend');
+  };
+  await runtime.start({
+    schemaVersion: 1, mode: 'bundled', sourcePath, webPath,
+    pythonPath: process.execPath, nodePath: process.execPath, runtimeHome: path.join(root, 'data'),
+  }, path.join(root, 'cache'));
+
+  assert.deepEqual(calls.map(args => args.slice(0, 4)), [
+    ['-s', '-m', 'deeptutor_cli.main', 'init'],
+    ['-s', '-m', 'deeptutor_cli.main', 'serve'],
+  ]);
 });
 
 test('public placeholders are patched in a cache, preserving immutable bundle', async t => {

@@ -1,110 +1,91 @@
-type Segment = {
-  source: AudioBufferSourceNode
-  buffer: AudioBuffer
-  start: number
-  offset: number
+function waitForEvent(target: EventTarget, name: string, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      target.removeEventListener(name, complete)
+      signal.removeEventListener('abort', cancel)
+    }
+    const complete = () => { cleanup(); resolve() }
+    const cancel = () => { cleanup(); reject(signal.reason) }
+    if (signal.aborted) return cancel()
+    target.addEventListener(name, complete, { once: true })
+    signal.addEventListener('abort', cancel, { once: true })
+  })
 }
 
-/** Schedules the mono PCM16 frames from a single read-aloud response. */
-export class StreamingSpeech {
-  private readonly segments = new Set<Segment>()
-  private nextStart = 0
-  private drained?: () => void
-  private reader?: ReadableStreamDefaultReader<Uint8Array>
-  private stopped = false
-
-  constructor(
-    private readonly context: AudioContext,
-    private readonly ready: Promise<boolean>,
-    private rate: number,
-  ) {}
-
-  private schedule(buffer: AudioBuffer, offset = 0) {
-    const source = this.context.createBufferSource()
-    source.buffer = buffer
-    source.connect(this.context.destination)
-    source.playbackRate.value = this.rate
-    const start = Math.max(this.nextStart, this.context.currentTime + 0.08)
-    const segment = { source, buffer, start, offset }
-    this.segments.add(segment)
-    source.onended = () => {
-      this.segments.delete(segment)
-      if (!this.segments.size) this.drained?.()
-    }
-    source.start(start, offset)
-    this.nextStart = start + (buffer.duration - offset) / this.rate
+async function appendAudio(
+  buffer: SourceBuffer, bytes: Uint8Array<ArrayBuffer>, currentTime: number, signal: AbortSignal,
+) {
+  try {
+    buffer.appendBuffer(bytes)
+  } catch (error) {
+    // A long reply can fill a mobile browser's buffer. Evict audio already heard.
+    const before = currentTime - 1
+    if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError' ||
+        !buffer.buffered.length || before <= buffer.buffered.start(0)) throw error
+    buffer.remove(buffer.buffered.start(0), before)
+    await waitForEvent(buffer, 'updateend', signal)
+    buffer.appendBuffer(bytes)
   }
+  await waitForEvent(buffer, 'updateend', signal)
+}
 
-  setPlaybackRate(rate: number) {
-    if (!Number.isFinite(rate) || rate <= 0 || rate === this.rate) return
-    const now = this.context.currentTime
-    const previousRate = this.rate
-    this.rate = rate
-    this.nextStart = now
-    for (const segment of Array.from(this.segments)) {
-      this.segments.delete(segment)
-      segment.source.onended = null
-      segment.source.stop()
-      const offset = segment.offset + Math.max(0, now - segment.start) * previousRate
-      if (offset < segment.buffer.duration) this.schedule(segment.buffer, offset)
-    }
-    if (!this.segments.size) this.drained?.()
-  }
-
-  async play(body: ReadableStream<Uint8Array>, onStart: () => void) {
-    if (!(await this.ready) || this.stopped) throw new Error('Audio context unavailable')
-    const reader = body.getReader()
-    this.reader = reader
+/** Append provider MP3 frames to the same native element used for file playback. */
+export async function playStreamingSpeech(
+  audio: HTMLAudioElement, source: MediaSource, body: ReadableStream<Uint8Array>,
+  controller: AbortController, onStart: () => void,
+) {
+  const signal = controller.signal
+  const reader = body.getReader()
+  const url = URL.createObjectURL(source)
+  const fail = () => controller.abort(new Error('Speech audio could not be decoded'))
+  const cancelRead = () => { void reader.cancel().catch(() => {}) }
+  let buffer: SourceBuffer | undefined
+  signal.addEventListener('abort', cancelRead)
+  audio.addEventListener('error', fail)
+  try {
+    audio.preload = 'auto'
+    audio.disableRemotePlayback = true // Required for ManagedMediaSource on iOS.
+    audio.src = url
+    audio.addEventListener('playing', onStart, { once: true })
+    void audio.play().catch(error => controller.abort(error))
+    if (source.readyState !== 'open') await waitForEvent(source, 'sourceopen', signal)
+    buffer = source.addSourceBuffer('audio/mpeg')
+    buffer.addEventListener('error', fail)
     const decoder = new TextDecoder()
     let pending = ''
-    let started = false
     let complete = false
-    try {
-      while (!this.stopped) {
-        const packet = await reader.read()
-        if (this.stopped) return
-        pending += decoder.decode(packet.value, { stream: !packet.done })
-        const lines = pending.split('\n')
-        pending = lines.pop()!
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const event = JSON.parse(line)
-          if (event.error) throw new Error('Speech synthesis failed')
-          if (event.done === true) {
-            complete = true
-            continue
-          }
-          if (complete || !event.pcm || event.sample_rate !== 24000) throw new Error('Invalid speech frame')
-          const pcm = Uint8Array.from(atob(event.pcm), char => char.charCodeAt(0))
-          if (!pcm.length || pcm.length % 2) throw new Error('Incomplete PCM sample')
-          const buffer = this.context.createBuffer(1, pcm.length / 2, event.sample_rate)
-          const samples = buffer.getChannelData(0)
-          const view = new DataView(pcm.buffer)
-          for (let i = 0; i < samples.length; i++) {
-            samples[i] = view.getInt16(i * 2, true) / 32768
-          }
-          this.schedule(buffer)
-          if (!started) {
-            started = true
-            onStart()
-          }
+    while (true) {
+      const packet = await reader.read()
+      signal.throwIfAborted()
+      pending += decoder.decode(packet.value, { stream: !packet.done })
+      const lines = pending.split('\n')
+      pending = lines.pop()!
+      for (const line of lines) {
+        if (!line.trim()) continue
+        const event = JSON.parse(line)
+        if (event.error || complete) throw new Error('Invalid speech stream')
+        if (event.done === true) {
+          complete = true
+          continue
         }
-        if (packet.done) break
+        if (typeof event.mp3 !== 'string' || !event.mp3) throw new Error('Missing audio data')
+        const bytes = Uint8Array.from(atob(event.mp3), char => char.charCodeAt(0))
+        await appendAudio(buffer, bytes, audio.currentTime, signal)
       }
-      if (!started || !complete || pending.trim()) throw new Error('Incomplete speech stream')
-      if (this.segments.size) await new Promise<void>(resolve => { this.drained = resolve })
-    } finally {
-      reader.releaseLock()
-      this.reader = undefined
+      if (packet.done) break
     }
-  }
-
-  stop() {
-    if (this.stopped) return
-    this.stopped = true
-    void this.reader?.cancel().catch(() => {})
-    this.drained?.()
-    this.segments.clear()
-    void this.context.close().catch(() => {})
+    if (!complete || pending.trim() || !buffer.buffered.length) throw new Error('Incomplete speech stream')
+    source.endOfStream()
+    if (!audio.ended) await waitForEvent(audio, 'ended', signal)
+  } finally {
+    signal.removeEventListener('abort', cancelRead)
+    audio.removeEventListener('error', fail)
+    audio.removeEventListener('playing', onStart)
+    buffer?.removeEventListener('error', fail)
+    reader.releaseLock()
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    URL.revokeObjectURL(url)
   }
 }

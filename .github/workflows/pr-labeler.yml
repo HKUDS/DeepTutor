@@ -6,7 +6,8 @@ on:
 
 concurrency:
   group: pr-labeler-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  # A review request only updates routing and must not replace a pending label run.
+  queue: max
 
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout trusted labeler script from default branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false

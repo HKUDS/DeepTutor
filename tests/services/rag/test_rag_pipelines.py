@@ -295,10 +295,21 @@ async def test_smart_retrieve_aggregates_passages_with_query_hints(
 ) -> None:
     service, pipeline = fake_service
     pipeline.search_result = {"answer": "PASSAGE", "content": "PASSAGE", "provider": "x"}
+    second_completed = asyncio.Event()
+    original_search = pipeline.search
+
+    async def search_out_of_order(query, kb_name, **kwargs):
+        if query == "q1":
+            await asyncio.wait_for(second_completed.wait(), timeout=5)
+        result = await original_search(query, kb_name, **kwargs)
+        if query == "q2":
+            second_completed.set()
+        return result
 
     async def _fake_aggregate(_self, _ctx, passages):
         return "AGG:" + "|".join(passages)
 
+    monkeypatch.setattr(pipeline, "search", search_out_of_order)
     monkeypatch.setattr(SmartRetriever, "_aggregate", _fake_aggregate, raising=True)
 
     out = await service.smart_retrieve(
@@ -308,9 +319,9 @@ async def test_smart_retrieve_aggregates_passages_with_query_hints(
     )
     assert out["answer"].startswith("AGG:")
     assert out["answer"].count("PASSAGE") == 2
-    assert len(out["sources"]) == 2
     queries = [c["query"] for c in pipeline.calls if c["op"] == "search"]
-    assert queries == ["q1", "q2"]
+    assert queries == ["q2", "q1"]
+    assert [source["query"] for source in out["sources"]] == ["q1", "q2"]
 
 
 @pytest.mark.asyncio

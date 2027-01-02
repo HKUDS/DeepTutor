@@ -84,6 +84,7 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { isChatFileLink, isChatVideoLessonLink } from "@/lib/chat-file-link";
 import { filenameFromDisposition } from "@/lib/content-disposition";
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
+import { audioMimeForAttachment } from "@/features/chat/messages/attachment-media";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import Tooltip from "@/shared/ui/Tooltip";
 import { normalizeSelectedText } from "@/lib/selection-text";
@@ -110,6 +111,9 @@ const ImagePreview = dynamic(
 const VideoPreview = dynamic(
   () => import("@/components/chat/preview/previewers/VideoPreview"),
 );
+const AudioPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/AudioPreview"),
+);
 const VideoLessonFrame = dynamic(
   () => import("@/components/video-lesson/VideoLessonViewer").then((mod) => mod.VideoLessonFrame),
 );
@@ -118,6 +122,9 @@ const SvgPreview = dynamic(
 );
 const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
+);
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
 );
 const TextPreview = dynamic(
   () => import("@/components/chat/preview/previewers/TextPreview"),
@@ -497,7 +504,9 @@ function hostnameFor(url: string): string {
 function attachmentToPreviewSource(a: MessageAttachment): FilePreviewSource {
   return {
     filename: a.filename || "",
-    mimeType: a.mime_type,
+    // Match the inline chat player, which also recognises audio sent with a
+    // generic MIME type or without a filename.
+    mimeType: audioMimeForAttachment(a) ?? a.mime_type,
     type: a.type,
     url: a.url,
     base64: a.base64,
@@ -1901,8 +1910,12 @@ const PreviewBody = memo(function PreviewBody({
       return <ImagePreview url={previewUrl} filename={filename} />;
     case "video":
       return <VideoPreview url={previewUrl} filename={filename} />;
+    case "audio":
+      return <AudioPreview url={previewUrl} filename={filename} />;
     case "svg":
       return <SvgPreview url={previewUrl} filename={filename} />;
+    case "html":
+      return <HtmlPreview url={previewUrl} filename={filename} />;
     case "markdown":
       return (
         <div className="h-full overflow-y-auto">

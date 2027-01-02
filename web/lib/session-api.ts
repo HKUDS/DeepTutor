@@ -1,11 +1,12 @@
 import type { BranchSelections, MessageId } from "./message-branches";
 import { clearFailedSubmission } from "@/lib/failed-submissions";
+import { clearResearchMarkers } from "@/lib/research-submissions";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
-import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "@/shared/auth/return-url";
 
 /** Fail closed when the configured backend cannot fence an uncertain send. */
 export async function supportsSubmissionReplacement(): Promise<boolean> {
@@ -104,6 +105,7 @@ export interface SessionPreferences {
   llm_selection?: LLMSelection | null;
   /** Persistent mastery state associated with this conversation. */
   mastery_path_id?: string;
+  former_mastery_path_id?: string;
   /** "outline" | "study" | "review" — what this mastery conversation is for. */
   mastery_session_mode?: string;
   /** Note page a notebook companion conversation is held beside. */
@@ -169,6 +171,7 @@ export interface SessionSummary {
   status?:
     "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
   active_turn_id?: string;
+  deleted_at?: number | null;
   preferences?: SessionPreferences;
 }
 
@@ -229,8 +232,12 @@ export interface QuizResultItem {
   result?: "correct" | "incorrect" | "partial" | "ungraded";
 }
 
-async function expectJson<T>(response: Response): Promise<T> {
-  if (response.status === 401 && typeof window !== "undefined") {
+export async function expectJson<T>(response: Response): Promise<T> {
+  if (
+    response.status === 401 &&
+    typeof window !== "undefined" &&
+    !isAuthPage(window.location.pathname)
+  ) {
     window.location.href = loginHref(browserReturnPath(window.location));
     return new Promise(() => {});
   }
@@ -503,6 +510,7 @@ export async function deleteSession(sessionId: string, workspaceId?: string): Pr
   const data = await expectJson<{ deleted: boolean }>(response);
   if (!data.deleted) throw new Error("Session was not deleted");
   clearFailedSubmission(sessionId);
+  clearResearchMarkers(sessionId);
   invalidateClientCache("sessions:");
   notifySessionsChanged();
 }

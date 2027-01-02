@@ -193,7 +193,7 @@ async def _exclusive_path_mutation(
             ),
         ) from exc
     try:
-        yield
+        yield operation_id
     finally:
         await asyncio.to_thread(
             store.release_path_lease,
@@ -264,6 +264,10 @@ class PathReviewStrategyRequest(BaseModel):
 
 class TopicFolderRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=MAX_TOPIC_FOLDER_NAME_LEN)
+
+
+class PinTopicRequest(BaseModel):
+    pinned: bool = Field(strict=True)
 
 
 class MoveTopicFolderRequest(BaseModel):
@@ -340,6 +344,12 @@ class DeferObjectiveRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class ResumeObjectiveRequest(BaseModel):
+    """``deferred_at`` from the objective report names the deferral to clear."""
+
+    deferred_at: float = Field(..., allow_inf_nan=False)
+
+
 class PrerequisiteCheckRequest(BaseModel):
     action: Literal["start", "resume", "return", "cancel"]
     request_id: str = Field(min_length=1, max_length=96)
@@ -406,12 +416,23 @@ def _relation_refs(
 
 
 def _review_queue(progress, *, now: float | None = None) -> list[dict]:
+    from deeptutor.learning.review_advice import (
+        recommended_due_review_ranks,
+        repeated_failure_candidates,
+    )
     from deeptutor.learning.review_strategy import scheduler_for_progress
     from deeptutor.learning.scheduler import review_sort_key
 
     moment = time.time() if now is None else now
     scheduler = scheduler_for_progress(progress)
     names = {kp.id: kp.name for module in progress.modules for kp in module.knowledge_points}
+    tasks = learning_policy.reviewable_tasks(progress)
+    failures = repeated_failure_candidates(progress)
+    ranks = recommended_due_review_ranks(
+        [task for task in tasks if task.knowledge_point_id not in progress.deferred_objectives],
+        failures,
+        now=moment,
+    )
     return [
         {
             "id": task.id,
@@ -437,9 +458,13 @@ def _review_queue(progress, *, now: float | None = None) -> list[dict]:
                     for error in progress.error_records
                 )
             ),
+            "repeated_independent_failures": failures.get(task.knowledge_point_id, {}).get(
+                "count", 0
+            ),
+            "recommended_rank": ranks.get(task.id),
         }
         for task in sorted(
-            learning_policy.reviewable_tasks(progress),
+            tasks,
             key=lambda item: review_sort_key(item, now=moment),
         )
     ]
@@ -1060,6 +1085,15 @@ async def delete_topic_folder(folder_id: str):
     return {"deleted": True}
 
 
+@router.put("/topics/{path_id}/pin")
+async def set_topic_pinned(path_id: str, body: PinTopicRequest):
+    """Pin or unpin a topic in the current workspace's atlas."""
+    _validate_book_id(path_id)
+    if not await asyncio.to_thread(LearningStore().set_topic_pinned, path_id, body.pinned):
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    return {"pinned": body.pinned}
+
+
 @router.put("/topics/{path_id}/folder")
 async def move_topic_to_folder(path_id: str, body: MoveTopicFolderRequest):
     _validate_book_id(path_id)
@@ -1244,6 +1278,44 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
             )
         except MasteryInteractionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+    deferral = progress.deferred_objectives.get(kp_id)
+    payload: dict[str, object] = {
+        "status": "ok",
+        "path_revision": progress.version,
+        "map": learning_policy.map_summary(progress),
+    }
+    if deferral is not None:
+        payload["deferred_at"] = deferral.created_at
+    return payload
+
+
+@router.post("/topics/{path_id}/objectives/{kp_id}/resume")
+async def resume_learner_objective(path_id: str, kp_id: str, body: ResumeObjectiveRequest):
+    """Clear one deferral so the objective returns to the normal order."""
+    from deeptutor.learning.service import DeferralChangedError, MasteryInteractionError
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None or learning_policy.find_knowledge_point(progress, kp_id)[0] is None:
+        raise HTTPException(status_code=404, detail="Objective not found")
+    deferral = progress.deferred_objectives.get(kp_id)
+    service = LearningService(store)
+    try:
+        if deferral is None or deferral.created_at != body.deferred_at:
+            # Nothing can be cleared, so do not interrupt an active lesson.
+            progress = await asyncio.to_thread(
+                service.resume_objective, path_id, kp_id, deferred_at=body.deferred_at
+            )
+        else:
+            async with _exclusive_path_mutation(path_id, create_unbound_path=False):
+                progress = await asyncio.to_thread(
+                    service.resume_objective, path_id, kp_id, deferred_at=body.deferred_at
+                )
+    except DeferralChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (KeyError, MasteryInteractionError) as exc:
+        raise HTTPException(status_code=404, detail="Objective not found") from exc
     return {
         "status": "ok",
         "path_revision": progress.version,
@@ -1260,7 +1332,7 @@ class ModuleCheckActionRequest(BaseModel):
     action: Literal["resume", "pause", "finish", "cancel"]
 
 
-async def _ensure_module_check_session(store, path_id: str, run) -> None:
+async def _ensure_module_check_session(store, path_id: str, run, *, lease_turn_id: str) -> None:
     from deeptutor.services.session import get_session_store
 
     sessions = get_session_store()
@@ -1282,7 +1354,9 @@ async def _ensure_module_check_session(store, path_id: str, run) -> None:
         },
     ):
         raise HTTPException(status_code=409, detail="The module check session could not be opened")
-    await asyncio.to_thread(store.bind_session, path_id, run.session_id)
+    await asyncio.to_thread(
+        store.bind_session, path_id, run.session_id, lease_turn_id=lease_turn_id
+    )
 
 
 @router.post("/topics/{path_id}/modules/{module_id}/checks")
@@ -1296,13 +1370,15 @@ async def create_module_check(path_id: str, module_id: str, body: ModuleCheckSta
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+    async with _exclusive_path_mutation(
+        path_id, create_unbound_path=False, cancel_turn=False
+    ) as lease_turn_id:
         try:
             progress, run = await asyncio.to_thread(
                 start_check, store, path_id, module_id, body.request_id, body.objective_ids
             )
             if current_status(progress, run) == "in_progress":
-                await _ensure_module_check_session(store, path_id, run)
+                await _ensure_module_check_session(store, path_id, run, lease_turn_id=lease_turn_id)
         except ModuleCheckError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     return project_check(progress, run)
@@ -1351,13 +1427,15 @@ async def update_module_check(path_id: str, run_id: str, body: ModuleCheckAction
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+    async with _exclusive_path_mutation(
+        path_id, create_unbound_path=False, cancel_turn=False
+    ) as lease_turn_id:
         try:
             progress, run = await asyncio.to_thread(
                 change_check, store, path_id, run_id, body.action
             )
             if body.action == "resume":
-                await _ensure_module_check_session(store, path_id, run)
+                await _ensure_module_check_session(store, path_id, run, lease_turn_id=lease_turn_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Module check not found") from exc
         except ModuleCheckError as exc:
@@ -1718,6 +1796,9 @@ async def get_objective_report(book_id: str, kp_id: str):
         raise HTTPException(status_code=404, detail="Objective not found")
 
     from deeptutor.learning.pending import public_pending_question
+    from deeptutor.learning.review_advice import repeated_failure_candidates
+
+    report["repeated_failure_candidate"] = repeated_failure_candidates(progress).get(kp_id)
 
     interactions = await asyncio.to_thread(store.list_interactions, book_id)
     prompts = {
@@ -1835,9 +1916,9 @@ async def rename_progress(book_id: str, body: RenamePathRequest):
 async def delete_progress(book_id: str):
     _validate_book_id(book_id)
     store = LearningStore()
-    if not await asyncio.to_thread(store.exists, book_id):
+    if await asyncio.to_thread(store.load, book_id) is None:
         raise HTTPException(status_code=404, detail="Progress not found")
-    async with _exclusive_path_mutation(book_id):
+    async with _exclusive_path_mutation(book_id, create_unbound_path=False):
         await asyncio.to_thread(store.delete, book_id)
     return {"status": "ok"}
 
@@ -1902,6 +1983,10 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
         }
         for r in body.records[:20]
     ]
+    return await _generate_modules(book_id, records_data)
+
+
+async def _generate_modules(book_id: str, records_data: list[dict[str, str]]) -> dict:
     records_json = json.dumps(records_data, ensure_ascii=False)
     from deeptutor.services.llm import complete
 
@@ -1968,13 +2053,18 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
 @router.post("/progress/{book_id}/generate-from-reading")
 async def generate_from_reading(book_id: str, body: GenerateFromReadingRequest):
     """Create a mastery curriculum from a private reading workspace."""
+    from deeptutor.config.settings import limits
     from deeptutor.reading.knowledge_capture import mastery_source_records
 
+    _validate_book_id(book_id)
+    caps = limits.topic_generation
     try:
         records = await asyncio.to_thread(
             mastery_source_records,
             body.workspace_id,
             material_ids=body.material_ids,
+            max_chars_per_material=caps.max_source_excerpt,
+            max_total_chars=caps.max_source_total,
         )
     except Exception as exc:
         from deeptutor.reading import ReadingError
@@ -1982,10 +2072,12 @@ async def generate_from_reading(book_id: str, body: GenerateFromReadingRequest):
         if isinstance(exc, ReadingError):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         raise
-    return await generate_from_notebook(
-        book_id,
-        GenerateFromNotebookRequest(
-            notebook_id=f"reading:{body.workspace_id}",
-            records=[NotebookRecordInput(**record) for record in records],
-        ),
-    )
+    records_data = [
+        {
+            "type": html.escape(record["type"][:50], quote=False),
+            "title": html.escape(record["title"][:200], quote=False),
+            "output": html.escape(record["output"][: caps.max_source_excerpt], quote=False),
+        }
+        for record in records
+    ]
+    return await _generate_modules(book_id, records_data)

@@ -351,3 +351,59 @@ def test_a_malformed_partner_group_reference_says_so():
     )
     assert materials.materials[0].available is False
     assert "malformed" in materials.materials[0].note
+
+
+@pytest.mark.parametrize("limit", [0, -1, -10])
+def test_clip_returns_empty_for_non_positive_limit(limit: int) -> None:
+    from deeptutor.learning.topic_materials import _clip
+
+    assert _clip("hello world", limit) == ""
+
+
+def test_budget_never_goes_negative_after_oversized_material(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.learning import topic_materials as tm
+
+    monkeypatch.setattr(tm.limits.topic_materials, "max_total_chars", 10)
+    seen_budgets: list[int] = []
+
+    def _fake_load(source_id: str, label: str, budget: int) -> tm.TopicMaterial:
+        seen_budgets.append(budget)
+        return tm.TopicMaterial(sid=f"bk-{source_id}", kind="book", name=label, full_text="x" * 20)
+
+    monkeypatch.setattr(tm, "_load_notebook_material", _fake_load)
+    tm.build_topic_materials(
+        [
+            _source(TopicSourceKind.NOTEBOOK, "nb_1", "First", position=0),
+            _source(TopicSourceKind.NOTEBOOK, "nb_2", "Second", position=1),
+        ]
+    )
+    assert seen_budgets == [10, 0]
+
+
+def test_book_cap_does_not_consume_other_books_budget(two_chapter_book, monkeypatch):
+    from deeptutor.config.settings import limits
+
+    monkeypatch.setattr(limits.topic_materials, "max_book_chars", 5)
+    material = build_topic_materials(
+        [_source(TopicSourceKind.BOOK, key, key) for key in ("bk_1", "bk_2")]
+    )
+    assert [bool(row.full_text) for row in material.materials] == [True, False, True, False]
+
+
+@pytest.mark.asyncio
+async def test_book_inputs_honor_source_limits(two_chapter_book, monkeypatch):
+    from deeptutor.book.inputs import build_book_inputs
+    from deeptutor.config.settings import limits
+
+    monkeypatch.setattr(limits.book_inputs, "max_source_refs", 1)
+    monkeypatch.setattr(limits.book_inputs, "max_source_chars", 9)
+    book, _ = await build_book_inputs(
+        user_intent="test",
+        source_refs=[
+            _source(TopicSourceKind.BOOK, "bk_1", "Agentic RAG").model_dump(),
+            {"kind": "invalid"},
+        ],
+    )
+    assert len(book.source_context) == 9

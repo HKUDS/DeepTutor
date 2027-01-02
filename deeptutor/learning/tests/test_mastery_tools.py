@@ -540,6 +540,56 @@ async def test_wrong_answer_does_not_master(path_id):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("example_index", [0, 1])
+async def test_model_visible_quiz_examples_save_and_grade(path_id, session_store, example_index):
+    tool = MasteryQuizTool()
+    description = next(
+        parameter.description
+        for parameter in tool.get_definition().parameters
+        if parameter.name == "question"
+    )
+    assert "real line breaks after the tool-call JSON is parsed" in description
+    examples = [
+        json.loads(line) for line in description.splitlines() if line.startswith('{"question":')
+    ]
+    assert [example["question"] for example in examples] == [
+        'What does this print?\n\n```python\nif True:\n    print("a\\nb")\n```',
+        r"In a Python string, what does `\n` represent?",
+    ]
+
+    session = await session_store.create_session(title="Mastery Session")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    args = examples[example_index]
+    quiz = await tool.execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        knowledge_point_id=status["next"]["knowledge_point_id"],
+        expected_answer="a line break",
+        options=[
+            {"label": "A", "body": "a line break"},
+            {"label": "B", "body": "a space"},
+        ],
+        question_type="choice",
+        **args,
+    )
+    assert quiz.success, quiz.content
+    assert posed_card(quiz)["prompt"] == args["question"]
+
+    grade = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        answer="a line break",
+    )
+    assert grade.success, grade.content
+    assert json.loads(grade.content)["is_correct"] is True
+    entries = (await session_store.list_notebook_entries())["items"]
+    assert [(entry["question"], entry["is_correct"]) for entry in entries] == [
+        (args["question"], True),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_grade_syncs_mastery_attempt_to_question_bank(path_id, session_store):
     session = await session_store.create_session(title="Mastery Session")
     await _build_basic(path_id)
@@ -2063,7 +2113,7 @@ async def test_late_correction_sync_cannot_override_newer_void(path_id, session_
     release = asyncio.Event()
 
     async def delay_correct(record):
-        if record.result == "correct" and record.attempt_id.startswith("mastery-repair:"):
+        if record.result == "correct" and record.repair_revision > 0:
             started.set()
             await release.wait()
         return await real_record(record)
@@ -2921,3 +2971,79 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     assert refused.success is False
     assert "already answered correctly" in refused.content
     assert store.load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revise", [False, True])
+async def test_new_session_after_reviewed_open_reply(path_id, session_store, revise):
+    from deeptutor.learning.service import LearningService
+
+    old_session = (await session_store.create_session(title="Original practice"))["id"]
+    new_session = (await session_store.create_session(title="Fresh practice"))["id"]
+    await _build_basic(path_id)
+    status = await MasteryStatusTool().execute(_mastery_path_id=path_id)
+    kp = json.loads(status.content)["next"]["knowledge_point_id"]
+    args = {"_mastery_path_id": path_id, "knowledge_point_id": kp, "question_type": "open"}
+    old_card = await MasteryQuizTool().execute(
+        **args,
+        _session_id=old_session,
+        question="How do plants make food?",
+        expected_answer="photosynthesis",
+    )
+    old_id = posed_card(old_card)["question_id"]
+    reply = "Please explain the task first."
+    service = LearningService()
+    service.record_question_answer(path_id, reply, interaction_id=old_id, session_id=old_session)
+    graded = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=old_session,
+        question_id=old_id,
+        _learner_message=reply,
+    )
+    assert graded.success and json.loads(graded.content)["is_correct"] is None
+    if revise:
+        service.record_question_answer(
+            path_id,
+            "photosynthesis",
+            interaction_id=old_id,
+            session_id=old_session,
+            supplements_previous_answer=False,
+        )
+    store = service.store
+    before = store.get_interaction(path_id, old_id)
+    attempts = store.load(path_id).quiz_attempts
+    fresh = await MasteryQuizTool().execute(
+        **args,
+        _session_id=new_session,
+        question="What gas do leaves take in?",
+        expected_answer="carbon dioxide",
+    )
+    if revise:
+        assert not fresh.success and "committed answers" in fresh.content
+        assert store.get_active_interaction(path_id).user_answer == "photosynthesis"
+    else:
+        assert fresh.success, fresh.content
+        assert (
+            store.get_active_interaction(path_id).interaction_id == posed_card(fresh)["question_id"]
+        )
+        archived = store.get_interaction(path_id, old_id)
+        assert archived.status == InteractionStatus.ABANDONED
+        assert archived.user_answer == reply and archived.result == before.result
+    assert store.load(path_id).quiz_attempts == attempts
+
+
+@pytest.mark.asyncio
+async def test_status_omits_empty_visual_requirements(path_id):
+    await _build_basic(path_id)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {}
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    point = progress.modules[0].knowledge_points[0]
+    point.required_visual_tasks = ["identification"]
+    store.save(progress)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {
+        point.id: {"required": ["identification"], "demonstrated": []}
+    }

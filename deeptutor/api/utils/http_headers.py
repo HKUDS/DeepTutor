@@ -6,6 +6,7 @@ users — so they live in one place rather than once per router.
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
 from urllib.parse import quote
 
@@ -31,4 +32,30 @@ def content_disposition(filename: str, *, disposition: str = "inline") -> str:
     return f"{disposition}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
 
 
-__all__ = ["content_disposition"]
+# File types browsers may render as an active document. User-uploaded or
+# generated files with these extensions are served in an opaque, script-free
+# sandbox so a stored HTML/SVG payload cannot run on the app's origin.
+_SANDBOXED_INLINE_SUFFIXES = frozenset(
+    {
+        ".htm",
+        ".html",
+        ".xhtml",
+        ".shtml",
+        ".mht",
+        ".mhtml",
+        ".svg",
+        ".svgz",
+        ".xml",
+    }
+)
+
+
+def inline_file_sandbox_headers(filename: str | Path) -> dict[str, str]:
+    """Headers that keep active inline files away from the app origin."""
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if Path(str(filename)).suffix.lower() in _SANDBOXED_INLINE_SUFFIXES:
+        headers["Content-Security-Policy"] = "sandbox"
+    return headers
+
+
+__all__ = ["content_disposition", "inline_file_sandbox_headers"]

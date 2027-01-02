@@ -13,6 +13,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from deeptutor.services.config.mineru_backends import (
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from deeptutor.services.config.runtime_settings import (
     MINERU_MODE_CLOUD,
     MINERU_MODE_LOCAL,
@@ -61,7 +65,7 @@ class MinerUConfig:
     # (HF_ENDPOINT mirror; "" = the source's official address).
     model_download_source: str = "huggingface"
     model_download_endpoint: str = ""
-    model_version: str = "pipeline"
+    model_version: str = ""
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -80,6 +84,13 @@ class MinerUConfig:
     max_pages_per_part: int = DEFAULT_MAX_PAGES_PER_PART
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "model_version",
+            canonical_mineru_backend(
+                self.mode, self.model_version or default_mineru_backend(self.mode)
+            ),
+        )
         if self.max_pages_per_part > MAX_PAGES_PER_PART_CEILING:
             object.__setattr__(self, "max_pages_per_part", MAX_PAGES_PER_PART_CEILING)
         elif self.max_pages_per_part < 1:
@@ -119,7 +130,10 @@ def resolve_mineru_config() -> MinerUConfig:
         local_cli_path=str(settings.get("local_cli_path") or ""),
         model_download_source=str(settings.get("model_download_source") or "huggingface"),
         model_download_endpoint=str(settings.get("model_download_endpoint") or ""),
-        model_version=str(settings.get("model_version") or "pipeline"),
+        model_version=str(
+            settings.get("model_version")
+            or default_mineru_backend(str(settings.get("mode") or MINERU_MODE_LOCAL))
+        ),
         language=str(settings.get("language") or "auto"),
         enable_formula=bool(settings.get("enable_formula", True)),
         enable_table=bool(settings.get("enable_table", True)),
