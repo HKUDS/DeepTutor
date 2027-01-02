@@ -67,8 +67,8 @@ def _retry_permission_error(operation: Callable[[], T], *, max_retries: int) -> 
     raise ValueError("max_retries must be at least 1")
 
 
-def _atomic_replace(src: Path, dst: Path, *, max_retries: int = 5) -> None:
-    """Replace *dst* with *src*, retrying on transient ``PermissionError``."""
+def atomic_replace(src: Path, dst: Path, *, max_retries: int = 5) -> None:
+    """Replace *dst* with *src* in one step, retrying on transient ``PermissionError``."""
     _retry_permission_error(lambda: src.replace(dst), max_retries=max_retries)
 
 
@@ -102,7 +102,7 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             _sync_to_disk(handle, path)
-        _atomic_replace(temporary_path, path)
+        atomic_replace(temporary_path, path)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
@@ -124,10 +124,10 @@ def atomic_write_text(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             _sync_to_disk(handle, path)
-        _atomic_replace(temporary_path, path)
+        atomic_replace(temporary_path, path)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
 
 
-__all__ = ["atomic_write_json", "atomic_write_text", "read_text"]
+__all__ = ["atomic_replace", "atomic_write_json", "atomic_write_text", "read_text"]

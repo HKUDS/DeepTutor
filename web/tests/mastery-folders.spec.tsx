@@ -7,11 +7,14 @@ import { MasteryRequestError, type MasteryFolder, type MasteryTopic } from '@/li
 import { groupByFolder } from '@/lib/mastery-folders'
 import { TopicAtlas } from '@/components/space/learning/TopicAtlas'
 import { CreateTopicWizard } from '@/components/space/learning/CreateTopicWizard'
-import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
+import MasteryPathPage from '@/app/(shell)/(workspace)/learning/mastery/page'
+import { learningLibrary } from '@/lib/learning-library'
+import MasteryTopicPage from '@/app/(shell)/(workspace)/learning/mastery/[pathId]/page'
 
 initI18n('en')
 
 const api = vi.hoisted(() => ({
+  setMasteryTopicPinned: vi.fn(),
   createMasteryFolder: vi.fn(),
   renameMasteryFolder: vi.fn(),
   deleteMasteryFolder: vi.fn(),
@@ -29,9 +32,13 @@ vi.mock('@/lib/learning-api', async original => ({
   fetchMasteryTopicSessions: async () => [],
   fetchMasteryReviewStrategies: async () => ({ strategies: [] }),
 }))
+vi.mock('@/lib/learning-library', async original => ({
+  ...(await original<typeof import('@/lib/learning-library')>()),
+  learningLibrary: vi.fn(),
+}))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ pathId: 'algebra' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: vi.fn().mockReturnValue({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/learning/mastery',
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -152,7 +159,109 @@ describe('groupByFolder', () => {
   })
 })
 
+describe('finding topics in the atlas', () => {
+  const select = (name: string, value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  const search = (value: string) =>
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search topics' }), { target: { value } })
+  const names = (region = 'Active learning topics') =>
+    within(section(region)).getAllByRole('heading', { level: 3 }).map(node => node.textContent)
+
+  it('combines search and status, keeps an empty outline new, and preserves the review queue', () => {
+    const fresh = topic('a', 'Python basics')
+    fresh.map.counts = { total: 0, learning: 0, new: 0, mastered: 0 }
+    const done = topic('b', 'Python loops')
+    done.map.complete = true
+    done.map.counts = { total: 2, learning: 0, new: 0, mastered: 2 }
+    done.metadata.pinned = true
+    const other = topic('c', 'SQL')
+    other.reviews = done.reviews = [{ due: true } as MasteryTopic['reviews'][number]]
+    atlas({ folders: [], topics: [other, fresh, done, topic('d', 'My PYTHON project')] })
+    const review = () => screen.getByRole('link', { name: 'Start review: SQL' })
+    expect(review()).toBeVisible()
+    search('  pYthon  ')
+    select('Status', 'learning')
+    expect(names()).toEqual(['My PYTHON project'])
+    select('Status', 'new')
+    expect(names()).toEqual(['Python basics'])
+    select('Status', 'complete')
+    expect(names()).toEqual(['Python loops'])
+    search('missing')
+    expect(screen.getByText('No matching topics')).toBeVisible()
+    expect(review()).toBeVisible()
+    expect(screen.getByText('2 reviews are due across 2 topics')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(names()).toEqual(['Python loops', 'SQL', 'Python basics', 'My PYTHON project'])
+  })
+
+  it('ranks pins first within each folder and sorts by updated, created, name or mastered fraction', () => {
+    const a = topic('a', 'Alpha', 'f-math')
+    a.map.counts = { total: 10, learning: 0, new: 7, mastered: 3 }
+    const b = topic('b', 'Beta', 'f-math')
+    b.updated_at = 60
+    const c = topic('c', 'Gamma', 'f-math')
+    c.metadata.created_at = 20
+    c.map.counts = { total: 0, learning: 0, new: 0, mastered: 0 }
+    const z = topic('z', 'Zulu', 'f-math')
+    z.metadata.pinned = true
+    atlas({ topics: [a, b, c, z, topic('art', 'Apple', 'f-art')] })
+    expect(names('Math')).toEqual(['Zulu', 'Beta', 'Alpha', 'Gamma'])
+    select('Sort by', 'created')
+    expect(names('Math')).toEqual(['Zulu', 'Gamma', 'Alpha', 'Beta'])
+    select('Sort by', 'name')
+    expect(names('Math')).toEqual(['Zulu', 'Alpha', 'Beta', 'Gamma'])
+    select('Sort by', 'progress')
+    expect(names('Math')).toEqual(['Zulu', 'Beta', 'Alpha', 'Gamma'])
+    expect(names('Art')).toEqual(['Apple'])
+  })
+
+  it('reveals matches in collapsed folders without changing the saved disclosure', () => {
+    atlas()
+    fireEvent.click(within(section('Math')).getByRole('button', { name: /^Math/ }))
+    search('vectors')
+    expect(names('Math')).toEqual(['Vectors'])
+    expect(screen.queryByRole('region', { name: 'Art' })).toBeNull()
+    search('')
+    expect(within(section('Math')).queryByText('Vectors')).toBeNull()
+  })
+
+  it('saves pins in the source workspace and reports failures without changing the card', async () => {
+    const item = topic('a', 'Algebra')
+    item.content_workspace_id = 'school'
+    vi.mocked(learningLibrary).mockResolvedValue({
+      items: [topic('b', 'Biology'), item], unavailable_workspaces: [], can_create: true,
+    })
+    api.fetchMasteryFolders.mockResolvedValue([])
+    api.setMasteryTopicPinned
+      .mockRejectedValueOnce(new Error('Save failed'))
+      .mockResolvedValueOnce({ pinned: true })
+      .mockResolvedValueOnce({ pinned: false })
+    render(<MasteryPathPage />)
+    const button = await screen.findByRole('button', { name: 'Pin Algebra' })
+    fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save failed')
+    expect(names()).toEqual(['Biology', 'Algebra'])
+    fireEvent.click(button)
+    const unpin = await screen.findByRole('button', { name: 'Unpin Algebra' })
+    expect(api.setMasteryTopicPinned).toHaveBeenLastCalledWith('a', true, 'school')
+    expect(names()).toEqual(['Algebra', 'Biology'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(unpin)
+    await waitFor(() => expect(names()).toEqual(['Biology', 'Algebra']))
+    expect(api.setMasteryTopicPinned).toHaveBeenLastCalledWith('a', false, 'school')
+  })
+})
+
 describe('the atlas folders', () => {
+  it('shows folder and global progress without treating an empty folder as complete', () => {
+    atlas()
+    expect(within(section('Math')).getByText('0/1 topics complete')).toBeVisible()
+    expect(within(section('Math')).getByText('1/2 points mastered')).toBeVisible()
+    expect(within(section('Art')).getByText('0/0 topics complete')).toBeVisible()
+    expect(screen.getByText('3/6 points mastered')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Review this folder' })).toBeNull()
+  })
+
   it('groups paths under their folders, shows empty folders, and puts Uncategorized last', () => {
     atlas()
     const sections = within(screen.getByRole('region', { name: 'Active learning topics' })).getAllByRole(
@@ -266,7 +375,7 @@ describe('the atlas folders', () => {
 })
 
 describe('archiving and pausing topics', () => {
-  it('keeps archived topics out of folders while linking directly to their due reviews', async () => {
+  it('keeps archived topics out of folders and the review queue', async () => {
     const archived = topic('vectors', 'Vectors', 'f-math')
     archived.metadata.status = 'archived'
     archived.reviews = [{ due: true }] as MasteryTopic['reviews']
@@ -274,13 +383,11 @@ describe('archiving and pausing topics', () => {
     const changed = vi.fn()
     atlas({ topics: [archived], onFoldersChanged: changed })
     expect(within(section('Math')).queryByRole('link')).toBeNull()
-    const review = screen.getByRole('link', { name: /Start review: Vectors/ })
-    expect(review.getAttribute('href')).toContain('vectors')
-    expect(review.getAttribute('href')).toContain('mode=review')
+    expect(screen.queryByRole('link', { name: /Start review/ })).toBeNull()
     fireEvent.click(screen.getByText(/Archived topics/))
     expect(screen.getByRole('link', { name: /^Open Vectors/ })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Topic actions: Vectors' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Restore.*Scheduled reviews will continue/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name:  'Restore' }))
     await waitFor(() => expect(changed).toHaveBeenCalledOnce())
     expect(api.setMasteryTopicArchived).toHaveBeenCalledWith('vectors', false)
     expect(api.updateMasteryReviewSettings).not.toHaveBeenCalled()
@@ -360,7 +467,8 @@ describe('the path page menu', () => {
     api.fetchMasteryFolders.mockResolvedValue(folders)
     api.moveMasteryTopicToFolder.mockResolvedValue({ ...detailTopic, metadata: { ...detailTopic.metadata, folder_id: 'f-art' } })
     render(<MasteryTopicPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }))
     const dialog = screen.getByRole('dialog', { name: 'Move to' })
     fireEvent.click(await within(dialog).findByRole('radio', { name: 'Art' }))
     expect(within(dialog).getByRole('radio', { name: 'Math' })).toHaveAttribute('aria-checked', 'false')

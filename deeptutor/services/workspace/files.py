@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path, PurePosixPath
 import shutil
 import time
@@ -136,6 +137,24 @@ def _prune_trash(binding: WorkspaceBinding) -> None:
     )
     for stale in batches[:-_MAX_TRASH_KEEP]:
         shutil.rmtree(stale, ignore_errors=True)
+
+
+def count_managed_files(root: Path) -> int:
+    """Count regular user files without following links or scanning private stores."""
+    pending = [root]
+    count = 0
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.name in _PROTECTED_DIRS:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    child = Path(entry.path)
+                    if child.resolve() == child:  # Skip Windows junctions too.
+                        pending.append(child)
+                elif entry.is_file(follow_symlinks=False) and not _protected_file(entry.name):
+                    count += 1
+    return count
 
 
 def list_managed_entries(

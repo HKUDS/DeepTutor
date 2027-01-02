@@ -17,6 +17,8 @@ import shutil
 import subprocess  # nosec B404 - fixed argv, local file only
 import tempfile
 
+from deeptutor.utils.process import no_window_kwargs
+
 CAPTION_TOP = 880  # the kit's captions own everything below this line
 _MAX_ISSUES = 14
 
@@ -370,6 +372,8 @@ def check_layout(
             "--headless=new",
             "--disable-gpu",
             "--no-first-run",
+            # A throwaway profile needs no real keychain; macOS prompts if it is missing.
+            "--use-mock-keychain",
             "--allow-file-access-from-files",
             f"--user-data-dir={tmp}/profile",
             f"--virtual-time-budget={8000 + 400 * len(frames)}",
@@ -386,6 +390,7 @@ def check_layout(
                 encoding="utf-8",
                 errors="replace",
                 timeout=timeout_s,
+                **no_window_kwargs(),
             )
         except subprocess.TimeoutExpired:
             return None

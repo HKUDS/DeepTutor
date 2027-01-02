@@ -234,13 +234,13 @@ def _terminate_process_group(
 ) -> None:
     """Terminate the child and any descendants still in its process group."""
     if _POSIX:
-        killed_group = False
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-            killed_group = True
-        except (ProcessLookupError, PermissionError):
-            pass
-        if not killed_group and proc.poll() is None:
+        if hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+                return
+            except (ProcessLookupError, PermissionError):
+                pass
+        if proc.poll() is None:
             try:
                 proc.kill()
             except ProcessLookupError:
@@ -298,6 +298,9 @@ def _run_managed_process_posix(
     max_output_chars: int,
 ) -> dict[str, Any]:
     """Run a child in its own POSIX session with bounded non-blocking pipe drain."""
+    if not hasattr(os, "set_blocking"):
+        raise OSError("The POSIX runner requires os.set_blocking for non-blocking pipes")
+
     stdout_capture = _BoundedTextCapture(max_output_chars)
     stderr_capture = _BoundedTextCapture(max_output_chars)
 
@@ -466,6 +469,7 @@ def _run_managed_process_threaded(
         stderr=subprocess.PIPE,
         bufsize=0,
         text=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
     def _reader(stream: Any, capture: _BoundedTextCapture) -> None:

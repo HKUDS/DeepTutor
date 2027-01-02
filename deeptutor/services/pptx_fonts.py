@@ -102,6 +102,7 @@ def _installed_families() -> set[str]:
             capture_output=True,
             timeout=5,
             check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return set()

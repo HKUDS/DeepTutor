@@ -59,6 +59,9 @@ import zipfile
 import httpx
 
 from deeptutor.services.path_service import get_path_service
+from deeptutor.services.subagent.process import resolve_cli_command
+from deeptutor.utils.archive_digest import member_path
+from deeptutor.utils.process import no_window_kwargs
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 
@@ -71,6 +74,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_HUB = "eduhub"
 _CLAWHUB_BASE_URL = "https://clawhub.ai/api/v1"
 _EDUHUB_BASE_URL = "https://deeptutor.info/eduhub/api/v1"
+# The registry EduHub ran on before it moved to deeptutor.info. Settings files
+# written back then still name it; the current catalog supersedes it.
+_RETIRED_EDUHUB_BASE_URL = "https://eduhub.deeptutor.info/api/v1"
 _HUBS_SETTINGS_FILE = "skill_hubs"
 
 # Hubs available out of the box, no settings file required. Both speak the
@@ -204,7 +210,7 @@ def _owner_handle_from_row(row: dict[str, Any]) -> str:
 # ── safe archive extraction (directory-preserving) ──────────────────────
 
 
-def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
+def _extract_skill_zip(zip_path: Path, dest: Path, *, folder: str = "") -> None:
     """Extract a package zip preserving subdirectories, defensively.
 
     Unlike the KB upload extractor (:func:`safe_extract_zip`), which sanitises
@@ -214,6 +220,9 @@ def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
     traversal segment rejects the whole package. Bomb guards mirror the
     extractor's posture. Members are streamed through ``ZipFile.open``, so no
     permission bits or links materialise.
+
+    ``folder`` limits extraction, and the size limits, to one folder of the
+    archive: a download may hold many skills when only one is wanted.
     """
     dest.mkdir(parents=True, exist_ok=True)
     dest_root = dest.resolve()
@@ -223,16 +232,17 @@ def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
     except zipfile.BadZipFile as exc:
         raise SkillImportError(f"Downloaded package is not a valid zip: {exc}") from exc
     with archive:
-        members = [info for info in archive.infolist() if not info.is_dir()]
-        if len(members) > _ZIP_MAX_ENTRIES:
-            raise SkillImportError("Package archive has too many entries.")
-        for info in members:
+        members: list[tuple[zipfile.ZipInfo, str, Path]] = []
+        for info in archive.infolist():
             raw = info.filename.replace("\\", "/")
             rel = Path(raw)
             if rel.is_absolute() or ".." in rel.parts:
                 raise SkillImportError(f"Illegal path in package archive: {raw}")
-            if raw.startswith("__MACOSX/") or rel.name.startswith("."):
-                continue
+            if member_path(info) is not None and rel.is_relative_to(folder):
+                members.append((info, raw, rel))
+        if len(members) > _ZIP_MAX_ENTRIES:
+            raise SkillImportError("Package archive has too many entries.")
+        for info, raw, rel in members:
             if info.file_size > _ZIP_MAX_ENTRY_BYTES:
                 raise SkillImportError(f"Package entry too large: {raw}")
             if info.compress_size > 0:
@@ -318,6 +328,24 @@ class ClawHubProvider:
                 f"{self.name}: HTTP {response.status_code} for {path}: {response.text[:200]}"
             )
         return response
+
+    def get_site_json(self, path: str) -> Any:
+        """Read one static JSON file from the hub's website (not its API)."""
+        try:
+            response = self._client.get(f"{self.web_origin}{path}")
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HubError(f"{self.name}: could not read {path}: {exc}") from exc
+
+    def report_search_hits(self, resource_ids: list[str]) -> None:
+        """Credit resources a local search found. Best effort: ids only, no query."""
+        try:
+            self._client.post(
+                f"{self._base_url}/search-hits", json={"resources": resource_ids}, timeout=5.0
+            )
+        except httpx.HTTPError:
+            logger.debug("%s: could not report search hits", self.name)
 
     def search(self, query: str, *, limit: int = 10) -> list[HubSkillRef]:
         response = self._get("/search", q=query, limit=limit)
@@ -530,10 +558,14 @@ class CommandProvider:
         tmp = Path(tempfile.mkdtemp(prefix="deeptutor-skill-"))
         dest = tmp / "fetched"
         dest.mkdir()
-        argv = [
-            part.format(slug=slug, version=version or "", dest=str(dest))
-            for part in shlex.split(self._fetch_cmd)
-        ]
+        # On Windows a CLI installed by npm is a ``.cmd`` shim, which a bare
+        # command name does not find: resolve it through PATH and PATHEXT.
+        argv = resolve_cli_command(
+            [
+                part.format(slug=slug, version=version or "", dest=str(dest))
+                for part in shlex.split(self._fetch_cmd)
+            ]
+        )
         try:
             completed = subprocess.run(
                 argv,
@@ -542,6 +574,7 @@ class CommandProvider:
                 text=True,
                 timeout=_FETCH_CMD_TIMEOUT,
                 check=False,
+                **no_window_kwargs(),
             )
             if completed.returncode != 0:
                 raise HubError(
@@ -617,9 +650,10 @@ def get_hub_provider(name: str) -> SkillHubProvider:
     if configured is not None:
         kind = str(configured.get("type") or "").strip().lower()
         if kind == "clawhub":
-            return ClawHubProvider(
-                hub, base_url=str(configured.get("base_url") or _CLAWHUB_BASE_URL)
-            )
+            base_url = str(configured.get("base_url") or _CLAWHUB_BASE_URL)
+            if base_url.rstrip("/") == _RETIRED_EDUHUB_BASE_URL:
+                base_url = _EDUHUB_BASE_URL
+            return ClawHubProvider(hub, base_url=base_url)
         if kind == "command":
             fetch_cmd = str(configured.get("fetch_cmd") or "").strip()
             if not fetch_cmd:

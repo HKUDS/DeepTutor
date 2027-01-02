@@ -13,6 +13,7 @@ from typing import Callable
 from deeptutor.runtime.launcher import BACKEND_READY_TIMEOUT, FRONTEND_READY_TIMEOUT
 from deeptutor.runtime.process import is_process_alive
 from deeptutor.services.app_update import UpdateJob, UpdateJobStore
+from deeptutor.utils.process import no_window_kwargs
 
 
 def build_update_command(target_version: str) -> list[str]:
@@ -82,6 +83,7 @@ def _run_logged(command: list[str], *, cwd: Path, log_path: Path) -> int:
             check=False,
             shell=False,
             env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"},
+            **no_window_kwargs(),
         )
     return completed.returncode
 

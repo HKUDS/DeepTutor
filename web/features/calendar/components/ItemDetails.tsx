@@ -84,6 +84,7 @@ export function EventDetails({
   onCompleteTask,
   onAddTask,
   onUnlinkTask,
+  onTaskAutostart,
 }: {
   item: EventItem
   calendars: CalendarEntry[]
@@ -95,6 +96,7 @@ export function EventDetails({
   onCompleteTask: (task: TaskCard) => void
   onAddTask: () => void
   onUnlinkTask: () => void
+  onTaskAutostart: (enabled: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
@@ -140,6 +142,18 @@ export function EventDetails({
               {t('Unlink')}
             </button>
           </div>
+          {/* All-day events stay in To do until the learner starts them. */}
+          {!occurrence.all_day && (
+            <label className="dt-cal-switch">
+              <input
+                type="checkbox"
+                checked={occurrence.task_autostart}
+                onChange={event => onTaskAutostart(event.target.checked)}
+              />
+              <span aria-hidden />
+              {t('Move to In progress at start')}
+            </label>
+          )}
         </Row>
       ) : (
         <Row icon={ListPlus}>

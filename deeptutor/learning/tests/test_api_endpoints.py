@@ -4,7 +4,7 @@ import json
 import time
 from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import pytest
 
@@ -57,7 +57,7 @@ def _module_payload(module_id: str = "m1", kp_id: str = "kp1") -> dict:
     }
 
 
-def test_archive_and_review_pause_are_independent(client, tmp_path):
+def test_archive_suspends_reviews_and_preserves_explicit_pause(client, tmp_path):
     from deeptutor.capabilities.mastery.tools import MasteryStatusTool
     from deeptutor.learning.policy import due_reviews
 
@@ -103,10 +103,11 @@ def test_archive_and_review_pause_are_independent(client, tmp_path):
         assert row["metadata"]["status"] == ("archived" if archived else "active")
         assert row["metadata"]["folder_id"] == folder.folder_id
         assert row["map"]["complete"]
-        assert row["review_settings"]["paused"] is paused
-        expected = 0 if paused else 3
+        suspended = archived or paused
+        assert row["review_settings"]["paused"] is suspended
+        expected = 0 if suspended else 3
         assert row["map"]["due_reviews"] == len(row["reviews"]) == expected
-        assert (row["next"]["action"] == "review") is not paused
+        assert (row["next"]["action"] == "review") is not suspended
         assert len(scheduler.get_due_tasks(loaded)) == len(due_reviews(loaded)) == expected
         brief = MasteryStatusTool._working_brief(
             {**row, "learning_stages": {}, "visual_requirements": {}}, loaded
@@ -117,7 +118,9 @@ def test_archive_and_review_pause_are_independent(client, tmp_path):
     store.acquire_path_lease(path_id, "conversation", "active-turn")
     for setting, body, archived, paused in (
         ("archive", {"archived": True}, True, False),
-        ("review-settings", {"paused": True}, True, True),
+        ("archive", {"archived": False}, False, False),
+        ("review-settings", {"paused": True}, False, True),
+        ("archive", {"archived": True}, True, True),
         ("archive", {"archived": False}, False, True),
         ("review-settings", {"paused": False}, False, False),
     ):
@@ -136,6 +139,44 @@ def test_archive_and_pause_require_an_existing_path_and_boolean_values(client):
         assert client.put(f"{base}/{setting}", json={field: True}).status_code == 404
         assert client.put(f"{base}/{setting}", json={field: "false"}).status_code == 422
         assert client.put(f"{base}/{setting}", json={}).status_code == 422
+
+
+def test_review_advice_is_a_read_only_projection(client, tmp_path):
+    store = LearningStore(root=tmp_path)
+    progress = LearningProgress(
+        book_id="advice",
+        name="Review advice",
+        modules=[
+            LearningModule(
+                id="m",
+                name="Module",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="point", name="Point", type=KnowledgeType.MEMORY, module_id="m"
+                    )
+                ],
+            )
+        ],
+        mastery_levels={"point": 1.0},
+        quiz_attempts=[
+            QuizAttempt(question_id="first", knowledge_point_id="point", is_correct=False),
+            QuizAttempt(question_id="second", knowledge_point_id="point", is_correct=False),
+        ],
+    )
+    state = SpacedRepetitionScheduler().get_initial_state(
+        KnowledgeType.MEMORY, now=time.time() - 86400 * 10
+    )
+    progress.repetition_states["point"] = state
+    progress.knowledge_types["point"] = KnowledgeType.MEMORY
+    store.save(progress)
+    before = store.load("advice").model_dump()
+    reviews = client.get("/api/mastery-paths/topics/advice").json()["reviews"]
+    assert reviews[0]["repeated_independent_failures"] == 2
+    assert reviews[0]["recommended_rank"] == 0
+    report = client.get("/api/mastery-paths/progress/advice/objectives/point").json()["objective"]
+    assert report["repeated_failure_candidate"] == {"count": 2, "question_ids": ["first", "second"]}
+    assert store.load("advice").model_dump() == before
 
 
 def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path):
@@ -1652,6 +1693,7 @@ class TestManualObjectiveActions:
         assert progress.learning_evidence == []
         assert progress.learner_mastery_overrides == {}
         assert progress.deferred_objectives["kp1"].note == "The question is missing"
+        assert response.json()["deferred_at"] == progress.deferred_objectives["kp1"].created_at
         summary = response.json()["map"]
         assert summary["counts"]["mastered"] == 0
         assert summary["complete"] is False
@@ -1712,6 +1754,176 @@ class TestManualObjectiveActions:
             assert response.status_code == 200
         assert response.json()["map"]["counts"]["mastered"] == 0
         assert response.json()["map"]["complete"] is False
+
+
+class TestResumeDeferredObjective:
+    TOPIC = "/api/mastery-paths/topics/manual"
+    REPORT = "/api/mastery-paths/progress/manual/objectives/kp1"
+
+    def _deferred(self, client, app, note="Come back later"):
+        store = TestManualObjectiveActions()._path(client, app)
+        response = client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": note})
+        assert response.status_code == 200, response.text
+        report_deferred_at = client.get(self.REPORT).json()["objective"]["deferred_at"]
+        assert response.json()["deferred_at"] == report_deferred_at
+        return store, response.json()["deferred_at"]
+
+    def _resume(self, client, deferred_at, kp_id="kp1"):
+        return client.post(
+            f"{self.TOPIC}/objectives/{kp_id}/resume", json={"deferred_at": deferred_at}
+        )
+
+    def test_resume_clears_only_this_deferral_and_records_one_event(self, client, app):
+        store = TestManualObjectiveActions()._path(client, app)
+        progress = store.load("manual")
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id="earlier", knowledge_point_id="kp1", is_correct=False, user_answer="No"
+            )
+        )
+        progress.mastery_levels["kp1"] = 0.2
+        store.save(progress)
+        for kp_id in ("kp1", "kp2"):
+            client.post(f"{self.TOPIC}/objectives/{kp_id}/defer", json={"note": kp_id})
+        before = store.load("manual")
+
+        response = self._resume(client, before.deferred_objectives["kp1"].created_at)
+
+        assert response.status_code == 200, response.text
+        after = store.load("manual")
+        assert after.version == before.version + 1
+        assert response.json()["path_revision"] == after.version
+        assert after.deferred_objectives == {"kp2": before.deferred_objectives["kp2"]}
+        ignored = {"version", "updated_at", "deferred_objectives"}
+        assert after.model_dump(exclude=ignored) == before.model_dump(exclude=ignored)
+        next_step = client.get(self.TOPIC).json()["next"]
+        assert next_step["knowledge_point_id"] == "kp1"
+        events = client.get("/api/mastery-paths/progress/manual/events").json()["events"]
+        kinds = [event["event_type"] for event in events]
+        assert kinds.count("objective.deferred") == 2
+        assert kinds.count("objective.deferral_cleared") == 1
+
+    def test_repeated_resume_changes_nothing_and_keeps_the_active_lesson(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        assert self._resume(client, deferred_at).status_code == 200
+        lease = store.acquire_path_lease("manual", "lesson-session", "lesson-turn")
+        before = store.load("manual")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            cancel = turns.return_value.cancel_turn_and_wait = AsyncMock(return_value=True)
+            response = self._resume(client, deferred_at)
+        assert response.status_code == 200
+        assert response.json()["path_revision"] == before.version
+        assert store.load("manual") == before
+        assert store.get_path_lease("manual") == lease
+        cancel.assert_not_awaited()
+
+    def test_stale_page_cannot_clear_a_newer_deferral(self, client, app):
+        store, old = self._deferred(client, app, note="First")
+        assert self._resume(client, old).status_code == 200
+        client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": "Second"})
+        before = store.load("manual")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            response = self._resume(client, old)
+        assert response.status_code == 409
+        turns.assert_not_called()
+        assert store.load("manual") == before
+        assert before.deferred_objectives["kp1"].note == "Second"
+
+    @pytest.mark.parametrize(
+        "change,status", [("question", 200), ("deferred_again", 409), ("deleted", 404)]
+    )
+    def test_change_between_the_check_and_the_lock_wins(self, client, app, change, status):
+        store, deferred_at = self._deferred(client, app)
+        service = LearningService(store)
+        seen = {}
+
+        async def change_state(_path_id):
+            if change == "question":
+                question = PendingQuestion(
+                    question_id="tutor-question",
+                    knowledge_point_id="kp1",
+                    module_id="m1",
+                    prompt="Explain it",
+                    question_type="short_answer",
+                    expected_answer="An explanation",
+                )
+                service.register_question("manual", question, session_id="session")
+            elif change == "deferred_again":
+                service.defer_objective("manual", "kp1", note="Newer")
+            else:
+                store.delete("manual")
+            seen["progress"] = store.load("manual")
+
+        with patch(
+            "deeptutor.api.routers.mastery_path._cancel_active_learning_turn", new=change_state
+        ):
+            response = self._resume(client, deferred_at)
+
+        assert response.status_code == status, response.text
+        assert store.load("manual") == seen["progress"]
+        assert store.get_path_lease("manual") is None
+
+    def test_resume_waits_for_exclusive_path_access(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        before = store.load("manual")
+        store.acquire_path_lease("manual", "__path_api__", "other-mutation", bind_session=False)
+        assert self._resume(client, deferred_at).status_code == 409
+        assert store.load("manual") == before
+
+    @pytest.mark.parametrize(
+        "path,objective,body,status",
+        [
+            ("missing", "kp1", {"deferred_at": 1}, 404),
+            ("manual", "missing", {"deferred_at": 1}, 404),
+            ("a\\b", "kp1", {"deferred_at": 1}, 400),
+            ("manual", "kp1", {}, 422),
+            ("manual", "kp1", {"deferred_at": None}, 422),
+        ],
+    )
+    def test_invalid_resume_preserves_progress(self, client, app, path, objective, body, status):
+        store, _ = self._deferred(client, app)
+        before = store.load("manual")
+        response = client.post(
+            f"/api/mastery-paths/topics/{path}/objectives/{objective}/resume", json=body
+        )
+        assert response.status_code == status, response.text
+        assert store.load("manual") == before
+        assert not store.exists("missing")
+
+    def test_route_authentication_applies_before_resume(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        before = store.load("manual")
+
+        async def deny():
+            raise HTTPException(status_code=401, detail="fixture denied")
+
+        guarded = FastAPI()
+        guarded.include_router(router, prefix="/api/mastery-paths", dependencies=[Depends(deny)])
+        assert self._resume(TestClient(guarded), deferred_at).status_code == 401
+        assert store.load("manual") == before
+
+    def test_skip_note_is_only_in_the_objective_report(self, client, app):
+        _, deferred_at = self._deferred(client, app, note="  private reason  ")
+        report = client.get(self.REPORT).json()["objective"]
+        assert report["deferred_note"] == "private reason"
+        assert "private reason" not in client.get(self.TOPIC).text
+        assert "private reason" not in client.get("/api/mastery-paths/progress/manual/map").text
+
+        self._resume(client, deferred_at)
+        report = client.get(self.REPORT).json()["objective"]
+        assert report["deferred_note"] == ""
+        assert report["deferred_at"] is None
+
+    def test_older_client_can_still_defer_and_confirm_without_resume(self, client, app):
+        store, _ = self._deferred(client, app)
+        for mastered in (True, False):
+            response = client.post(
+                f"{self.TOPIC}/objectives/kp1/override", json={"mastered": mastered}
+            )
+            assert response.status_code == 200
+        progress = store.load("manual")
+        assert progress.deferred_objectives == {}
+        assert progress.learner_mastery_overrides == {}
 
 
 class TestSkipPendingQuestion:

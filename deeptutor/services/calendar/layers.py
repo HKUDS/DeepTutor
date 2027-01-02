@@ -33,7 +33,8 @@ def read_layers(workspace_id, start, end, tzid):
     lo, hi = start.timestamp(), end.timestamp()
 
     def day(ts):
-        return datetime.fromtimestamp(ts, tz).date().isoformat()
+        # Float timestamps immediately before midnight can round into tomorrow.
+        return datetime.fromtimestamp(math.floor(ts), tz).date().isoformat()
 
     reviews, footprints = {}, {}
 
@@ -52,7 +53,7 @@ def read_layers(workspace_id, start, end, tzid):
 
         learning = LearningStore()
         scheduler = SpacedRepetitionScheduler()
-        for progress, _topic, _count, _interaction in learning.list_topic_snapshots(status=None):
+        for progress, _topic, _count, _interaction in learning.list_topic_snapshots():
             counts = {}
             progress.review_queue = scheduler.build_review_queue(progress)
             for task in reviewable_tasks(progress):
@@ -80,7 +81,7 @@ def read_layers(workspace_id, start, end, tzid):
     with practice.connect() as db:
         # SQL fragments are local constants; both time bounds use parameters.
         for row in db.execute(
-            f"SELECT {_DUE_AT_SQL} AS due FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id LEFT JOIN practice_review_state r ON r.entry_id=n.id WHERE {scope} AND {_DUE_AT_SQL}>=? AND {_DUE_AT_SQL}<?",  # nosec B608
+            f"SELECT {_DUE_AT_SQL} AS due FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id LEFT JOIN practice_review_state r ON r.entry_id=n.id WHERE n.duplicate_archived_at IS NULL AND {scope} AND {_DUE_AT_SQL}>=? AND {_DUE_AT_SQL}<?",  # nosec B608
             (lo, hi),
         ):
             review(row[0]).practice += 1

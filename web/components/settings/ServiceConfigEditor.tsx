@@ -61,7 +61,6 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { searchProviderFields } from "./search-providers";
 import {
   activeProfileDetail,
-  formatContextWindowSource,
   inputClass,
   selectClass,
   selectOptionClass,
@@ -127,7 +126,6 @@ export function ServiceConfigEditor({
     updateProfileField: setProfileField,
     updateModelField: setModelField,
     updateModelBoolField: setModelBoolField,
-    updateContextWindowField: setContextWindowField,
     updateReasoningEffort: setReasoningEffort,
     updateModelCapability: setModelCapability,
     setToast,
@@ -240,11 +238,6 @@ export function ServiceConfigEditor({
         activeModel?.id,
       ),
     [setModelBoolField, activeProfile?.id, activeModel?.id],
-  );
-  const updateContextWindowField = useCallback(
-    (value: string) =>
-      setContextWindowField(value, activeProfile?.id, activeModel?.id),
-    [setContextWindowField, activeProfile?.id, activeModel?.id],
   );
   const updateReasoningEffort = useCallback(
     (value: string) =>
@@ -945,7 +938,7 @@ export function ServiceConfigEditor({
                                             e.target.value,
                                           )
                                         }
-                                        placeholder="gpt-4o"
+                                        placeholder="gpt-6-luna"
                                       />
                                     </div>
                                   )}
@@ -966,32 +959,6 @@ export function ServiceConfigEditor({
                                     <div className="grid gap-4 pt-3 sm:grid-cols-2">
                                       {service === "llm" && (
                                         <>
-                                          {!isCodexOAuth && (
-                                            <>
-                                              <div>
-                                                <div className="mb-1.5 text-[12px] text-[var(--muted-foreground)]">
-                                                  {t("Context Window")}
-                                                </div>
-                                                <input
-                                                  className={inputClass}
-                                                  inputMode="numeric"
-                                                  value={
-                                                    activeModel.context_window ||
-                                                    ""
-                                                  }
-                                                  onChange={(e) =>
-                                                    updateContextWindowField(
-                                                      e.target.value,
-                                                    )
-                                                  }
-                                                  placeholder="65536"
-                                                />
-                                                <ContextWindowMeta
-                                                  model={activeModel}
-                                                />
-                                              </div>
-                                            </>
-                                          )}
                                           {reasoningOptions.length > 0 && (
                                             <div>
                                               <div className="mb-1.5 text-[12px] text-[var(--muted-foreground)]">
@@ -1437,17 +1404,6 @@ function formatDimensionBadge(value: string | number | undefined): string {
   return `${parsed}d`;
 }
 
-function formatIsoLocal(value: string | undefined): string {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ` +
-    `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
-  );
-}
-
 // Bounds for the per-model generation request timeout override (mirrors
 // GENERATION_REQUEST_TIMEOUT_MIN/MAX in services/generation_http.py).
 const MIN_GENERATION_REQUEST_TIMEOUT = 10;
@@ -1492,25 +1448,6 @@ function GenerationTimeoutField({
           { default: defaultSeconds },
         )}
       </p>
-    </div>
-  );
-}
-
-function ContextWindowMeta({ model }: { model: CatalogModel }) {
-  const { t } = useTranslation();
-  if (!model.context_window) return null;
-  const source = formatContextWindowSource(model.context_window_source, t);
-  const updatedAt = formatIsoLocal(model.context_window_detected_at);
-  return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--muted-foreground)]">
-      <span>{t("Source")}:</span>
-      <span className="text-[var(--foreground)]/80">{source}</span>
-      {updatedAt && (
-        <>
-          <span className="text-[var(--muted-foreground)]/40">·</span>
-          <span title={model.context_window_detected_at}>{updatedAt}</span>
-        </>
-      )}
     </div>
   );
 }

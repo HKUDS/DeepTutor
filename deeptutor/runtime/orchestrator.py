@@ -80,7 +80,7 @@ class ChatOrchestrator:
                     validate_pageindex_oss_selection,
                 )
 
-                validate_pageindex_oss_selection(context.knowledge_bases)
+                await asyncio.to_thread(validate_pageindex_oss_selection, context.knowledge_bases)
         except ValueError as exc:
             bus = StreamBus()
             await bus.error(
@@ -200,13 +200,16 @@ class ChatOrchestrator:
                 partial_response = getattr(exc, "partial_response", None)
                 if isinstance(partial_response, bool):
                     error_metadata["partial_response"] = partial_response
+                provider_failure = getattr(exc, "provider_failure", None)
+                if isinstance(provider_failure, dict) and provider_failure:
+                    error_metadata["provider_failure"] = provider_failure
                 terminal_error_metadata = {
                     key: error_metadata[key]
                     for key in ("error_code", "retryable", "partial_response")
                     if key in error_metadata
                 }
                 await bus.error(
-                    str(exc),
+                    getattr(exc, "user_message", "") or str(exc),
                     source=cap_name,
                     metadata=error_metadata,
                 )

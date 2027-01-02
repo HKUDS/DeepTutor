@@ -3,6 +3,7 @@
 import { masteryTopicRoute } from '@/lib/learning-routes'
 
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CircleCheck, FolderInput, Route } from 'lucide-react'
 
@@ -14,10 +15,12 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { TopicActions } from './TopicActions'
 
 export function TopicMapCard({
+  pin,
   topic,
   onMove,
   onChanged,
 }: {
+  pin?: ReactNode
   topic: MasteryTopic
   /** Offers "Move to…" on the card; the path's folder is the only thing it changes. */
   onMove?: (trigger: HTMLButtonElement) => void
@@ -40,7 +43,7 @@ export function TopicMapCard({
       })}
       className="mastery-map-card group block overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
     >
-      <div className="flex items-center gap-3 p-4">
+      <div className={`flex items-center gap-3 p-4 ${pin ? 'pr-11' : ''}`}>
         <LearningCardContent
           title={displayName}
           subtitle={metadata.description || metadata.goal}
@@ -68,6 +71,7 @@ export function TopicMapCard({
   return (
     <div className="relative">
       {card}
+      {pin}
       <div className="absolute bottom-1.5 right-2 flex gap-1">
         {onMove && (
           <Tooltip label={t('Move to…')}>

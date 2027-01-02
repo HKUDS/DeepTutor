@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
+import re
 import sqlite3
 import threading
 import time
@@ -53,6 +54,11 @@ _schema_lock = threading.RLock()
 _initialized_db_paths: set[Path] = set()
 _T = TypeVar("_T")
 MAX_TOPIC_FOLDER_NAME_LEN = 60
+_PATH_WITH_STATUS = """
+    SELECT p.*, m.status AS topic_status FROM mastery_paths p
+    LEFT JOIN mastery_topic_meta m ON m.path_id = p.path_id
+    WHERE p.path_id = ?
+"""
 # How long an explanation that needs clarification is kept for the follow-up.
 PENDING_EXPLANATION_TTL_SECONDS = 24 * 3600
 _ACTIVE_INTERACTION_STATES = (
@@ -214,11 +220,16 @@ class LearningTransaction:
         base: str,
         session_id: str,
         turn_id: str,
+        prerequisite_binding: tuple[str, str] | None = None,
+        base_binding: tuple[str, str] | None = None,
+        turns: list[str] | None = None,
     ) -> None:
         """Keep an explanation that needs clarification, without a new revision.
 
         ``base`` is the explanation that was already pending before this turn,
         so a retried turn can rebuild its answer instead of appending twice.
+        ``turns`` are the learner replies that make up ``explanation``, oldest
+        first; the last one belongs to this turn.
         """
         self._conn.execute(
             """INSERT INTO mastery_events
@@ -232,6 +243,9 @@ class LearningTransaction:
                         "knowledge_point_id": knowledge_point_id,
                         "explanation": explanation,
                         "base": base,
+                        **({"turns": list(turns)} if turns else {}),
+                        "prerequisite_binding": prerequisite_binding,
+                        "base_binding": base_binding,
                     },
                     ensure_ascii=False,
                     allow_nan=False,
@@ -243,6 +257,13 @@ class LearningTransaction:
         )
 
     def pending_explanation(self, knowledge_point_id: str, *, session_id: str, turn_id: str) -> str:
+        return self.pending_explanation_context(
+            knowledge_point_id, session_id=session_id, turn_id=turn_id
+        )[0]
+
+    def pending_explanation_context(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[str, tuple[str, str] | None]:
         """The explanation still awaiting clarification in this session, if any.
 
         Nothing is pending once the request has expired, or once the path
@@ -251,6 +272,43 @@ class LearningTransaction:
         revision of the path. Ordering uses event ids rather than timestamps,
         so the final ``partial`` that recorded the request does not cancel it.
         """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return "", None
+        payload, retry = found
+        if retry:
+            explanation, binding = payload.get("base"), payload.get("base_binding")
+        else:
+            explanation, binding = payload.get("explanation"), payload.get("prerequisite_binding")
+        identity = (
+            (binding[0], binding[1])
+            if isinstance(binding, list)
+            and len(binding) == 2
+            and all(isinstance(value, str) for value in binding)
+            else None
+        )
+        return str(explanation or ""), identity
+
+    def pending_explanation_turns(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> list[str]:
+        """The learner replies behind :meth:``pending_explanation``, oldest first.
+
+        A request recorded before turns were kept is one turn.
+        """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return []
+        payload, retry = found
+        turns = payload.get("turns")
+        if isinstance(turns, list) and turns and all(isinstance(t, str) for t in turns):
+            return turns[:-1] if retry else list(turns)
+        text = str(payload.get("base" if retry else "explanation") or "")
+        return [text] if text else []
+
+    def _pending_payload(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[dict, bool] | None:
         row = self._conn.execute(
             """SELECT id, payload_json, turn_id, created_at FROM mastery_events
                WHERE path_id = ? AND session_id = ?
@@ -260,9 +318,9 @@ class LearningTransaction:
             (self.progress.book_id, session_id, knowledge_point_id),
         ).fetchone()
         if row is None:
-            return ""
+            return None
         if time.time() - float(row["created_at"]) > PENDING_EXPLANATION_TTL_SECONDS:
-            return ""
+            return None
         moved_on = self._conn.execute(
             """SELECT 1 FROM mastery_events
                WHERE path_id = ? AND id > ?
@@ -274,11 +332,9 @@ class LearningTransaction:
             (self.progress.book_id, int(row["id"]), knowledge_point_id),
         ).fetchone()
         if moved_on is not None:
-            return ""
+            return None
         payload = json.loads(row["payload_json"] or "{}")
-        if turn_id and (row["turn_id"] or "") == turn_id:
-            return str(payload.get("base") or "")
-        return str(payload.get("explanation") or "")
+        return payload, bool(turn_id and (row["turn_id"] or "") == turn_id)
 
     @staticmethod
     def _interaction_from_row(row: sqlite3.Row | None) -> MasteryInteraction | None:
@@ -306,6 +362,33 @@ class LearningTransaction:
             (str(interaction_id), self.progress.book_id),
         ).fetchone()
         return self._interaction_from_row(row)
+
+    def reviewed_clarification(self, interaction: MasteryInteraction) -> bool:
+        """Check that the current reply, not a superseded one, was left ungraded."""
+        result = interaction.result
+        if not (
+            interaction.question.question_type in {"open", "short"}
+            and not interaction.question.visual_context
+            and result.get("final") is False
+            and result.get("needs_clarification") is True
+            and result.get("result") == "ungraded"
+        ):
+            return False
+        # A revised answer may still carry the previous non-final receipt.
+        # Match the last durable event for this card before allowing archival.
+        row = self._conn.execute(
+            """
+            SELECT event_type FROM mastery_events
+            WHERE path_id = ?
+              AND event_type IN ('interaction.answered', 'assessment.revised',
+                                 'practice.ungraded', 'attempt.recorded')
+              AND coalesce(json_extract(payload_json, '$.interaction_id'),
+                           json_extract(payload_json, '$.question_id')) = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (self.progress.book_id, interaction.interaction_id),
+        ).fetchone()
+        return row is not None and row[0] == "practice.ungraded"
 
     def withdrawal_history(self) -> list[dict]:
         """Card history outlives an outline edit or a progress reset."""
@@ -490,6 +573,7 @@ class LearningTransaction:
             (status, time.time(), self.progress.book_id, status),
         )
         if changed.rowcount:
+            self.progress.topic_archived = archived
             self.touch()
             self.emit("topic.updated", {"status": status})
 
@@ -587,6 +671,11 @@ class LearningStore:
                         owner_session_id TEXT NOT NULL DEFAULT ''
                     );
 
+                    CREATE TABLE IF NOT EXISTS mastery_detached_sessions (
+                        session_id TEXT PRIMARY KEY,
+                        path_id TEXT NOT NULL
+                    );
+
                     -- Membership, not history: at most one row per session.
                     -- The unique index below is what makes a conversation
                     -- claimed by two paths structurally impossible.
@@ -668,6 +757,7 @@ class LearningStore:
                         map_seed INTEGER NOT NULL DEFAULT 0,
                         status TEXT NOT NULL DEFAULT 'active',
                         folder_id TEXT NOT NULL DEFAULT '',
+                        pinned INTEGER NOT NULL DEFAULT 0,
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
@@ -734,7 +824,7 @@ class LearningStore:
                     """
                 )
                 self._converge_single_membership(conn)
-                self._ensure_topic_folder_column(conn)
+                self._ensure_topic_organization_columns(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
                 # deterministic metadata during schema initialization; their
@@ -788,16 +878,16 @@ class LearningStore:
             _initialized_db_paths.add(db_path)
 
     @staticmethod
-    def _ensure_topic_folder_column(conn: sqlite3.Connection) -> None:
-        """Give databases created before topic folders their filing column.
-
-        Every existing path lands in Uncategorized (``''``); nothing else about
-        it changes.
-        """
+    def _ensure_topic_organization_columns(conn: sqlite3.Connection) -> None:
+        """Older paths start uncategorized and unpinned, preserving existing folders."""
 
         columns = {
             str(row["name"]) for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")
         }
+        if "pinned" not in columns:
+            conn.execute(
+                "ALTER TABLE mastery_topic_meta ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+            )
         if "folder_id" not in columns:
             conn.execute(
                 "ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
@@ -883,6 +973,8 @@ class LearningStore:
     @staticmethod
     def _progress_from_row(row: sqlite3.Row) -> LearningProgress:
         progress = LearningProgress.model_validate(json.loads(row["state_json"]))
+        if "topic_status" in row.keys():
+            progress.topic_archived = row["topic_status"] == "archived"
         progress.version = int(row["revision"])
         return progress
 
@@ -1130,9 +1222,7 @@ class LearningStore:
         path_id = self._validate_id(book_id)
         self._import_legacy_if_needed(path_id)
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-            ).fetchone()
+            row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
         return self._progress_from_row(row) if row is not None else None
 
     def list_learning_evidence(
@@ -1175,9 +1265,7 @@ class LearningStore:
         bounded_limit = max(1, min(int(limit), 1000))
         with self._connect() as conn:
             conn.execute("BEGIN")
-            row = conn.execute(
-                "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-            ).fetchone()
+            row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
             if row is None:
                 return None, [], 0
             evidence_rows = conn.execute(
@@ -1328,9 +1416,7 @@ class LearningStore:
             conn.execute("BEGIN IMMEDIATE")
             tx: LearningTransaction | None = None
             try:
-                row = conn.execute(
-                    "SELECT * FROM mastery_paths WHERE path_id = ?", (path_id,)
-                ).fetchone()
+                row = conn.execute(_PATH_WITH_STATUS, (path_id,)).fetchone()
                 created = row is None
                 if created:
                     if not create:
@@ -1440,6 +1526,13 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO mastery_detached_sessions (session_id, path_id)
+                    SELECT session_id, path_id FROM mastery_path_sessions WHERE path_id = ?
+                    """,
+                    (path_id,),
+                )
                 conn.execute("DELETE FROM mastery_paths WHERE path_id = ?", (path_id,))
                 conn.commit()
             except Exception:
@@ -1470,6 +1563,27 @@ class LearningStore:
             if conn.execute("SELECT 1 FROM mastery_paths WHERE path_id = ?", (path_id,)).fetchone():
                 return True
         return self._path(path_id).exists()
+
+    def conversation_paths(self, session_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """Read current and former bindings from one database snapshot."""
+        if not session_ids:
+            return {}, {}
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                WITH requested(session_id) AS (SELECT value FROM json_each(?))
+                SELECT session_id, path_id, 1 AS active FROM mastery_path_sessions
+                WHERE session_id IN (SELECT session_id FROM requested)
+                UNION ALL
+                SELECT session_id, path_id, 0 AS active FROM mastery_detached_sessions
+                WHERE session_id IN (SELECT session_id FROM requested)
+                """,
+                (json.dumps(session_ids),),
+            ).fetchall()
+        return (
+            {row["session_id"]: row["path_id"] for row in rows if row["active"]},
+            {row["session_id"]: row["path_id"] for row in rows if not row["active"]},
+        )
 
     def list_all(self) -> list[str]:
         with self._connect() as conn:
@@ -1676,6 +1790,16 @@ class LearningStore:
             except Exception:
                 conn.rollback()
                 raise
+        return cursor.rowcount == 1
+
+    def set_topic_pinned(self, path_id: str, pinned: bool) -> bool:
+        """Change atlas ordering without advancing the path revision or either timestamp."""
+        path_id = self._validate_id(path_id)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE mastery_topic_meta SET pinned = ? WHERE path_id = ?",
+                (pinned, path_id),
+            )
         return cursor.rowcount == 1
 
     def move_topic_to_folder(self, path_id: str, folder_id: str) -> bool:
@@ -1959,6 +2083,7 @@ class LearningStore:
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
                 folder_id=meta_row["folder_id"] or "",
+                pinned=bool(meta_row["pinned"]),
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )
@@ -1990,13 +2115,13 @@ class LearningStore:
             MasteryInteraction | None,
         ]
     ]:
-        """Read one atlas snapshot. Pass status=None to include archived reviews."""
+        """Read one atlas snapshot. Pass status=None to include archived topics."""
 
         with self._connect() as conn:
             conn.execute("BEGIN")
             progress_rows = conn.execute(
                 """
-                SELECT p.* FROM mastery_paths p
+                SELECT p.*, m.status AS topic_status FROM mastery_paths p
                 JOIN mastery_topic_meta m ON m.path_id = p.path_id
                 WHERE m.status = COALESCE(?, m.status)
                 ORDER BY p.updated_at DESC
@@ -2096,7 +2221,14 @@ class LearningStore:
 
     # ---- explicit path/session ownership ---------------------------------
 
-    def bind_session(self, path_id: str, session_id: str, *, owns_path: bool = False) -> None:
+    def bind_session(
+        self,
+        path_id: str,
+        session_id: str,
+        *,
+        owns_path: bool = False,
+        lease_turn_id: str | None = None,
+    ) -> None:
         """Make ``path_id`` the one path this conversation is on.
 
         Membership is exclusive and always current: a conversation that moves
@@ -2118,6 +2250,16 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                lease = self._lease_from_row(
+                    conn.execute(
+                        "SELECT * FROM mastery_path_leases WHERE path_id = ? AND session_id = '__path_api__'",
+                        (path_id,),
+                    ).fetchone()
+                )
+                # An API operation may bind its own module-check session, but
+                # another caller must not race a path mutation or deletion.
+                if lease is not None and lease.turn_id != lease_turn_id:
+                    raise PathLeaseConflictError(lease)
                 previous = conn.execute(
                     "SELECT path_id FROM mastery_path_sessions WHERE session_id = ?",
                     (session_id,),
@@ -2137,6 +2279,10 @@ class LearningStore:
                     "SELECT 1 FROM mastery_paths WHERE path_id = ?", (path_id,)
                 ).fetchone()
                 if row is None:
+                    # Named topics are provisioned by the topic API. A stale
+                    # tab must not turn a deleted topic into a fresh scratchpad.
+                    if re.fullmatch(r"topic_[0-9a-f]{32}", path_id):
+                        raise ValueError("Mastery topic not found")
                     progress = LearningProgress(book_id=path_id)
                     progress.version = 1
                     progress.updated_at = now

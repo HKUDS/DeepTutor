@@ -1,5 +1,6 @@
 'use client'
 
+import { isPageCovered } from '@/lib/page-cover'
 import { browserStorage } from '@/shared/storage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, PanelLeft, X } from 'lucide-react'
@@ -20,6 +21,7 @@ import {
   useOccurrences,
   useLayers,
 } from '../store/calendar-store'
+import { setUnsavedDraft, unsavedDraft, type UnsavedDraft } from '../store/unsaved-draft'
 import {
   addDays,
   addMonths,
@@ -35,11 +37,13 @@ import {
 } from '../model/dates'
 import {
   blankDraft,
+  draftChanged,
   draftChanges,
   draftFromOccurrence,
   draftToInput,
   type EventDraft,
 } from '../model/draft'
+import { describeWhen } from '../model/describe'
 import {
   buildItems,
   DEFAULT_LAYERS,
@@ -49,7 +53,8 @@ import {
   type LayerToggles,
 } from '../model/items'
 import { AnchoredPopover, anchorOf, type Anchor } from './AnchoredPopover'
-import { CalendarRail } from './CalendarRail'
+import { CalendarRail, calendarName } from './CalendarRail'
+import { itemTitle } from './ItemChip'
 import { MonthYearPicker } from './MiniMonth'
 import { TimeGrid, type GridDraft } from './TimeGrid'
 import { MonthView } from './MonthView'
@@ -68,12 +73,28 @@ type View = 'day' | 'week' | 'month' | 'agenda'
 type Panel = { anchor: Anchor } & (
   | { kind: 'detail'; item: CalendarItem }
   | { kind: 'footprint'; day: api.FootprintDay }
-  | { kind: 'edit'; draft: EventDraft; original?: EventItem }
+  | { kind: 'edit'; id: number; draft: EventDraft; original?: EventItem; resumed?: UnsavedDraft }
   | { kind: 'delete'; item: EventItem }
   | { kind: 'calendar-delete'; calendar: api.CalendarEntry }
   | { kind: 'move'; item: EventItem; start: Date; end: Date }
   | { kind: 'jump' }
 )
+/** Each opened editor is its own form, even when one directly replaces another. */
+let editorId = 0
+const editPanel = (anchor: Anchor, draft: EventDraft, original?: EventItem): Panel => ({
+  kind: 'edit',
+  id: ++editorId,
+  anchor,
+  draft,
+  original,
+})
+/** Leaving the calendar with an event unsaved brings it back on return. */
+function resumePanel(): Panel | null {
+  const resumed = unsavedDraft()
+  if (!resumed || resumed.saving) return null
+  const { anchor, initial, original } = resumed
+  return { kind: 'edit', id: ++editorId, anchor, draft: initial, original, resumed }
+}
 const center: Anchor = { top: 110, bottom: 140, left: 280, right: 280 }
 
 export default function CalendarPage() {
@@ -90,7 +111,10 @@ export default function CalendarPage() {
   const [now, setNow] = useState(() => new Date())
   const [toggles, setToggles] = useState<LayerToggles>(DEFAULT_LAYERS)
   const [rail, setRail] = useState(true)
-  const [panel, setPanel] = useState<Panel | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(resumePanel)
+  const editing = panel?.kind === 'edit' ? panel : null
+  // What to do once the changed draft is discarded; set while the editor asks.
+  const [leaving, setLeaving] = useState<{ proceed: () => void } | null>(null)
   const [scope, setScope] = useState<api.EditScope>('this')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -185,20 +209,25 @@ export default function CalendarPage() {
     setError('')
     setScope('this')
   }, [panel?.kind])
+  /** Everything that takes the open card's place goes through here, so a
+   *  changed event is only ever dropped by the user's own answer. */
+  const leave = (proceed: () => void) => {
+    if (editing && lock.current) return
+    if (editing && unsavedDraft()) setLeaving({ proceed })
+    else proceed()
+  }
   const close = () => {
-    if (!lock.current) setPanel(null)
+    if (!lock.current) leave(() => setPanel(null))
+  }
+  /** Moving around the calendar closes a card, but works around a changed event. */
+  const closeUnlessChanged = () => {
+    if (!editing || !unsavedDraft()) setPanel(null)
   }
   const create = (grid: GridDraft, anchor: Anchor = center) => {
-    setError('')
-    setPanel({
-      kind: 'edit',
-      anchor,
-      draft: blankDraft(
-        grid.start,
-        grid.end,
-        grid.allDay,
-        entries.find(c => c.is_default)?.id ?? null
-      ),
+    const calendarId = entries.find(c => c.is_default)?.id ?? null
+    leave(() => {
+      setError('')
+      setPanel(editPanel(anchor, blankDraft(grid.start, grid.end, grid.allDay, calendarId)))
     })
   }
   const newEvent = (anchor?: Anchor) => {
@@ -206,7 +235,7 @@ export default function CalendarPage() {
     create({ start, end: new Date(start.getTime() + 3600_000), allDay: false }, anchor)
   }
   const navigate = (direction: number) => {
-    setPanel(null)
+    closeUnlessChanged()
     setCursor(
       view === 'month'
         ? addMonths(cursor, direction)
@@ -215,6 +244,7 @@ export default function CalendarPage() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (isPageCovered()) return
       if (
         e.defaultPrevented ||
         e.metaKey ||
@@ -280,17 +310,18 @@ export default function CalendarPage() {
     }
   }
   const openItem = (item: CalendarItem, anchor: Anchor) =>
-    setPanel({ kind: 'detail', item, anchor })
+    leave(() => setPanel({ kind: 'detail', item, anchor }))
   const openFootprint = (day: api.FootprintDay, anchor: Anchor) =>
-    setPanel({ kind: 'footprint', day, anchor })
+    leave(() => setPanel({ kind: 'footprint', day, anchor }))
   const openDay = (day: Date) => {
     setCursor(day)
     setView('day')
     setQuery('')
-    setPanel(null)
+    closeUnlessChanged()
   }
   const move = (item: EventItem, start: Date, end: Date) => {
-    if (item.occurrence.recurring) setPanel({ kind: 'move', item, start, end, anchor: center })
+    if (item.occurrence.recurring)
+      leave(() => setPanel({ kind: 'move', item, start, end, anchor: center }))
     else
       void act(() =>
         api.updateEvent(item.occurrence.event_id, {
@@ -335,7 +366,6 @@ export default function CalendarPage() {
     onOpenFootprint: openFootprint,
     onOpenDay: openDay,
   }
-  const editing = panel?.kind === 'edit' ? panel : null
   const gridProps = {
     ...shared,
     draft: editing
@@ -380,13 +410,10 @@ export default function CalendarPage() {
           className="dt-cal-heading-button"
           data-calendar-keep-popover
           aria-expanded={panel?.kind === 'jump'}
-          onClick={event =>
-            setPanel(prev =>
-              prev?.kind === 'jump'
-                ? null
-                : { kind: 'jump', anchor: anchorOf(event.currentTarget) ?? center }
-            )
-          }
+          onClick={event => {
+            const anchor = anchorOf(event.currentTarget) ?? center
+            leave(() => setPanel(prev => (prev?.kind === 'jump' ? null : { kind: 'jump', anchor })))
+          }}
         >
           <span>{heading}</span>
           <ChevronDown size={15} strokeWidth={1.8} aria-hidden />
@@ -413,6 +440,7 @@ export default function CalendarPage() {
               }}
               onKeyDown={e => {
                 if (e.key === 'Escape') {
+                  e.preventDefault()
                   setQuery('')
                   setSearchOpen(false)
                 }
@@ -446,7 +474,7 @@ export default function CalendarPage() {
             aria-selected={view === v}
             onClick={() => {
               setView(v)
-              setPanel(null)
+              closeUnlessChanged()
             }}
           >
             {t({ day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' }[v])}
@@ -545,7 +573,7 @@ export default function CalendarPage() {
             onUpdateCalendar={(c, changes) => void act(() => api.updateCalendar(c.id, changes))}
             onCreateCalendar={(name, color) => void act(() => api.createCalendar({ name, color }))}
             onDeleteCalendar={calendar =>
-              setPanel({ kind: 'calendar-delete', calendar, anchor: center })
+              leave(() => setPanel({ kind: 'calendar-delete', calendar, anchor: center }))
             }
             onExportCalendar={calendar => void downloadIcs(calendar.id)}
             onExportAll={() => void downloadIcs()}
@@ -593,11 +621,16 @@ export default function CalendarPage() {
       {panel && (
         <AnchoredPopover
           anchor={panel.anchor}
-          onClose={close}
+          onClose={reason => {
+            if (reason === 'escape' && leaving) setLeaving(null)
+            else if (reason === 'escape' || !editing || !unsavedDraft()) close()
+          }}
           width={panel.kind === 'edit' ? 410 : panel.kind === 'jump' ? 248 : 350}
           label={t(
             panel.kind === 'edit'
-              ? 'Edit event'
+              ? panel.original
+                ? 'Edit event'
+                : 'New event'
               : panel.kind === 'jump'
                 ? 'Calendar'
                 : 'Calendar details'
@@ -620,25 +653,58 @@ export default function CalendarPage() {
             </div>
           ) : panel.kind === 'edit' ? (
             <EventEditor
+              key={panel.id}
               initial={panel.draft}
+              resumed={panel.resumed}
               calendars={entries}
+              existing={!!panel.original}
               recurring={!!panel.original?.occurrence.recurring}
               busy={busy}
               error={error}
-              onClose={close}
-              onSave={(draft, chosen) =>
-                void act(
-                  () =>
-                    panel.original
-                      ? api.updateEvent(
-                          panel.original.occurrence.event_id,
-                          draftChanges(draftFromOccurrence(panel.original.occurrence), draft),
-                          { scope: chosen, occurrence: panel.original.occurrence.occurrence }
-                        )
-                      : api.createEvent(draftToInput(draft)),
-                  () => setPanel(null)
+              confirmingDiscard={leaving !== null}
+              onChange={(draft, chosen) => {
+                const { draft: initial, original, anchor } = panel
+                setLeaving(null)
+                setUnsavedDraft(
+                  draftChanged(initial, draft)
+                    ? { initial, draft, scope: chosen, original, anchor }
+                    : null
                 )
-              }
+              }}
+              onKeep={() => setLeaving(null)}
+              onDiscard={() => {
+                setUnsavedDraft(null)
+                setLeaving(null)
+                leaving?.proceed()
+              }}
+              onClose={close}
+              onSave={(draft, chosen) => {
+                const { original } = panel
+                const pending = unsavedDraft()
+                const saving = pending && { ...pending, saving: true }
+                void act(
+                  async () => {
+                    setUnsavedDraft(saving)
+                    try {
+                      return await (original
+                        ? api.updateEvent(
+                            original.occurrence.event_id,
+                            draftChanges(draftFromOccurrence(original.occurrence), draft),
+                            { scope: chosen, occurrence: original.occurrence.occurrence }
+                          )
+                        : api.createEvent(draftToInput(draft)))
+                    } catch (e) {
+                      if (unsavedDraft() === saving) setUnsavedDraft(pending)
+                      throw e
+                    }
+                  },
+                  () => {
+                    // The page may have been left and reopened on another draft meanwhile.
+                    if (unsavedDraft() === saving) setUnsavedDraft(null)
+                    setPanel(null)
+                  }
+                )
+              }}
             />
           ) : panel.kind === 'footprint' ? (
             <FootprintDetails day={panel.day} onClose={close} />
@@ -656,20 +722,22 @@ export default function CalendarPage() {
                   onClose={close}
                   onEdit={() => {
                     if (panel.item.kind === 'event')
-                      setPanel({
-                        kind: 'edit',
-                        draft: draftFromOccurrence(panel.item.occurrence),
-                        original: panel.item,
-                        anchor: panel.anchor,
-                      })
+                      setPanel(
+                        editPanel(
+                          panel.anchor,
+                          draftFromOccurrence(panel.item.occurrence),
+                          panel.item
+                        )
+                      )
                   }}
                   onDuplicate={() => {
                     if (panel.item.kind === 'event')
-                      setPanel({
-                        kind: 'edit',
-                        draft: { ...draftFromOccurrence(panel.item.occurrence), rrule: null },
-                        anchor: panel.anchor,
-                      })
+                      setPanel(
+                        editPanel(panel.anchor, {
+                          ...draftFromOccurrence(panel.item.occurrence),
+                          rrule: null,
+                        })
+                      )
                   }}
                   onDelete={() => {
                     if (panel.item.kind === 'event')
@@ -700,6 +768,30 @@ export default function CalendarPage() {
                     void act(
                       () => api.removeEventTask(occurrence.event_id, occurrence.occurrence),
                       () => setPanel(null)
+                    )
+                  }}
+                  onTaskAutostart={enabled => {
+                    const item = panel.item as EventItem
+                    void act(
+                      () =>
+                        api.setEventTaskAutostart(
+                          item.occurrence.event_id,
+                          item.occurrence.occurrence,
+                          enabled
+                        ),
+                      // Stay open on the same item, now showing the saved choice.
+                      () =>
+                        setPanel(prev =>
+                          prev?.kind === 'detail' && prev.item === item
+                            ? {
+                                ...prev,
+                                item: {
+                                  ...item,
+                                  occurrence: { ...item.occurrence, task_autostart: enabled },
+                                },
+                              }
+                            : prev
+                        )
                     )
                   }}
                 />
@@ -739,10 +831,8 @@ export default function CalendarPage() {
                   onSchedule={() => {
                     if (panel.item.kind === 'task') {
                       const start = atMinutes(panel.item.start, 9 * 60)
-                      setPanel({
-                        kind: 'edit',
-                        anchor: panel.anchor,
-                        draft: {
+                      setPanel(
+                        editPanel(panel.anchor, {
                           ...blankDraft(
                             start,
                             new Date(start.getTime() + 3600_000),
@@ -752,8 +842,8 @@ export default function CalendarPage() {
                           title: panel.item.card.title,
                           taskId: panel.item.card.id,
                           taskWorkspaceId: workspaceId,
-                        },
-                      })
+                        })
+                      )
                     }
                   }}
                 />
@@ -790,6 +880,25 @@ export default function CalendarPage() {
                       : 'Delete event?'
                 )}
               </strong>
+              <div className="dt-cal-confirm-target">
+                {panel.kind === 'calendar-delete' ? (
+                  <b>{calendarName(panel.calendar, t)}</b>
+                ) : (
+                  <>
+                    <b>{itemTitle(panel.item, t)}</b>
+                    <span>
+                      {panel.kind === 'move'
+                        ? describeWhen(panel.start, panel.end, panel.item.allDay, i18n.language)
+                        : describeWhen(
+                            panel.item.start,
+                            panel.item.end,
+                            panel.item.allDay,
+                            i18n.language
+                          )}
+                    </span>
+                  </>
+                )}
+              </div>
               {panel.kind !== 'calendar-delete' && panel.item.occurrence.recurring && (
                 <ScopeSelect scope={scope} onChange={setScope} />
               )}

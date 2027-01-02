@@ -66,15 +66,17 @@ export function TopicActions({
             <ArchiveIcon size={14} className="shrink-0" />
             <span>
               {archived ? t('Restore') : t('Archive')}
-              <span className="block pt-1 text-[11px] text-[var(--muted-foreground)]">
-                {paused ? t('Reviews will stay paused.') : t('Scheduled reviews will continue.')}
-              </span>
+              {!archived && (
+                <span className="block pt-1 text-[11px] text-[var(--muted-foreground)]">
+                  {paused ? t('Reviews will stay paused.') : t('Pause reviews')}
+                </span>
+              )}
             </span>
           </button>
-          <button type="button" role="menuitem" disabled={saving} className={item} onClick={() => void save('reviews')}>
+          {!archived && <button type="button" role="menuitem" disabled={saving} className={item} onClick={() => void save('reviews')}>
             <ReviewIcon size={14} className="shrink-0" />
             {paused ? t('Resume reviews') : t('Pause reviews')}
-          </button>
+          </button>}
           {error && <p role="alert" className="break-words px-2 py-1 text-red-600">{error}</p>}
         </div>
       )}

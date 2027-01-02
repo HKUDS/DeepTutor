@@ -6,6 +6,7 @@ user-visible Settings value aligned with provider-specific endpoint paths.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qsl, quote, urlencode, urlparse
 
 GEMINI_DEFAULT_EMBEDDING_MODEL = "gemini-embedding-2"
@@ -95,6 +96,9 @@ EMBEDDING_PROVIDER_ALIASES = {
     "lm_studio": "vllm",
     "llama_cpp": "vllm",
     "openai_compatible": "custom",
+    "bigmodel": "zhipu",
+    "zhipuai": "zhipu",
+    "baidu_qianfan": "qianfan",
 }
 
 EMBEDDING_PROVIDER_LABELS = {
@@ -111,6 +115,9 @@ EMBEDDING_PROVIDER_LABELS = {
     "siliconflow": "SiliconFlow",
     "ollama": "Ollama",
     "cohere": "Cohere",
+    "zhipu": "Zhipu AI",
+    "qianfan": "Baidu Qianfan",
+    "tencent_tokenhub": "Tencent TokenHub",
 }
 
 VOLCENGINE_TEXT_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3/embeddings"
@@ -134,6 +141,9 @@ EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS = {
         "https://dashscope.aliyuncs.com/api/v1/services/embeddings/"
         "multimodal-embedding/multimodal-embedding"
     ),
+    "zhipu": "https://open.bigmodel.cn/api/paas/v4/embeddings",
+    "qianfan": "https://qianfan.baidubce.com/v2/embeddings",
+    "tencent_tokenhub": "https://tokenhub.tencentmaas.com/v1/embeddings",
 }
 
 EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH = {
@@ -146,6 +156,9 @@ EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH = {
     "vllm",
     "lemonade",
     "siliconflow",
+    "zhipu",
+    "qianfan",
+    "tencent_tokenhub",
 }
 
 # DashScope (Aliyun) serves text and multimodal embeddings from DIFFERENT native
@@ -163,19 +176,44 @@ DASHSCOPE_TEXT_EMBEDDING_ENDPOINT = (
 def is_dashscope_multimodal_embedding_model(model: str | None) -> bool:
     """Whether a DashScope embedding model uses the multimodal endpoint.
 
-    Multimodal models (``qwen3-vl-embedding``, ``multimodal-embedding-v1``) use
-    the MultiModalEmbedding surface; text models (``text-embedding-v1..v4``) and
-    any unrecognised id fall through to the text-embedding surface.
+    Multimodal models (``qwen3-vl-embedding``, ``qwen2.5-vl-embedding``,
+    ``multimodal-embedding-v1``, ``tongyi-embedding-vision-*``) use the
+    MultiModalEmbedding surface; text models (``text-embedding-v1..v4``,
+    ``qwen3.7-text-embedding*``) and any unrecognised id fall through to the
+    text-embedding surface.
     """
     name = str(model or "").strip().lower()
-    return "multimodal" in name or "vl-embedding" in name or name.endswith("-vl")
+    return (
+        "multimodal" in name
+        or "vl-embedding" in name
+        or "embedding-vision" in name
+        or name.endswith("-vl")
+    )
 
 
-def dashscope_embedding_endpoint(model: str | None) -> str:
+def dashscope_api_root(base_url: str | None) -> str:
+    """The native API root on the user's own Bailian host.
+
+    A key belongs to one region, and a business space has its own domain, so the
+    saved host has to be kept. Its path is not: it may be left over from another
+    model or from the OpenAI-compatible route. Other hosts are not DashScope and
+    fall back to the public one.
+    """
+    parsed = urlparse(str(base_url or ""))
+    host = parsed.hostname or ""
+    if parsed.scheme == "https" and host.endswith(".aliyuncs.com"):
+        return f"https://{host}/api/v1"
+    return "https://dashscope.aliyuncs.com/api/v1"
+
+
+def dashscope_embedding_endpoint(model: str | None, base_url: str | None = None) -> str:
     """Return the native DashScope embedding endpoint the SDK will POST to."""
-    if is_dashscope_multimodal_embedding_model(model):
-        return DASHSCOPE_MULTIMODAL_EMBEDDING_ENDPOINT
-    return DASHSCOPE_TEXT_EMBEDDING_ENDPOINT
+    endpoint = (
+        DASHSCOPE_MULTIMODAL_EMBEDDING_ENDPOINT
+        if is_dashscope_multimodal_embedding_model(model)
+        else DASHSCOPE_TEXT_EMBEDDING_ENDPOINT
+    )
+    return dashscope_api_root(base_url) + endpoint.partition("/api/v1")[2]
 
 
 def is_volcengine_vision_embedding_model(model: str | None) -> bool:
@@ -251,7 +289,8 @@ def normalize_embedding_endpoint_for_display(
     if provider_name in EMBEDDING_PROVIDERS_REQUIRING_EMBEDDINGS_PATH:
         if trimmed.endswith("/embeddings"):
             return trimmed
-        if trimmed.endswith("/v1"):
+        # Zhipu serves /v4 and Qianfan /v2 where the others serve /v1.
+        if re.search(r"/v\d+$", trimmed):
             return f"{trimmed}/embeddings"
         if provider_name == "lemonade":
             parsed = urlparse(trimmed if "://" in trimmed else f"http://{trimmed}")
@@ -295,8 +334,8 @@ def embedding_endpoint_validation_error(provider: str | None, base_url: str | No
         if not path.endswith("/embeddings"):
             return f"{label} embedding endpoint must end with /embeddings."
     elif provider_name == "ollama":
-        if path != "/api/embed":
-            return "Ollama embedding endpoint must be the full /api/embed URL."
+        if not path.endswith("/api/embed"):
+            return "Ollama embedding endpoint must end with /api/embed."
     elif provider_name == "cohere":
         if not path.endswith("/embed"):
             return "Cohere embedding endpoint must end with /embed."

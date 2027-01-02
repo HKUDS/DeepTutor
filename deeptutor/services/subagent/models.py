@@ -12,6 +12,8 @@ page's "sync" button just re-reads it:
   catalog, then falls back to the terminal picker. Without a successful sync
   we offer version-neutral aliases; the UI also accepts a free-text model.
 * **Kimi CLI** has no model-list surface — free text only.
+* **MiniMax Code** accepts free-text ``provider/model`` slugs and
+  ``--effort`` levels; there is no headless model-list surface.
 * **Grok CLI** keeps its account-specific CLI defaults, with free-text model
   and effort overrides (the human-readable ``grok models`` catalog is not parsed).
 * **opencode / MiMo Code** enumerate ``provider/model`` slugs via their own
@@ -42,11 +44,13 @@ import time
 from typing import Any
 
 from deeptutor.services.subagent.process import (
+    env_with_user_bins,
     not_found_detail,
     probe_version,
     resolve_cli_command,
 )
 from deeptutor.services.subagent.registry import get_backend
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +86,7 @@ _HERMES_EFFORTS = (
     "ultra",
 )
 _OPENCLAW_EFFORTS = ("off", "minimal", "low", "medium", "high", "xhigh")
+_MCODE_EFFORTS = ("low", "medium", "high", "xhigh")
 _DEEPSEEK_HARNESS_EFFORTS = (
     "none",
     "minimal",
@@ -293,7 +298,7 @@ async def _terminate_subprocess(
     """
     if process.returncode is not None and not force_group:
         return
-    if os.name == "posix":
+    if os.name == "posix" and hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
         with suppress(ProcessLookupError, PermissionError, OSError):
             os.killpg(process.pid, signal.SIGKILL)
     if process.returncode is None:
@@ -305,13 +310,16 @@ async def _terminate_subprocess(
 
 async def _list_antigravity_models(cli_command: str) -> list[ModelOption]:
     """Run ``agy models`` and return its live account model catalog."""
-    cmd = resolve_cli_command([cli_command, "models"])
+    env = env_with_user_bins(dict(os.environ))
+    cmd = resolve_cli_command([cli_command, "models"], path=env.get("PATH"))
     process: asyncio.subprocess.Process | None = None
     timed_out_or_cancelled = False
     spawn_kwargs: dict[str, Any] = {
+        "env": env,
         "stdin": asyncio.subprocess.DEVNULL,
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.DEVNULL,
+        **no_window_kwargs(),
     }
     if os.name == "posix":
         spawn_kwargs["start_new_session"] = True
@@ -417,16 +425,19 @@ async def _grok_options() -> BackendOptions:
 
 async def _list_cli_models(cli_command: str, *, refresh: bool = False) -> list[ModelOption]:
     """Parse ``<cli> models`` output — one ``provider/model`` slug per line."""
+    env = env_with_user_bins(dict(os.environ))
     cmd = [cli_command, "models"]
     if refresh:
         cmd.append("--refresh")
-    cmd = resolve_cli_command(cmd)
+    cmd = resolve_cli_command(cmd, path=env.get("PATH"))
     try:
         process = await asyncio.create_subprocess_exec(
             *cmd,
+            env=env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            **no_window_kwargs(),
         )
         out, _ = await asyncio.wait_for(process.communicate(), timeout=60.0 if refresh else 20.0)
     except FileNotFoundError:
@@ -520,6 +531,10 @@ async def _hermes_remote_options() -> BackendOptions:
     )
 
 
+async def _mcode_options() -> BackendOptions:
+    return await _free_text_options("mcode", "MiniMax Code", _MCODE_EFFORTS)
+
+
 async def _openclaw_options() -> BackendOptions:
     return await _free_text_options("openclaw", "OpenClaw", _OPENCLAW_EFFORTS)
 
@@ -537,6 +552,7 @@ _PROVIDERS: dict[str, Callable[..., Awaitable[BackendOptions]]] = {
     "grok": _grok_options,
     "antigravity": _antigravity_options,
     "kimi": _kimi_options,
+    "mcode": _mcode_options,
     "opencode": _opencode_options,
     "mimo": _mimo_options,
     "hermes": _hermes_options,

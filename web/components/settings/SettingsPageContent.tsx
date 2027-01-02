@@ -24,6 +24,7 @@ const loading = () => (
 );
 const General = dynamic(() => import("./SettingsOverview"), { loading });
 const Usage = dynamic(() => import("@/features/settings/sections/UsageSettingsSection"), { loading });
+const LearningProgress = dynamic(() => import("@/features/settings/sections/LearningProgressSettingsSection"), { loading });
 const DataMigration = dynamic(() => import("@/features/settings/sections/DataMigrationSettingsSection"), { loading });
 const Status = dynamic(() => import("./SettingsRuntimePage"), { loading });
 const Appearance = dynamic(
@@ -74,19 +75,14 @@ const QuickSetup = dynamic(
   () => import("@/features/settings/sections/models/QuickSetupSettingsSection"),
   { loading },
 );
-const Connections = dynamic(
-  () =>
-    import("@/features/settings/sections/models/ConnectionsSettingsSection"),
-  { loading },
-);
 const Llm = dynamic(
   () => import("@/features/settings/sections/models/LlmSettingsSection"),
   {
     loading,
   },
 );
-const Task = dynamic(
-  () => import("@/features/settings/sections/models/TaskModelsSettingsSection"),
+const ModelConfig = dynamic(
+  () => import("@/features/settings/sections/models/ModelConfigSettingsSection"),
   { loading },
 );
 const Embedding = dynamic(
@@ -132,10 +128,6 @@ const Tools = dynamic(
   {
     loading,
   },
-);
-const Capabilities = dynamic(
-  () => import("@/features/settings/sections/CapabilitiesSettingsSection"),
-  { loading },
 );
 const Starters = dynamic(
   () => import("@/features/settings/sections/StartersSettingsSection"),
@@ -186,12 +178,12 @@ const PAGES: Record<string, React.ComponentType> = {
   knowledge: Knowledge,
   memory: Memory,
   about: About,
+  progress: LearningProgress,
   "learner-profile": Learner,
   guardian: Guardian,
   "quick-setup": QuickSetup,
-  connections: Connections,
   llm: Llm,
-  "task-models": Task,
+  "model-config": ModelConfig,
   embedding: Embedding,
   search: Search,
   tts: Tts,
@@ -200,7 +192,6 @@ const PAGES: Record<string, React.ComponentType> = {
   videogen: Video,
   "video-learning": VideoLearning,
   tools: Tools,
-  capabilities: Capabilities,
   starters: Starters,
   attachments: Attachments,
 };
@@ -210,6 +201,7 @@ const AGENTS = {
   "agent-grok": "grok",
   "agent-antigravity": "antigravity",
   "agent-kimi": "kimi",
+  "agent-mcode": "mcode",
   "agent-opencode": "opencode",
   "agent-mimo": "mimo",
   "agent-hermes": "hermes",
