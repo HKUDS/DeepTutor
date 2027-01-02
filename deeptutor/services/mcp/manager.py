@@ -341,6 +341,9 @@ class MCPConnectionManager:
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         # Monotonic time each owner scope was last used, for idle eviction.
         self._scope_used: dict[str, float] = {}
+        # Active call_tool_result executions per owner; protects live calls from
+        # lazy cold eviction without blocking explicit reload or shutdown paths.
+        self._inflight_calls: dict[str, int] = {}
         self._started = False
 
     def _lock_for(self, owner: str) -> asyncio.Lock:
@@ -439,30 +442,40 @@ class MCPConnectionManager:
         reasoned about across the app's lifespan for no extra benefit.
         """
         now = asyncio.get_running_loop().time()
-        cold = [
-            owner
-            for owner, used in self._scope_used.items()
-            if owner != keep and now - used > _SCOPE_IDLE_TTL_S
-        ]
-        if len(self._scope_used) > _MAX_OWNER_SCOPES:
-            ranked = sorted(
-                (owner for owner in self._scope_used if owner != keep),
-                key=lambda owner: self._scope_used[owner],
-            )
-            cold.extend(ranked[: len(self._scope_used) - _MAX_OWNER_SCOPES])
-        candidates = {owner: self._scope_used[owner] for owner in cold}
-        for owner, last_used in candidates.items():
+        candidates = sorted(
+            ((owner, used) for owner, used in self._scope_used.items() if owner != keep),
+            key=lambda item: item[1],
+        )
+        for owner, last_used in candidates:
+            is_idle_snapshot = now - last_used > _SCOPE_IDLE_TTL_S
+            if not is_idle_snapshot and len(self._scope_used) <= _MAX_OWNER_SCOPES:
+                break
+            if self._scope_used.get(owner) != last_used or self._inflight_calls.get(owner, 0) > 0:
+                continue
             async with self._lock_for(owner):
-                # A turn or reload can refresh a scope while we wait for
-                # its lock or disconnect an earlier candidate.
-                if self._scope_used.get(owner) != last_used:
+                # Re-check under the lock: a turn, reload, concurrent eviction,
+                # or newly started tool call can change eligibility while we wait.
+                current_used = self._scope_used.get(owner)
+                if current_used is None or current_used != last_used:
                     continue
-                for key, conn in list(self._connections.items()):
-                    if key[0] != owner:
-                        continue
-                    await self._disconnect(conn)
-                    self._connections.pop(key, None)
+                if self._inflight_calls.get(owner, 0) > 0:
+                    continue
+                check_now = asyncio.get_running_loop().time()
+                is_idle = check_now - current_used > _SCOPE_IDLE_TTL_S
+                over_capacity = len(self._scope_used) > _MAX_OWNER_SCOPES
+                if not is_idle and not over_capacity:
+                    continue
+                evicted = [
+                    self._connections.pop(key) for key in list(self._connections) if key[0] == owner
+                ]
                 self._scope_used.pop(owner, None)
+                try:
+                    for conn in evicted:
+                        await self._disconnect(conn)
+                finally:
+                    for conn in evicted:
+                        if conn.status != "disabled":
+                            conn.shutdown.set()
 
     async def _retry_failed(self, owner: str) -> None:
         """Reconnect this owner's failed servers whose backoff has expired.
@@ -579,6 +592,7 @@ class MCPConnectionManager:
                     content="(Private-network MCP origin approval was revoked; no tool was invoked)",
                     success=False,
                 )
+        self._inflight_calls[owner] = self._inflight_calls.get(owner, 0) + 1
         try:
             return _coerce_call_outcome(
                 await self._call_watching_connection(
@@ -645,6 +659,12 @@ class MCPConnectionManager:
                 content=f"(MCP tool call failed: {type(exc).__name__}: {_redact_urls(str(exc))})",
                 success=False,
             )
+        finally:
+            remaining = self._inflight_calls.get(owner, 0) - 1
+            if remaining > 0:
+                self._inflight_calls[owner] = remaining
+            else:
+                self._inflight_calls.pop(owner, None)
 
     async def _call_watching_connection(
         self,
