@@ -32,10 +32,11 @@ from deeptutor.services.sandbox.spec import ResourceLimits
 RUNNER_URL_ENV = "DEEPTUTOR_SANDBOX_RUNNER_URL"
 ALLOW_SUBPROCESS_ENV = "DEEPTUTOR_SANDBOX_ALLOW_SUBPROCESS"
 
-# Per-user execution quotas (see quota.py). Conservative defaults; override
-# via the matching env vars.
+# Per-user and optional in-process global execution quotas (see quota.py).
+# Conservative defaults; override via the matching env vars.
 MAX_CONCURRENT_ENV = "DEEPTUTOR_SANDBOX_MAX_CONCURRENT"
 MAX_PER_MINUTE_ENV = "DEEPTUTOR_SANDBOX_MAX_PER_MINUTE"
+MAX_TOTAL_CONCURRENT_ENV = "DEEPTUTOR_SANDBOX_MAX_TOTAL_CONCURRENT"
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class SandboxSettings:
     default_limits: ResourceLimits = ResourceLimits()
     max_concurrent_per_user: int = 2
     max_runs_per_minute_per_user: int = 20
+    max_total_concurrent: int | None = None
 
     @classmethod
     def from_env(cls) -> "SandboxSettings":
@@ -54,12 +56,23 @@ class SandboxSettings:
             except ValueError:
                 return default
 
+        def _optional_positive_int(name: str) -> int | None:
+            raw = os.environ.get(name, "").strip()
+            if not raw:
+                return None
+            try:
+                value = int(raw)
+            except ValueError:
+                return None
+            return value if value > 0 else None
+
         return cls(
             runner_url=os.environ.get(RUNNER_URL_ENV, "").strip(),
             allow_subprocess=os.environ.get(ALLOW_SUBPROCESS_ENV, "").strip()
             in {"1", "true", "yes"},
             max_concurrent_per_user=_int(MAX_CONCURRENT_ENV, 2),
             max_runs_per_minute_per_user=_int(MAX_PER_MINUTE_ENV, 20),
+            max_total_concurrent=_optional_positive_int(MAX_TOTAL_CONCURRENT_ENV),
         )
 
 
@@ -86,6 +99,9 @@ def build_backend(settings: SandboxSettings) -> SandboxBackend | None:
 
 __all__ = [
     "ALLOW_SUBPROCESS_ENV",
+    "MAX_CONCURRENT_ENV",
+    "MAX_PER_MINUTE_ENV",
+    "MAX_TOTAL_CONCURRENT_ENV",
     "RUNNER_URL_ENV",
     "SandboxSettings",
     "build_backend",
