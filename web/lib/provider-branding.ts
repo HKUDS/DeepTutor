@@ -158,9 +158,15 @@ export function providerIconSpec(provider?: string | null): ProviderIconSpec | u
   return Object.hasOwn(PROVIDER_ICONS, key) ? PROVIDER_ICONS[key] : undefined;
 }
 
-/** Chinese originals are presentation only and follow the active UI locale. */
+/** Format catalog labels for display and search without changing saved names. */
 export function formatProviderLabel(provider: string, label: string, language: string): string {
   const key = canonicalProviderBrand(provider);
+  if (key === "claude_code" && label === "Claude Code (subscription)") {
+    return "Claude Code (Subscription)";
+  }
+  if (key === "openai_codex" && label === "OpenAI Codex") {
+    return "OpenAI Codex (ChatGPT Subscription)";
+  }
   const chinese = Object.hasOwn(CHINESE_NAMES, key) ? CHINESE_NAMES[key] : undefined;
   if (!chinese) return label;
   const suffix = `（${chinese.name}）`;

@@ -72,6 +72,10 @@ const PROVIDERS = {
     option('siliconflow', 'SiliconFlow'),
     option('deeptutor', 'DeepTutor'),
     option('minimax', 'MiniMax', { base_url: 'https://api.minimax.io/v1' }),
+    option('claude_code', 'Claude Code (subscription)', {
+      auth_mode: 'oauth',
+      requires_api_key: false,
+    }),
     option('openai_codex', 'OpenAI Codex', { auth_mode: 'oauth', requires_api_key: false }),
     { value: 'custom', label: 'Custom', base_url: '' },
   ],
@@ -421,8 +425,15 @@ it('opens the state a link or a refresh names', async () => {
   expect(await screen.findByRole('heading', { name: /SiliconFlow/ })).toBeTruthy()
 })
 
-it('signs in to Codex instead of asking for a key', async () => {
+it('finds both subscriptions and narrows the results to Codex for ChatGPT sign-in', async () => {
   render(<Harness />)
+  const search = screen.getByLabelText('settings.providerServices.search')
+  fireEvent.change(search, { target: { value: 'subscription' } })
+  expect(screen.getByText('Claude Code (Subscription)')).toBeInTheDocument()
+  expect(screen.getByText('OpenAI Codex (ChatGPT Subscription)')).toBeInTheDocument()
+
+  fireEvent.change(search, { target: { value: 'chatgpt' } })
+  expect(screen.queryByText(/Claude Code/)).toBeNull()
   pick(/OpenAI Codex/)
   expect(await screen.findByText('Codex sign-in')).toBeTruthy()
   expect(screen.queryByLabelText('API key')).toBeNull()

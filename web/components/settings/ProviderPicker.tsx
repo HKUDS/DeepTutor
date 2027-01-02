@@ -184,7 +184,7 @@ export function ProviderPicker({
                 <ProviderIcon provider={option.value} size={20} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
-                    <span className="truncate text-[14px] font-medium leading-5">{label}</span>
+                    <span className="line-clamp-2 break-words text-[14px] font-medium leading-5">{label}</span>
                     {badge && (
                       <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-2 text-[11.5px] font-medium leading-[18px] text-[var(--primary)]">
                         {badge}
