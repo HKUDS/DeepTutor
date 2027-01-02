@@ -688,6 +688,30 @@ def test_counts_cover_only_imported_conversations(source, importer):
     assert preview["message_count"] == len(source["messages"])
 
 
+def test_import_keeps_only_categories_linked_to_imported_sessions(source, importer):
+    data = _with_database(
+        source["zip"],
+        """
+        INSERT INTO notebook_entries
+            (id, session_id, origin_ref, question_id, question, created_at, updated_at)
+        VALUES (1, (SELECT id FROM sessions), 'kept', 'q1', 'Kept?', 0, 0),
+               (2, NULL, 'detached', 'q2', 'Detached?', 0, 0);
+        INSERT INTO notebook_categories (id, name, created_at)
+        VALUES (1, 'Shared', 0), (2, 'Detached only', 0);
+        INSERT INTO notebook_entry_categories (entry_id, category_id)
+        VALUES (1, 1), (2, 1), (2, 2);
+        """,
+    )
+    preview = preview_import(io.BytesIO(data))
+    result = import_bundle(preview["preview_id"], "Imported")
+    with workspace_context(result["workspace_id"]):
+        with closing(sqlite3.connect(get_path_service().get_chat_history_db())) as conn:
+            assert conn.execute("SELECT id FROM notebook_entries").fetchall() == [(1,)]
+            assert conn.execute("SELECT name FROM notebook_categories").fetchall() == [("Shared",)]
+            links = conn.execute("SELECT entry_id, category_id FROM notebook_entry_categories")
+            assert links.fetchall() == [(1, 1)]
+
+
 def test_each_newer_store_is_reported_by_name(source, importer):
     def newer(document):
         for store in ("sessions", "chat"):

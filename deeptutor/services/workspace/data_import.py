@@ -81,37 +81,34 @@ _REQUIRED_COLUMNS = {
     "turns": {"id", "session_id", "status"},
     "turn_events": {"turn_id", "seq"},
 }
-_IMPORTED = "SELECT id FROM temp.imported_sessions"
 # Session-owned rows only: detached notebook rows left by export pruning stay out.
+_SESSION_FILTER = "session_id IN (SELECT id FROM temp.imported_sessions)"
+_ENTRY_FILTER = (
+    "entry_id IN (SELECT id FROM archive.notebook_entries "
+    "WHERE session_id IN (SELECT id FROM temp.imported_sessions))"
+)
 _COPIED_TABLES = (
     ("sessions", "1"),
-    ("messages", f"session_id IN ({_IMPORTED})"),
-    ("turns", f"session_id IN ({_IMPORTED})"),
+    ("messages", _SESSION_FILTER),
+    ("turns", _SESSION_FILTER),
     (
         "turn_events",
-        f"turn_id IN (SELECT id FROM archive.turns WHERE session_id IN ({_IMPORTED}))",
+        "turn_id IN (SELECT id FROM archive.turns "
+        "WHERE session_id IN (SELECT id FROM temp.imported_sessions))",
     ),
     (
         "notebook_categories",
         "id IN (SELECT category_id FROM archive.notebook_entry_categories WHERE entry_id IN "
-        f"(SELECT id FROM archive.notebook_entries WHERE session_id IN ({_IMPORTED})))",
+        "(SELECT id FROM archive.notebook_entries "
+        "WHERE session_id IN (SELECT id FROM temp.imported_sessions)))",
     ),
-    ("notebook_entries", f"session_id IN ({_IMPORTED})"),
-    (
-        "notebook_entry_categories",
-        f"entry_id IN (SELECT id FROM archive.notebook_entries WHERE session_id IN ({_IMPORTED}))",
-    ),
-    ("assessment_attempts", f"session_id IN ({_IMPORTED})"),
+    ("notebook_entries", _SESSION_FILTER),
+    ("notebook_entry_categories", _ENTRY_FILTER),
+    ("assessment_attempts", _SESSION_FILTER),
     # The application's capture trigger already seeded review state for the
     # copied mistakes; the archive's own state replaces it.
-    (
-        "practice_review_state",
-        f"entry_id IN (SELECT id FROM archive.notebook_entries WHERE session_id IN ({_IMPORTED}))",
-    ),
-    (
-        "practice_review_events",
-        f"entry_id IN (SELECT id FROM archive.notebook_entries WHERE session_id IN ({_IMPORTED}))",
-    ),
+    ("practice_review_state", _ENTRY_FILTER),
+    ("practice_review_events", _ENTRY_FILTER),
 )
 
 _BLOCKERS = {
@@ -616,13 +613,13 @@ def _copy_rows(source: Path, destination: Path, workspace_id: str) -> int:
                 continue
             names = ", ".join(f'"{name}"' for name in columns)
             insert = (
-                f"INSERT {'OR REPLACE ' if table == 'practice_review_state' else ''}"
+                f"INSERT {'OR REPLACE ' if table == 'practice_review_state' else ''}"  # nosec B608 - fixed tables, application columns, bound values
                 f'INTO main."{table}" ({names}) VALUES ({", ".join("?" for _ in columns)})'
             )
             cursor = conn.execute(f'SELECT {names} FROM archive."{table}" WHERE {where}')  # nosec B608 - fixed tables, archive columns intersected with the application schema
             while rows := cursor.fetchmany(500):
                 conn.executemany(
-                    insert,  # nosec B608 - fixed tables, quoted application columns
+                    insert,
                     [
                         tuple(
                             _rebind_value(table, name, value, workspace_id)
