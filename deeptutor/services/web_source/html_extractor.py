@@ -259,14 +259,17 @@ def extract_headings(markdown: str) -> list[dict]:
     Used for the current-page table of contents.
     """
     headings: list[dict] = []
-    in_fence = False
+    fence_length = 0
 
     for line in markdown.split("\n"):
         stripped = line.lstrip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
+        if fence_length:
+            closing = stripped.rstrip()
+            if len(closing) >= fence_length and not closing.strip("`"):
+                fence_length = 0
             continue
-        if in_fence:
+        if stripped.startswith("```"):
+            fence_length = len(stripped) - len(stripped.lstrip("`"))
             continue
         m = re.match(r"^(#{1,6})\s+(.+)$", line)
         if m:
@@ -552,7 +555,10 @@ def _element_to_markdown(el, base_url: str = "") -> str:
                 for m in re.finditer(r"(?:language-|lang-)(\w+)", classes):
                     lang = m.group(1)
                     break
-            parts.append(f"\n\n```{lang}\n{code}\n```\n\n")
+            # Markdown tutorials can contain fenced examples inside <pre>.
+            longest = max((len(run) for run in re.findall(r"`+", code)), default=0)
+            fence = "`" * max(3, longest + 1)
+            parts.append(f"\n\n{fence}{lang}\n{code}\n{fence}\n\n")
         elif tag == "code" and child.xpath(".//pre"):
             # Rouge with line numbers: <code><table>...<pre>.
             parts.append(text)
