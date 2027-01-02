@@ -23,7 +23,8 @@ function detectMermaidContent(content: string): boolean {
   // editor.md style ```flow / ```seq / ```sequence fences are converted to
   // mermaid by processMarkdownContent, so they need to enable the mermaid path
   // as well. Otherwise the converted blocks fall through to the code renderer.
-  return /```(?:mermaid|flow|seq|sequence)\b/i.test(content);
+  // Sheet music fences (```musicxml, ```chords) are drawn on the same path.
+  return /```(?:mermaid|flow|seq|sequence|musicxml|chords)\b/i.test(content);
 }
 
 function detectHtmlContent(content: string): boolean {
