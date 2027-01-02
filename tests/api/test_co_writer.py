@@ -701,6 +701,18 @@ def test_inline_code_survives_a_round_trip():
     assert docx_to_markdown(data) == markdown
 
 
+def test_docx_table_cell_breaks_preserve_escaped_tags_and_code():
+    markdown = (
+        "| Options | Literal |\n| --- | --- |\n"
+        r"| A. Red<br>B. Blue<br />C. Green | \<br> and `<br>` and $x<br>y$ |"
+    )
+    table = DocxDocument(BytesIO(markdown_to_docx(markdown))).tables[0]
+
+    assert len(table.rows) == 2
+    assert table.cell(1, 0).text == "A. Red\nB. Blue\nC. Green"
+    assert table.cell(1, 1).text == "<br> and `<br>` and $x<br>y$"
+
+
 def test_table_cells_keep_escaped_pipes_instead_of_splitting():
     markdown = "| a | b |\n| --- | --- |\n| x \\| y | 2 |"
     table = DocxDocument(BytesIO(markdown_to_docx(markdown))).tables[0]

@@ -778,6 +778,13 @@ def _unescape_math_pipes(formula: str) -> str:
 
 def _unescape_md(text: str) -> str:
     masked, saved = _mask_escapes(text)
+    # Notes serialize in-cell line breaks as <br>. Keep code examples literal.
+    masked = re.sub(
+        r"`[^`\n]+`|<br\s*/?>",
+        lambda match: match[0] if match[0].startswith("`") else "\n",
+        masked,
+        flags=re.IGNORECASE,
+    )
     return _unmask(masked, saved)
 
 
