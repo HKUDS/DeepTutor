@@ -41,5 +41,11 @@
   "For example: I am learning linear algebra. Explain the geometric intuition before introducing formulas, and give hints before complete solutions.": "Par exemple : j’apprends l’algèbre linéaire. Expliquez l’intuition géométrique avant d’introduire les formules, et donnez des indices avant les solutions complètes.",
   "Applies to Chat, Solve, Ask Questions, Guided Learning, Reading and standard visualizations. Changes take effect on the next turn.": "S’applique à Conversation, Résolution, Questions, Apprentissage guidé, Lecture et visualisations standard. Les modifications prennent effet au tour suivant.",
   "Clear instructions": "Effacer les instructions",
-  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} caractères"
+  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} caractères",
+  "Find in document": "Rechercher dans le document",
+  "Find in document (Ctrl+F)": "Rechercher dans le document (Ctrl+F)",
+  "Previous match": "Résultat précédent",
+  "Next match": "Résultat suivant",
+  "Close search": "Fermer la recherche",
+  "0 results": "0 résultat"
 }

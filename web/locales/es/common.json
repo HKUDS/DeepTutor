@@ -42,5 +42,11 @@
   "Applies to Chat, Solve, Ask Questions, Guided Learning, Reading and standard visualizations. Changes take effect on the next turn.": "Se aplica a Chat, Resolver, Hacer preguntas, Aprendizaje guiado, Lectura y visualizaciones estándar. Los cambios surten efecto en el turno siguiente.",
   "Clear instructions": "Borrar instrucciones",
   "{{used}} / {{limit}} characters": "{{used}} / {{limit}} caracteres",
-  "{{count}} resources selected_many": "{{count}} recursos seleccionados"
+  "{{count}} resources selected_many": "{{count}} recursos seleccionados",
+  "Find in document": "Buscar en el documento",
+  "Find in document (Ctrl+F)": "Buscar en el documento (Ctrl+F)",
+  "Previous match": "Coincidencia anterior",
+  "Next match": "Coincidencia siguiente",
+  "Close search": "Cerrar búsqueda",
+  "0 results": "0 resultados"
 }

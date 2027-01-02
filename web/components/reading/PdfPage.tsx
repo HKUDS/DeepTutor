@@ -36,6 +36,7 @@ export interface PdfPageProps {
    */
   retain?: boolean
   annotations: AnnotationItem[]
+  searchTerm?: string
   highlightedAnnotationId?: string | null
   /** Transient highlight from `reader_goto`, as normalised rects. */
   flashRects?: Array<[number, number, number, number]>
@@ -122,6 +123,7 @@ export function PdfPage({
   active,
   retain = active,
   annotations,
+  searchTerm = "",
   highlightedAnnotationId,
   flashRects,
   onAnnotationClick,
@@ -426,6 +428,43 @@ export function PdfPage({
       }
     }
   }, [active, doc, locator])
+
+  // Search highlighting is applied to rendered text spans, not the PDF canvas.
+  useEffect(() => {
+    const container = textLayerRef.current
+    if (!active || !container) return
+    const phrase = searchTerm.trim().toLocaleLowerCase();
+    const spans = Array.from(container.querySelectorAll<HTMLElement>("span"));
+    const entries = spans.map((span) => ({
+      span,
+      start: 0,
+      end: 0,
+    }));
+    let combined = "";
+    for (const entry of entries) {
+      if (combined) combined += " ";
+      entry.start = combined.length;
+      combined += (entry.span.textContent ?? "").toLocaleLowerCase();
+      entry.end = combined.length;
+    }
+
+    const matched = new Set<HTMLElement>();
+    if (phrase) {
+      let from = 0;
+      while ((from = combined.indexOf(phrase, from)) !== -1) {
+        const matchEnd = from + phrase.length;
+        for (const entry of entries) {
+          if (entry.start < matchEnd && entry.end > from) matched.add(entry.span);
+        }
+        from = matchEnd;
+      }
+    }
+    for (const span of spans) {
+      span.style.backgroundColor = matched.has(span)
+        ? "rgba(250, 204, 21, 0.55)"
+        : "";
+    }
+  }, [active, searchTerm, textFailed])
 
   // Free the canvas bitmap when the page scrolls far away. Without this a
   // 600-page document accumulates every page it ever showed.

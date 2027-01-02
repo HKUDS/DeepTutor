@@ -41,5 +41,11 @@
   "For example: I am learning linear algebra. Explain the geometric intuition before introducing formulas, and give hints before complete solutions.": "例如：我正在學習線性代數。先解釋幾何直覺，再引入公式；先給提示，再給完整解答。",
   "Applies to Chat, Solve, Ask Questions, Guided Learning, Reading and standard visualizations. Changes take effect on the next turn.": "適用於對話、解題、主動提問、引導學習、沉浸式閱讀和常規視覺化。從下一輪開始生效。",
   "Clear instructions": "清空提示詞",
-  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} 字元"
+  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} 字元",
+  "Find in document": "在文件中尋找",
+  "Find in document (Ctrl+F)": "在文件中尋找 (Ctrl+F)",
+  "Previous match": "上一個符合項目",
+  "Next match": "下一個符合項目",
+  "Close search": "關閉搜尋",
+  "0 results": "沒有結果"
 }
