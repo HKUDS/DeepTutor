@@ -201,6 +201,93 @@ def test_new_format_round_trip_is_idempotent() -> None:
     assert rendered == again
 
 
+def test_round_trip_keeps_literal_marker_text_when_another_bullet_is_cited() -> None:
+    """A citation label defined on one bullet must not be attached to another
+    bullet whose text merely ends in the same numeric token."""
+    literal_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    cited_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWY"
+    doc = Document(
+        title="T",
+        sections=[
+            (
+                "S",
+                [
+                    Entry(id=literal_id, section="S", text="quoted footnote marker [^1]"),
+                    Entry(id=cited_id, section="S", text="cited", refs=["notebook:abc"]),
+                ],
+            )
+        ],
+    )
+
+    parsed = parse(serialize(doc)).all_entries()
+
+    assert parsed[0].text == "quoted footnote marker [^1]"
+    assert parsed[0].refs == []
+    assert parsed[1].text == "cited"
+    assert parsed[1].refs == ["notebook:abc"]
+
+
+def test_round_trip_keeps_literal_marker_text_beside_a_real_citation() -> None:
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    doc = Document(
+        title="T",
+        sections=[
+            (
+                "S",
+                [Entry(id=entry_id, section="S", text="see [^1]", refs=["notebook:abc"])],
+            )
+        ],
+    )
+
+    parsed = parse(serialize(doc)).all_entries()[0]
+
+    assert parsed.text == "see [^1]"
+    assert parsed.refs == ["notebook:abc"]
+
+
+def test_round_trip_keeps_literal_marker_separators() -> None:
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    doc = Document(
+        title="T",
+        sections=[("S", [Entry(id=entry_id, section="S", text="quoted markers [^7], [^8]")])],
+    )
+
+    parsed = parse(serialize(doc)).all_entries()[0]
+
+    assert parsed.text == "quoted markers [^7], [^8]"
+    assert parsed.refs == []
+
+
+def test_parse_keeps_separators_of_unresolved_markers_in_a_legacy_bullet() -> None:
+    """Documents saved before the escape existed still parse losslessly."""
+    md = """# T
+
+## S
+
+- quoted markers [^7], [^8] <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->"""
+
+    parsed = parse(md).all_entries()[0]
+
+    assert parsed.text == "quoted markers [^7], [^8]"
+    assert parsed.refs == []
+
+
+def test_round_trip_preserves_integer_footnote_like_token_without_a_definition() -> None:
+    """A numeric ``[^1]`` in the entry text is not a citation when no footnote
+    definition exists, so it must survive serialize -> parse. Before the fix the
+    parser treated any numeric marker as a citation and silently dropped it."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    doc = Document(
+        title="T",
+        sections=[("S", [Entry(id=entry_id, section="S", text="quoted footnote marker [^1]")])],
+    )
+
+    reparsed = parse(serialize(doc)).all_entries()[0]
+
+    assert reparsed.text == "quoted footnote marker [^1]"
+    assert reparsed.refs == []
+
+
 def test_round_trip_preserves_footnote_like_token_in_text() -> None:
     """A ``[^token]`` that is part of the entry text (not a real citation
     marker) must survive serialize → parse. ``serialize`` only emits integer
@@ -268,6 +355,95 @@ def test_serialize_omits_marker_when_entry_has_no_refs() -> None:
     assert "- t <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->" in rendered
     # No footnote definitions block at all when nothing has refs.
     assert "---" not in rendered
+
+
+def test_round_trip_preserves_mid_text_escaped_footnote_tokens() -> None:
+    """Mid-text ``\\[^N]`` is never escaped by serialize so parse must leave it intact."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    samples = [
+        r"shown as \[^7] in source",
+        r"shown as \[^7] and ends with [^8]",
+        r"shown as \[^7] and ends with \[^8]",
+    ]
+    for sample in samples:
+        for refs in ([], ["notebook:abc"]):
+            doc = Document(
+                title="T",
+                sections=[("S", [Entry(id=entry_id, section="S", text=sample, refs=refs)])],
+            )
+            rendered = serialize(doc)
+            reparsed = parse(rendered)
+            assert reparsed.all_entries()[0].text == sample
+            assert reparsed.all_entries()[0].refs == refs
+            assert serialize(reparsed) == rendered
+
+    legacy_md = f"# T\n\n## S\n\n- {samples[0]} <!--{entry_id}-->\n"
+    assert parse(legacy_md).all_entries()[0].text == samples[0]
+
+
+def test_round_trip_is_invertible_for_trailing_backslashed_tokens() -> None:
+    """Trailing escaped tokens get +1/-1 backslashes so existing escapes survive."""
+    entry_id = "m_01HZK1ABCDEFGHJKMNPQRSTVWX"
+    samples = [
+        r"already escaped \[^7]",
+        r"double escaped \\[^7]",
+        r"mixed \[^7], [^8]",
+        r"mixed [^7], \[^8]",
+    ]
+    for sample in samples:
+        for refs in ([], ["notebook:abc"]):
+            doc = Document(
+                title="T",
+                sections=[("S", [Entry(id=entry_id, section="S", text=sample, refs=refs)])],
+            )
+            rendered = serialize(doc)
+            reparsed = parse(rendered)
+            assert reparsed.all_entries()[0].text == sample
+            assert reparsed.all_entries()[0].refs == refs
+            assert serialize(reparsed) == rendered
+
+
+def test_parse_does_not_copy_a_repeated_citation_between_unresolved_markers() -> None:
+    """A dropped duplicate citation must not reappear as entry text.
+
+    ``[^9][^1][^1][^9]``: ``[^1]`` resolves and is cited once (the second
+    occurrence is a duplicate that is dropped), while ``[^9]`` has no definition
+    and stays in the text. The dropped duplicate used to remain in the gap
+    before the next literal token, so the parser pulled ``[^1]`` back into the
+    entry text (#2756).
+    """
+    md = """# T
+
+## S
+
+- alpha [^9][^1][^1][^9] <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+---
+
+[^1]: notebook:abc"""
+
+    parsed = parse(md).all_entries()[0]
+
+    assert parsed.text == "alpha [^9][^9]"
+    assert parsed.refs == ["notebook:abc"]
+
+
+def test_parse_keeps_the_separator_of_a_repeated_citation_between_literal_tokens() -> None:
+    """The comma written between markers survives only where a literal token follows it."""
+    md = """# T
+
+## S
+
+- alpha [^9], [^1], [^1], [^9] <!--m_01HZK1ABCDEFGHJKMNPQRSTVWX-->
+
+---
+
+[^1]: notebook:abc"""
+
+    parsed = parse(md).all_entries()[0]
+
+    assert parsed.text == "alpha [^9], [^9]"
+    assert parsed.refs == ["notebook:abc"]
 
 
 def test_anchor_new_entries_keeps_hand_written_bullets() -> None:
