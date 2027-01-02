@@ -337,6 +337,8 @@ def _clean_env() -> dict[str, str]:
             env[key] = os.environ[key]
     env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # pip writes in the ANSI code page otherwise; its output is read as UTF-8.
+    env["PYTHONUTF8"] = "1"
     return env
 
 
@@ -348,6 +350,8 @@ def _run(argv: list[str], *, env: dict[str, str]) -> tuple[int, str]:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=INSTALL_TIMEOUT_S,
             check=False,
             **no_window_kwargs(),

@@ -299,6 +299,10 @@ def _pip(argv: list[str]) -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            # pip writes in the ANSI code page otherwise.
+            env={**os.environ, "PYTHONUTF8": "1"},
             start_new_session=os.name != "nt",
             **no_window_kwargs(),
         )
