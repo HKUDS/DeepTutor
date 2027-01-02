@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from deeptutor.partners.bus.queue import MessageBus
+from deeptutor.partners.channels import discord
 from deeptutor.partners.channels.discord import DiscordChannel
 from deeptutor.partners.channels.feishu import FeishuChannel
 from deeptutor.partners.channels.telegram import TelegramChannel
@@ -128,6 +129,24 @@ class TestDiscordStreaming:
         posts = [c for c in ch._http.request.await_args_list if c.args[0] == "POST"]
         assert len(posts) == 2
         assert ch._stream_bufs["42"].text == "second"
+
+    @pytest.mark.asyncio
+    async def test_indent_over_the_limit_does_not_repeat_the_message(self, monkeypatch):
+        ch = _discord_channel()
+        monkeypatch.setattr(discord, "_STREAM_EDIT_INTERVAL", 0)
+        start = "```python\nif x:"
+        code = "#" * (discord.MAX_MESSAGE_LEN - len(start) - 4)
+
+        # The edit at "\n        " sees a buffer that is too long by its indent only.
+        for delta in (start, code, "\n        ", "y = 1\n```"):
+            await ch.send_delta("42", delta, _meta("s1"))
+        await ch.send_delta("42", "", _meta("s1", end=True))
+
+        calls = ch._http.request.await_args_list
+        posts = [c.kwargs["json"]["content"] for c in calls if c.args[0] == "POST"]
+        assert posts[0] == start
+        assert len(posts) == 2
+        assert "y = 1" in posts[1] and code not in posts[1]
 
     @pytest.mark.asyncio
     async def test_api_error_raises_for_manager_retry(self):

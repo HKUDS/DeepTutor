@@ -244,6 +244,11 @@ class DiscordChannel(BaseChannel):
             chunks = split_message(buf.text, MAX_MESSAGE_LEN)
             edit_url = f"{create_url}/{buf.message_id}"
             await self._api_request("PATCH", edit_url, {"content": chunks[0]})
+            if len(chunks) == 1:
+                # Only whitespace, such as the next line's indent, is over the
+                # limit: there is no tail to move to a new message yet.
+                buf.last_edit = now
+                return
             for chunk in chunks[1:-1]:
                 await self._api_request("POST", create_url, {"content": chunk})
             data = await self._api_request("POST", create_url, {"content": chunks[-1]})
