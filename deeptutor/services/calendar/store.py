@@ -19,6 +19,7 @@ from .models import (
     Occurrence,
     UpdateCalendar,
 )
+from .plan import CalendarPlan, PlanChanges
 from .recurrence import (
     Timing,
     continuation,
@@ -264,6 +265,56 @@ class CalendarStore:
                     self._new(db, event.model_dump(), id=key, source="dito")
                 self._changed(db)
             return missing
+
+    def revise_plan(
+        self, plan: CalendarPlan, scope: str, *, expected_revision: int | None = None
+    ) -> PlanChanges:
+        """Preview or commit an explicit revision. Omitting a block never deletes it."""
+        events = plan.events(scope)
+        remove = [plan.event_id(scope, key) for key in plan.remove_block_ids]
+        with self.connect(write=expected_revision is not None) as db:
+            if expected_revision is None:
+                db.execute("BEGIN")
+            revision = self._revision(db)
+            if expected_revision is not None and revision != expected_revision:
+                raise ValueError("Calendar changed. Request a fresh preview.")
+            existing = {
+                key: CalendarEvent.model_validate_json(payload)
+                for key, payload in db.execute(
+                    "SELECT id,payload FROM events WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps([*events, *remove]),),
+                )
+            }
+            added = {key: event for key, event in events.items() if key not in existing}
+            removed = [existing[key] for key in remove if key in existing]
+            updated = []
+            if plan.update_existing:
+                for block in plan.blocks:
+                    key = plan.event_id(scope, block.block_id)
+                    event = events[key]
+                    old = existing.get(key)
+                    if old is None:
+                        continue
+                    fields = {"title", "start", "end", "tzid"}
+                    if "notes" in block.model_fields_set:
+                        fields.add("notes")
+                    if "reminder_minutes" in plan.model_fields_set:
+                        fields.add("reminders")
+                    values = event.model_dump(include=fields)
+                    if values != old.model_dump(include=fields):
+                        updated.append((old, values))
+            for old in [*removed, *(row for row, _ in updated)]:
+                if old.source != "dito" or old.rrule or old.series_id or old.all_day:
+                    raise ValueError("This event must be edited directly in Calendar.")
+            changes = PlanChanges(revision, added, updated, removed)
+            if expected_revision is not None and changes.count:
+                for key, event in added.items():
+                    self._new(db, event.model_dump(), id=key, source="dito")
+                for old, values in updated:
+                    self._patch(db, old, values)
+                db.executemany("DELETE FROM events WHERE id=?", [(row.id,) for row in removed])
+                self._changed(db)
+            return changes
 
     @staticmethod
     def _fields(event):
