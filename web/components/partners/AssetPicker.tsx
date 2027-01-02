@@ -89,7 +89,8 @@ export default function AssetPicker({
   preselectAllSkills = false,
 }: {
   value: AssetSelection;
-  onChange: (next: AssetSelection) => void;
+  /** ``labels`` names the selected ids, keyed ``<kind>:<id>``. */
+  onChange: (next: AssetSelection, labels: Record<string, string>) => void;
   /** Asset ids already provisioned (hidden from the picker). */
   excluded?: Partial<AssetSelection>;
   /** Select every skill once loaded (creation-wizard default). */
@@ -144,10 +145,13 @@ export default function AssetPicker({
           })),
         );
         if (preselectAllSkills && latest.current.value.skills.length === 0) {
-          latest.current.onChange({
-            ...latest.current.value,
-            skills: skillList.map((skill) => skill.name),
-          });
+          latest.current.onChange(
+            {
+              ...latest.current.value,
+              skills: skillList.map((skill) => skill.name),
+            },
+            {},
+          );
         }
       } finally {
         setLoading(false);
@@ -166,12 +170,16 @@ export default function AssetPicker({
 
   const toggle = (key: keyof AssetSelection, id: string) => {
     const current = value[key];
-    onChange({
-      ...value,
-      [key]: current.includes(id)
-        ? current.filter((x) => x !== id)
-        : [...current, id],
-    });
+    const label = [...kbs, ...notebooks].find((option) => option.id === id)?.label;
+    onChange(
+      {
+        ...value,
+        [key]: current.includes(id)
+          ? current.filter((x) => x !== id)
+          : [...current, id],
+      },
+      label ? { [`${key}:${id}`]: label } : {},
+    );
   };
 
   const visible = (options: Option[], hidden?: string[]) =>

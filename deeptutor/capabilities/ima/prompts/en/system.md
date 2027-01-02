@@ -1,9 +1,9 @@
 # Tencent IMA Library
 
-The user has attached their Tencent IMA knowledge base **{kb_names}** to this
-turn. Its documents live in IMA, not on this machine: everything below is an API
-call against the user's own library. Your normal tools stay available — the IMA
-tools are additional.
+The user has attached their Tencent IMA knowledge base to this turn (named in
+the `ima_libraries` runtime snapshot). Its documents live in IMA, not on this
+machine: everything below is an API call against the user's own library. Your
+normal tools stay available — the IMA tools are additional.
 
 ## Which tool answers which question
 

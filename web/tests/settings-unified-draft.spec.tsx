@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import userEvent from "@testing-library/user-event";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -16,6 +18,7 @@ import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
 import { SettingsToolbar } from "@/components/settings/SettingsToolbar";
 import DocumentParsing from "@/features/settings/sections/DocumentParsingSettingsSection";
 import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings";
+import Capabilities from "@/features/settings/sections/CapabilitiesSettingsSection";
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
@@ -69,6 +72,16 @@ beforeEach(() => {
   mocks.push.mockReset();
   resources = {
     workspace: { path: "/original" },
+    capabilities: {
+      chat: { temperature: 0.2, max_rounds: 12, stage_budgets: { exploring: 4096, responding: 8000 } },
+      solve: { temperature: 0.3, max_tokens: 8192, max_rounds: 12, max_replans: 2 },
+      research: { temperature: 0.5, max_tokens: 12000, researching: { note_agent_mode: "auto", tool_timeout: 60, tool_max_retries: 2, paper_search_years_limit: 3 } },
+      question: { temperature: 0.7, max_tokens: 4096, exploring: { max_iterations: 8, tool_summarizer: { enabled: true, max_tokens: 800 } } },
+      co_writer: { temperature: 0.7, max_tokens: 4096 },
+      vision_solver: { temperature: 0.2, max_tokens: 4096 },
+      math_animator: { temperature: 0.4, max_tokens: 12000 },
+      visualize: { temperature: 0.15, max_tokens: 32768 },
+    },
     "video-learning": { provider: "youtube" },
   };
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -88,7 +101,7 @@ beforeEach(() => {
       stored = null;
       return reply({ catalog: live });
     }
-    const key = url.split("/").pop()!;
+    const key = url === "/api/capabilities/settings" ? "capabilities" : url.split("/").pop()!;
     if (method === "PUT") resources[key] = JSON.parse(String(init?.body));
     return reply(resources[key] ?? {});
   });
@@ -126,7 +139,9 @@ function App({ page = "workspace" }: { page?: string }) {
       <UiSettingsProvider>
         <Capture />
         <SettingsToolbar />
-        {page === "appearance" ? (
+        {page === "capabilities" ? (
+          <Capabilities />
+        ) : page === "appearance" ? (
           <Appearance />
         ) : page === "document-parsing" ? (
           <DocumentParsing />
@@ -250,6 +265,31 @@ it("stages language and appearance without changing browser preferences until Ap
   await act(() => settings.applyCatalog());
   expect(mocks.theme).toHaveBeenCalledWith("dark");
   expect(resources.ui.theme).toBe("dark");
+});
+
+it("syncs response_language when aligned with language and preserves explicit divergence", async () => {
+  render(<App page="appearance" />);
+  await ready();
+  await act(async () => {
+    await settings.updateLanguage("ja");
+  });
+  expect(settings.language).toBe("ja");
+  expect(settings.responseLanguage).toBe("ja");
+
+  await act(() => settings.discardDraft());
+  expect(settings.language).toBe("en");
+  expect(settings.responseLanguage).toBe("en");
+
+  await act(async () => {
+    await settings.updateResponseLanguage("fr");
+    await settings.updateLanguage("de");
+  });
+  expect(settings.language).toBe("de");
+  expect(settings.responseLanguage).toBe("fr");
+
+  await act(() => settings.applyCatalog());
+  expect(resources.ui.language).toBe("de");
+  expect(resources.ui.response_language).toBe("fr");
 });
 
 it("removes pending state when an edit is reverted", async () => {
@@ -394,6 +434,62 @@ it("stages parser URL edits immediately and keeps them when changing parser pane
     "http://parser-draft",
   );
   expect(resources["document-parsing"].engines).not.toHaveProperty("mineru");
+});
+
+it("offers only the MinerU choices supported by the selected mode", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid" },
+    api_token_set: false,
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const local = await screen.findByRole("combobox", { name: "Model version" });
+  expect(within(local).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm-engine", "hybrid-engine", "vlm-http-client (Coming soon)", "hybrid-http-client (Coming soon)"]);
+  expect(local).toHaveValue("hybrid-engine");
+  expect(within(local).getByRole("option", { name: /vlm-http-client/ })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Cloud API" }));
+
+  const cloud = screen.getByRole("combobox", { name: "Model version" });
+  expect(within(cloud).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm"]);
+  expect(cloud).toHaveValue("pipeline");
+});
+
+it("disables backends that the checked MinerU CLI cannot use", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid-engine" },
+    api_token_set: false,
+  };
+  resources.test = {
+    ok: true,
+    message: "Legacy CLI detected; upgrade for all backends.",
+    supported_backends: ["hybrid-engine"],
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+  await user.click(await screen.findByRole("button", { name: "Check" }));
+  const select = screen.getByRole("combobox", { name: "Model version" });
+  await waitFor(() => expect(within(select).getByRole("option", { name: "vlm-engine" })).toBeDisabled());
+  expect(within(select).getByRole("option", { name: "hybrid-engine" })).not.toBeDisabled();
+});
+
+it("shows the MinerU CLI failure in its own row below Check", async () => {
+  const message = `Could not run /very/${"long-path-".repeat(20)}mineru`;
+  resources.mineru = { settings: { mode: "local" }, api_token_set: false };
+  resources.test = { ok: false, message };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const check = await screen.findByRole("button", { name: "Check" });
+  await user.click(check);
+
+  const result = await screen.findByText(message);
+  const resultRow = result.closest('[role="status"]');
+  expect(resultRow?.previousElementSibling).toContainElement(check);
+  expect(check).toBeEnabled();
 });
 
 it("stages MinerU credentials and restores them when revisiting the page", async () => {
@@ -617,4 +713,169 @@ it("reports a failed recheck, retains guidance, and allows retry when still miss
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   expect(screen.getByRole("status")).toHaveTextContent("This parser is still unavailable");
   expect(mocks.fetch.mock.calls.filter(([url]) => String(url).includes("document-parsing/install"))).toHaveLength(0);
+});
+
+
+it("focuses the repair timeout from a book without changing settings", async () => {
+  const previous = window.location.href;
+  window.history.replaceState(null, "", "/settings/capabilities?focus=repair-timeout");
+  try {
+    render(<App page="capabilities" />);
+    const input = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(settings.draftState).toBe("clean");
+    expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
+
+it("shows the repair timeout default without persisting it when other settings are applied", async () => {
+  render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  expect(timeout).toHaveValue(180);
+  expect(timeout).toHaveAccessibleDescription("Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.");
+  fireEvent.blur(timeout);
+  expect(settings.draftState).toBe("clean");
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Exploring (max tokens)" }), { target: { value: "6000" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  await act(() => settings.applyCatalog());
+  expect(settings.draftState).toBe("clean");
+  expect(resources.capabilities.chat.stage_budgets.exploring).toBe(6000);
+  expect(resources.capabilities.math_animator).not.toHaveProperty("repair_timeout");
+  expect(timeout).toHaveValue(180);
+});
+
+it("keeps a configured repair timeout in the draft across remounts and applies it on request", async () => {
+  resources.capabilities.math_animator.repair_timeout = 420;
+  const view = render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  expect(timeout).toHaveValue(420);
+  fireEvent.change(timeout, { target: { value: "600" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  await act(() => settings.saveDraft());
+  expect(stored.extensions.capabilities.math_animator.repair_timeout).toBe(600);
+  expect(resources.capabilities.math_animator.repair_timeout).toBe(420);
+  view.unmount();
+  const restored = render(<App page="capabilities" />);
+  await ready();
+  // The provider restores the draft independently of the page loading its controls.
+  await waitFor(() => {
+    expect(settings.draftState).toBe("saved");
+    expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
+  });
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(settings.draftState).toBe("clean"));
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+  expect(stored).toBeNull();
+  expect(resources.capabilities.math_animator.repair_timeout).toBe(600);
+  restored.unmount();
+  render(<App page="capabilities" />);
+  expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
+});
+
+it("allows clearing and typing the repair timeout without clamping intermediate edits", async () => {
+  const user = userEvent.setup();
+  render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  await user.click(timeout);
+  await user.keyboard("{End}{Backspace}{Backspace}{Backspace}");
+  expect(timeout).toHaveValue(null);
+  await user.type(timeout, "600");
+  expect(timeout).toHaveValue(600);
+  await user.tab();
+  await act(() => settings.applyCatalog());
+  expect(resources.capabilities.math_animator.repair_timeout).toBe(600);
+});
+
+it.each(["", "0", "3601", "1.5"])("rejects invalid repair timeout %j before any draft or runtime write", async (value) => {
+  render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  fireEvent.change(timeout, { target: { value } });
+  fireEvent.blur(timeout);
+  expect(timeout).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number between 1 and 3600 seconds for code repair.");
+  expect(timeout).toHaveValue(value === "" ? null : Number(value));
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  await act(() => settings.saveDraft());
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  await act(() => settings.applyCatalog());
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  expect(resources.capabilities.math_animator).not.toHaveProperty("repair_timeout");
+});
+
+it("preserves invalid input across pages and prevents applying it from another page", async () => {
+  const view = render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  fireEvent.change(timeout, { target: { value: "3601" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  view.rerender(<App />);
+  await screen.findByLabelText("workspace");
+  await act(() => settings.saveDraft());
+  await act(() => settings.applyCatalog());
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  view.rerender(<App page="capabilities" />);
+  expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(3601);
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number between 1 and 3600 seconds for code repair.");
+  // Use the toolbar so the remounted page registers its pending edit before discard.
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(180));
+  expect(settings.draftState).toBe("clean");
+  expect(settings.pendingExtensionPayload("capabilities")).toBeUndefined();
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+});
+
+it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying from another page", async (value) => {
+  const view = render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  fireEvent.change(timeout, { target: { value } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  view.rerender(<App />);
+  await screen.findByLabelText("workspace");
+  await act(() => settings.applyCatalog());
+  expect(resources.capabilities.math_animator.repair_timeout).toBe(Number(value));
+  expect(typeof resources.capabilities.math_animator.repair_timeout).toBe("number");
+});
+
+it("saves the agent context across pages independently of provider settings", async () => {
+  const view = render(<App page="capabilities" />);
+  const window = await screen.findByLabelText("settings.globalContext.label");
+  expect(window).toHaveValue("131072");
+  fireEvent.change(window, { target: { value: "250000" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  view.rerender(<App />);
+  await screen.findByLabelText("workspace");
+  await act(() => settings.saveDraft());
+  expect(stored.extensions.capabilities.chat.context_window).toBe(250000);
+  expect(resources.capabilities.chat.context_window).toBeUndefined();
+  await act(() => settings.applyCatalog());
+  expect(resources.capabilities.chat.context_window).toBe(250000);
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+});
+
+it("blocks invalid agent windows before saving any settings", async () => {
+  render(<App page="capabilities" />);
+  const input = await screen.findByLabelText("settings.globalContext.label");
+  for (const value of ["", "0", "3.5", "1000001", "1e3"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByRole("alert")).toHaveTextContent("settings.globalContext.invalid");
+    await act(() => settings.applyCatalog());
+  }
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+});
+
+it("discards an unsaved repair timeout without writing it", async () => {
+  render(<App page="capabilities" />);
+  const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+  fireEvent.change(timeout, { target: { value: "300" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  await act(() => settings.discardDraft());
+  await waitFor(() => expect(timeout).toHaveValue(180));
+  expect(settings.draftState).toBe("clean");
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  expect(resources.capabilities.math_animator).not.toHaveProperty("repair_timeout");
 });

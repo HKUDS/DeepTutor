@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ChatMessageList } from '@/features/chat/messages'
 import type { StreamEvent } from '@/features/chat/model/protocol'
 import type { SessionSummary } from '@/lib/session-api'
 import { initI18n } from '@/i18n/init'
+import { holdResearch, offerWithdrawal, onResearchInquiry, resetResearchHolds } from '@/lib/research-submissions'
 
 initI18n('en')
 
@@ -61,6 +62,85 @@ describe('chat message feature', () => {
     expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledWith(expect.objectContaining({ id: 7, content: 'Explain DFT' }))
+  })
+
+  it('retries the nearest user on the visible branch across grounding and consecutive assistant rows', async () => {
+    const retry = vi.fn()
+    const chosen = { id: 3, role: 'user' as const, content: 'Chosen question', parentMessageId: 2 }
+    render(
+      <ChatMessageList
+        messages={[
+          { id: 1, role: 'user', content: 'Earlier question', parentMessageId: null },
+          { id: 2, role: 'assistant', content: 'Earlier answer', parentMessageId: 1 },
+          chosen,
+          { id: 4, role: 'user', content: 'Sibling question', parentMessageId: 2 },
+          { id: 5, role: 'system', content: 'Grounding', parentMessageId: 3 },
+          { id: 6, role: 'assistant', content: 'First answer', parentMessageId: 5 },
+          { id: 7, role: 'assistant', content: 'Continued answer', parentMessageId: 6 },
+        ]}
+        selectedBranches={{ '2': 3 }}
+        isStreaming={false}
+        onRetryTurn={retry}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('Grounding')).toBeNull()
+    expect(screen.queryByText('Sibling question')).toBeNull()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(chosen)
+  })
+
+  it('keeps a merged research report paired with the original question', async () => {
+    const retry = vi.fn()
+    const question = { id: 1, role: 'user' as const, content: 'Research this topic', parentMessageId: null }
+    const result = { type: 'result' as const, source: 'deep_research', content: '', timestamp: 1 }
+    const { container } = render(
+      <ChatMessageList
+        messages={[
+          question,
+          { id: 2, role: 'assistant', capability: 'deep_research', content: 'Outline', parentMessageId: 1,
+            events: [{ ...result, stage: 'decomposing', metadata: { outline_preview: true } }] },
+          { id: 3, role: 'user', content: 'Proceed', parentMessageId: 2 },
+          { id: 4, role: 'assistant', capability: 'deep_research', content: 'Report', parentMessageId: 3,
+            events: [{ ...result, stage: 'reporting', metadata: { response: 'Full research report' } }] },
+        ]}
+        isStreaming={false}
+        onRetryTurn={retry}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    const assistants = container.querySelectorAll('[data-chat-message-role="assistant"]')
+    expect(assistants).toHaveLength(1)
+    expect(assistants[0]).toHaveAttribute('data-chat-message-id', '2')
+    expect(assistants[0]).toHaveTextContent('Full research report')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(question)
+  })
+
+  it('hides retry when a merged research report belongs to an older branch', () => {
+    const result = { type: 'result' as const, source: 'deep_research', content: '', timestamp: 1 }
+    render(
+      <ChatMessageList
+        messages={[
+          { id: 'q', role: 'user', content: 'Research', parentMessageId: null },
+          { id: 'plan', role: 'assistant', capability: 'deep_research', content: 'Outline', parentMessageId: 'q',
+            events: [{ ...result, stage: 'decomposing', metadata: { outline_preview: true } }] },
+          { id: 'go', role: 'user', content: 'Proceed', parentMessageId: 'plan' },
+          { id: 'report', role: 'assistant', capability: 'deep_research', content: 'Report', parentMessageId: 'go',
+            events: [{ ...result, stage: 'reporting', metadata: { response: 'Older report' } }] },
+          { id: 'new', role: 'assistant', content: 'Newer answer', parentMessageId: 'q' },
+        ]}
+        selectedBranches={{ q: 'plan' }}
+        isStreaming={false}
+        onRetryTurn={vi.fn()}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Older report')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
   // The snapshot stores the qualified KB ref, but the reference chip under a
@@ -278,12 +358,54 @@ describe('empty reply outcomes', () => {
   });
 });
 
+describe('provider failure card', () => {
+  const failed = (metadata: Record<string, unknown>) => [
+    { id: 1, role: 'user' as const, content: 'hi', parentMessageId: null,
+      requestSnapshot: { content: 'hi', enabledTools: [], knowledgeBases: [], language: 'en' } },
+    { id: 2, role: 'assistant' as const, content: '', parentMessageId: 1, events: [{
+      type: 'error', source: 'chat', stage: '', content: 'qwen refused this request.', timestamp: 0,
+      metadata: { turn_terminal: true, status: 'failed', ...metadata },
+    }] as StreamEvent[] },
+  ];
+
+  it('offers another model beside Resend and keeps the diagnostics folded', async () => {
+    const changeModel = vi.fn();
+    render(<ChatMessageList messages={failed({
+        error_code: 'provider_request_rejected', retryable: false,
+        provider_failure: { provider: 'deeptutor', model: 'qwen', http_status: 400,
+          code: 'invalid_request', request_id: 'req-1' },
+      })} isStreaming={false} canResendLastTurn onResendLastTurn={vi.fn()} onChangeModel={changeModel}
+      onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()} />);
+
+    const card = within(screen.getByRole('alert'));
+    expect(card.getByText('deeptutor · qwen · HTTP 400 · invalid_request · req-1')).not.toBeVisible();
+    expect(card.getByRole('button', { name: 'Resend' })).toBeVisible();
+    await userEvent.setup().click(card.getByRole('button', { name: 'Change model' }));
+    expect(changeModel).toHaveBeenCalledOnce();
+  });
+
+  it('does not suggest another model for a failure that is not the provider’s', () => {
+    render(<ChatMessageList messages={failed({})} isStreaming={false} onChangeModel={vi.fn()}
+      onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
+    expect(screen.queryByText('Details')).toBeNull();
+  });
+});
 
 describe('unsent message recovery actions', () => {
   const pending = [
     { id: -1, role: 'user' as const, content: 'same outline request', parentMessageId: null, failedSubmission: true },
     { id: -2, role: 'user' as const, content: 'same outline request', parentMessageId: -1, failedSubmission: true },
   ];
+
+  it('does not call a message unsent when the server may have it', () => {
+    render(<ChatMessageList messages={[{ ...pending[0], failedSubmissionUnconfirmed: true }]} isStreaming={false}
+      onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()}
+      onRetryFailedSubmission={vi.fn(async () => true)} />);
+    expect(screen.getByText('Not confirmed')).toBeVisible();
+    expect(screen.queryByText('Not sent')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
 
   it('offers discard and causal retry for each pending record', async () => {
     const discard = vi.fn(() => true);
@@ -358,5 +480,111 @@ describe('unsent message recovery actions', () => {
     await user.click(screen.getByRole('button', { name: 'Tutor threads on this message' }));
     await user.click(screen.getByRole('button', { name: 'Open tutor thread: Why twice?' }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ session_id: 't1' }));
+  });
+});
+
+describe('research outline after Start Research', () => {
+  it('offers a lost run only another look, for this conversation', async () => {
+    const recheck = vi.fn(async () => undefined);
+    const stop = onResearchInquiry(recheck);
+    holdResearch('s-lost', '2', 'unended');
+    render(<ChatMessageList sessionId="s-lost" messages={[question, outline]} isStreaming={false}
+      onConfirmOutline={start} onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('button', { name: /Start Research|Retry Research|Edit outline anyway/ })).toBeNull();
+    await userEvent.setup().click(button);
+    expect(recheck).toHaveBeenCalledWith('recheck', 's-lost', '2');
+    expect(screen.queryByRole('button', { name: 'Withdraw if not started' })).toBeNull();
+    stop();
+    act(() => resetResearchHolds());
+  });
+
+  it('offers to withdraw a start only where the server can', async () => {
+    const inquire = vi.fn(async () => undefined);
+    const stop = onResearchInquiry(inquire);
+    holdResearch('s-doubt', '2', 'unconfirmed');
+    render(<ChatMessageList sessionId="s-doubt" messages={[question, outline]} isStreaming={false}
+      onConfirmOutline={start} onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('button', { name: 'Withdraw if not started' })).toBeNull();
+
+    act(() => offerWithdrawal('s-doubt', '2', true));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Withdraw if not started' }));
+    expect(inquire).toHaveBeenCalledWith('withdraw', 's-doubt', '2');
+    // An answer is not a verdict: only the settled hold gives the outline back.
+    expect(screen.queryByRole('button', { name: 'Retry Research' })).toBeNull();
+    act(() => holdResearch('s-doubt', '2', 'failed'));
+    expect(screen.getByRole('button', { name: 'Retry Research' })).toBeInTheDocument();
+    stop();
+    act(() => resetResearchHolds());
+  });
+
+  const question = { id: 1, role: 'user' as const, content: 'Research this', capability: 'deep_research',
+    parentMessageId: null,
+    requestSnapshot: { content: 'Research this', enabledTools: [], knowledgeBases: [], language: 'en' } };
+  const outline = { id: 2, role: 'assistant' as const, capability: 'deep_research', content: 'Outline text',
+    parentMessageId: 1,
+    events: [{ type: 'result' as const, source: 'deep_research', stage: 'decomposing', content: '', timestamp: 1,
+      metadata: { outline_preview: true, topic: 'Topic', sub_topics: [{ title: 'First', overview: '' }] } }] };
+  const lost = (id: number, content: string, metadata = {}) => ({
+    id, role: 'assistant' as const, capability: 'deep_research', content: '', parentMessageId: id === -1 ? 2 : id + 1,
+    events: [{ type: 'error' as const, source: 'transport', stage: '', content, timestamp: 1,
+      metadata: { turn_terminal: true, status: 'failed', retryable: true, ...metadata } }],
+  });
+  const starting = (id: number) => ({ ...lost(id, ''), events: [] });
+  const start = vi.fn();
+  const list = (runs: ReturnType<typeof lost>[], isStreaming = false) => (
+    <ChatMessageList messages={[question, outline, ...runs]} isStreaming={isStreaming}
+      canResendLastTurn={!isStreaming} onResendLastTurn={vi.fn()} onRetryTurn={vi.fn()} onConfirmOutline={start}
+      onCopyAssistantMessage={vi.fn()} onRegenerateMessage={vi.fn()} />
+  );
+
+  it('gives a refused outline back with its edits, and no second way to retry', async () => {
+    start.mockClear();
+    const user = userEvent.setup();
+    const view = render(list([]));
+    const title = await screen.findByDisplayValue('First');
+    await user.clear(title);
+    await user.type(title, 'Mine');
+    await user.click(screen.getByRole('button', { name: 'Start Research' }));
+    view.rerender(list([starting(-1)], true));
+    expect(screen.queryByRole('button', { name: /Start Research|Retry Research/ })).toBeNull();
+
+    view.rerender(list([lost(-1, 'Refused once')]));
+    expect(screen.getByDisplayValue('Mine')).toBeInTheDocument();
+    expect(screen.getByText('Refused once')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Retry Research' }));
+    expect(start).toHaveBeenCalledTimes(2);
+    view.rerender(list([lost(-1, 'Refused once'), starting(-2)], true));
+    expect(screen.queryByRole('button', { name: 'Retry Research' })).toBeNull();
+    // Refused again: unlocked again, and only the latest reason is shown.
+    view.rerender(list([lost(-1, 'Refused once'), lost(-2, 'Refused twice')]));
+    expect(screen.getByRole('button', { name: 'Retry Research' })).toBeEnabled();
+    expect(screen.queryByText('Refused once')).toBeNull();
+    expect(screen.getByText('Refused twice')).toBeVisible();
+  });
+
+  it('keeps a start the server never answered locked and unrepeated', async () => {
+    start.mockClear();
+    const user = userEvent.setup();
+    const view = render(list([]));
+    await user.click(await screen.findByRole('button', { name: 'Start Research' }));
+    view.rerender(list([lost(-1, 'It may still be running.', { unconfirmed: true })]));
+    expect(screen.getByText('Not confirmed')).toBeInTheDocument();
+    expect(screen.queryByText(/Research failed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Start Research|Retry Research|Resend|Retry)$/ })).toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
+
+    // Reconnected: the server says it is running after all.
+    const running = { ...starting(-1), id: 3, parentMessageId: 2, events: [
+      { type: 'stage_start' as const, source: 'deep_research', stage: 'researching', content: '', timestamp: 2, metadata: {} },
+    ] };
+    view.rerender(list([running as unknown as ReturnType<typeof lost>], true));
+    expect(screen.queryByText('Not confirmed')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Start Research|Retry Research|Edit outline anyway)$/ })).toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
   });
 });

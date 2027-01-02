@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from deeptutor.services.config.loader import (
+    DEFAULT_CHAT_PARAMS,
     DEFAULT_EXPLORE_CONTEXT_PARAMS,
     DEFAULT_QUESTION_PARAMS,
     DEFAULT_RESEARCH_PARAMS,
@@ -81,7 +82,7 @@ DEFAULT_AGENTS_SETTINGS: dict[str, Any] = {
         "research": {"temperature": 0.5, "max_tokens": 12000},
         "question": {"temperature": 0.7, "max_tokens": 4096},
         "co_writer": {"temperature": 0.7, "max_tokens": 4096},
-        "visualize": {"temperature": 0.15, "max_tokens": 16000},
+        "visualize": {"temperature": 0.15, "max_tokens": 32768},
         # A book spine is one JSON payload holding a concept graph plus every
         # chapter, and a reasoning model pays for its hidden tokens out of the
         # same budget. 4096 (the old, unreachable global fallback) truncated
@@ -92,6 +93,7 @@ DEFAULT_AGENTS_SETTINGS: dict[str, Any] = {
         # round.
         "book": {"temperature": 0.5, "max_tokens": 12000},
         "chat": {
+            "context_window": DEFAULT_CHAT_PARAMS["context_window"],
             "temperature": 0.2,
             "responding": {"max_tokens": 8000},
         },

@@ -11,10 +11,12 @@
  * the same retraction rules as chat.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { isPageCovered } from "@/lib/page-cover";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartnerTaskEditor } from "./PartnerTaskEditor";
 import dynamic from "next/dynamic";
-import { Paperclip } from "lucide-react";
+import { ChevronDown, Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
   archivePartnerSession,
@@ -47,6 +49,15 @@ import {
   type PartnerPendingAttachment,
 } from "@/components/partners/PartnerComposer";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
+import {
+  PartnerFailureActions,
+  PartnerTurnEnded,
+} from "@/components/partners/PartnerTurnEnded";
+import {
+  partnerFailureText,
+  readPartnerTurnFailure,
+  type PartnerTurnFailure,
+} from "@/lib/partner-turn-failure";
 
 const AssistantResponse = dynamic(
   () => import("@/components/common/AssistantResponse"),
@@ -61,8 +72,18 @@ interface ChatMsg {
   attachments?: PartnerMessageAttachment[];
   /** Full turn event stream (live turns only; restored history has none). */
   events?: StreamEvent[];
+  /** A connection or admission error; only this page knows about it. */
   error?: boolean;
+  /** The turn ran and failed. Saved with the conversation. */
+  failure?: PartnerTurnFailure;
+  stopped?: boolean;
+  /** What was sent, kept while the page is open so it can be sent again. */
+  sentAttachments?: PartnerPendingAttachment[];
   optimisticId?: number;
+  scheduledTrigger?: boolean;
+  scheduledDescription?: string;
+  scheduledJobId?: string;
+  messageTime?: string;
 }
 
 interface ExternalDraft {
@@ -205,12 +226,77 @@ function PartnerGeneratedFiles({
   );
 }
 
+function scheduledDescription(message: PartnerHistoryMessage): string | undefined {
+  if (message.role !== "user" || message.sender_id !== "cron") return;
+  const saved = message.metadata?.scheduled_description;
+  if (typeof saved === "string") return saved.trim();
+
+  // Older partner turns stored the reminder inside the scheduler envelope.
+  const marker = "\n\nReminder: ";
+  const offset = message.content.indexOf(marker);
+  if (offset >= 0 && message.content.startsWith("The scheduled time has arrived.")) {
+    return message.content.slice(offset + marker.length).trim();
+  }
+}
+
+function ScheduledTrigger({ description, onEdit }: { description?: string; onEdit?: () => void }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const preview = useRef<HTMLParagraphElement>(null);
+  const previewId = useId();
+
+  useEffect(() => {
+    const node = preview.current;
+    if (!node) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      setOverflows(node.scrollHeight > 2 * lineHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [description]);
+
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <Clock3 size={13} aria-hidden="true" />
+        {onEdit ? <button type="button" aria-haspopup="dialog" onClick={onEdit}
+          className="cursor-pointer rounded-sm hover:underline focus:outline-none focus-visible:underline">
+          {t("{{task}} triggered", { task: t("Scheduled task") })}
+        </button> : t("{{task}} triggered", { task: t("Scheduled task") })}
+      </span>
+      {description && (
+        <div className="max-w-[90%] rounded-2xl bg-[color-mix(in_srgb,#4099ef_12%,var(--background))] px-4 py-2.5 text-sm leading-6 text-foreground sm:max-w-[75%]">
+          <p ref={preview} id={previewId} className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2"}`}>
+            {description}
+          </p>
+          {overflows && (
+            <button type="button" aria-controls={previewId} aria-expanded={expanded}
+              onClick={() => setExpanded(value => !value)}
+              className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium hover:underline focus:outline-none focus-visible:bg-[var(--accent)] focus-visible:underline">
+              {expanded ? t("Show less") : t("Show more", { context: "scheduledTask" })}
+              <ChevronDown size={14} aria-hidden="true" className={expanded ? "rotate-180" : ""} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
   return history
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
       role: message.role as "user" | "assistant",
-      content: message.content,
+      content: message.sender_id === "cron" && message.role === "user" ? "" : message.content,
+      scheduledDescription: scheduledDescription(message),
+      messageTime: message.timestamp,
+      scheduledJobId: typeof message.metadata?.scheduled_job_id === "string" ? message.metadata.scheduled_job_id : undefined,
+      scheduledTrigger: message.role === "user" && message.sender_id === "cron",
       activityId:
         typeof message.metadata?.activity_id === "string"
           ? message.metadata.activity_id
@@ -218,6 +304,10 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
       channel: message.channel,
       attachments: normalizeHistoryAttachments(message.attachments),
       events: normalizeHistoryEvents(message.events),
+      failure:
+        message.role === "assistant"
+          ? readPartnerTurnFailure(message.metadata?.turn_failure)
+          : undefined,
     }));
 }
 
@@ -308,7 +398,9 @@ export default function PartnerChat({
   switchingSession = false,
   sharedAcrossBrowsers = false,
   onSelectionStale,
+  onChangeModel,
   embedded = false,
+  canEditTasks = false,
 }: {
   partnerId: string;
   partnerName: string;
@@ -322,6 +414,7 @@ export default function PartnerChat({
   onSessionKeyChange?: (key: string, alreadySaved?: boolean) => void | Promise<void>;
   /** Keep an embedded consultation on its bound conversation. */
   embedded?: boolean;
+  canEditTasks?: boolean;
   onToast?: (message: string) => void;
   /** Lifts the settled conversation up so the page header can export it.
    *  Fires only on discrete message events (send / turn done / clear), not
@@ -334,8 +427,11 @@ export default function PartnerChat({
   switchingSession?: boolean;
   sharedAcrossBrowsers?: boolean;
   onSelectionStale?: () => void | Promise<void>;
+  /** Open the partner's model settings; absent for people who can't edit it. */
+  onChangeModel?: () => void;
 }) {
   const { t } = useTranslation();
+  const [editingTask, setEditingTask] = useState<{ message: ChatMsg; session: string } | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -605,9 +701,13 @@ export default function PartnerChat({
         content?: string;
         session_key?: string;
         event?: StreamEvent;
+        failure?: unknown;
         activity_id?: string;
         channel?: string;
         external?: boolean;
+        scheduled_trigger?: boolean;
+        scheduled_description?: string;
+        scheduled_job_id?: string;
       };
       try {
         data = JSON.parse(String(message.data));
@@ -674,6 +774,7 @@ export default function PartnerChat({
                     content: data.content || finished?.content || "",
                     activityId,
                     channel: data.channel,
+                    failure: readPartnerTurnFailure(data.failure),
                     events: finished?.events.length
                       ? finished.events
                       : undefined,
@@ -797,6 +898,7 @@ export default function PartnerChat({
             role: "assistant",
             content: data.content || finished?.content || "",
             events: finished?.events.length ? finished.events : undefined,
+            failure: readPartnerTurnFailure(data.failure),
           },
         ]);
         publishNow();
@@ -820,6 +922,7 @@ export default function PartnerChat({
               role: "assistant",
               content: finished.content,
               events: finished.events.length ? finished.events : undefined,
+              stopped: true,
             },
           ]);
         }
@@ -830,8 +933,10 @@ export default function PartnerChat({
         setStreaming(false);
         publishNow();
       } else if (data.type === "proactive") {
+        if (data.session_key && data.session_key !== sessionKeyRef.current) return;
         setMessages((msgs) => [
           ...msgs,
+          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, messageTime: new Date().toISOString(), scheduledJobId: data.scheduled_job_id, scheduledDescription: data.scheduled_description }] : []),
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
@@ -910,7 +1015,7 @@ export default function PartnerChat({
   // Report the settled transcript to the parent for header export controls.
   useEffect(() => {
     onMessagesChange?.(
-      messages.map((msg) => ({
+      messages.filter((msg) => !msg.scheduledTrigger).map((msg) => ({
         role: msg.role,
         content: msg.content,
         attachments: msg.attachments?.map((a) => ({
@@ -940,6 +1045,7 @@ export default function PartnerChat({
     if (!streaming) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (isPageCovered()) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
         return;
       }
@@ -1145,6 +1251,7 @@ export default function PartnerChat({
           role: "user",
           content: visibleContent,
           attachments: sentAttachmentsForMessage(attachments),
+          sentAttachments: [...attachments],
           optimisticId,
         },
       ]);
@@ -1166,6 +1273,44 @@ export default function PartnerChat({
       t,
     ],
   );
+
+  // The question behind a failed last reply, when it was asked here. Nothing is
+  // resent on its own: a person picks Retry, which a refusal doesn't offer.
+  const failedReply =
+    lastMessage?.failure || lastMessage?.error ? lastMessage : undefined;
+  const previous = messages[messages.length - 2];
+  const failedQuestion =
+    failedReply &&
+    !streaming &&
+    previous?.role === "user" &&
+    !previous.scheduledTrigger &&
+    (!previous.channel || previous.channel === "web")
+      ? previous
+      : undefined;
+  // Files aren't kept in the browser after a reload, so they must be re-added.
+  const filesLost = Boolean(
+    failedQuestion?.attachments?.length && !failedQuestion.sentAttachments,
+  );
+  const retryFailed =
+    failedQuestion && !filesLost && (failedReply?.failure?.retryable ?? true)
+      ? () => {
+          if (!handleSend(failedQuestion.content, failedQuestion.sentAttachments ?? [])) {
+            onToast?.(t("Connecting…"));
+          }
+        }
+      : undefined;
+  const editFailed = failedQuestion
+    ? () => {
+        setRestoreDraft({
+          id: ++nextSendIdRef.current,
+          content: failedQuestion.content,
+          attachments: failedQuestion.sentAttachments ?? [],
+        });
+        if (filesLost) onToast?.(t("Add the attached files again before sending."));
+      }
+    : undefined;
+
+  const avatarProps = { name: partnerName, emoji, color, image: avatar };
 
   return (
     <div className={`flex h-full min-h-0 flex-col ${embedded ? "px-4" : ""}`}>
@@ -1189,13 +1334,7 @@ export default function PartnerChat({
         ) : null}
         {messages.length === 0 && !draft ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-            <PartnerAvatar
-              name={partnerName}
-              emoji={emoji}
-              color={color}
-              image={avatar}
-              size={56}
-            />
+            <PartnerAvatar {...avatarProps} size={56} />
             <div>
               <p className="text-[15px] font-medium text-[var(--foreground)]">
                 {partnerName}
@@ -1219,8 +1358,16 @@ export default function PartnerChat({
                 {loadingOlder ? t("Loading...") : t("Load older messages")}
               </button>
             ) : null}
+            {editingTask && editingTask.session === sessionKey && <PartnerTaskEditor
+              partnerId={partnerId} partnerName={partnerName} sessionKey={sessionKey}
+              jobId={editingTask.message.scheduledJobId} messageTime={editingTask.message.messageTime} description={editingTask.message.scheduledDescription ?? ""}
+              onClose={() => setEditingTask(null)} onSaved={() => { setEditingTask(null); onToast?.(t("Task scheduled")); }}
+            />}
             {messages.map((msg, i) =>
-              msg.role === "user" ? (
+              msg.scheduledTrigger ? (
+                <ScheduledTrigger key={i} description={msg.scheduledDescription}
+                  onEdit={canEditTasks && (!msg.channel || msg.channel === "web") && msg.scheduledDescription ? () => setEditingTask({ message: msg, session: sessionKey }) : undefined} />
+              ) : msg.role === "user" ? (
                 <div key={i} className="flex justify-end">
                   <div className="max-w-[75%] rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
                     {msg.content ? (
@@ -1231,14 +1378,11 @@ export default function PartnerChat({
                 </div>
               ) : (
                 <div key={i} className="flex items-start gap-2.5">
-                  <PartnerAvatar
-                    name={partnerName}
-                    emoji={emoji}
-                    color={color}
-                    size={26}
-                  />
+                  <PartnerAvatar {...avatarProps} size={26} />
                   <div className="min-w-0 flex-1">
-                    {msg.events && msg.events.length > 0 && (
+                    {msg.stopped ? (
+                      <PartnerTurnEnded outcome="stopped" events={msg.events} />
+                    ) : !msg.failure && !msg.error && msg.events && msg.events.length > 0 && (
                       <AssistantActivity
                         events={msg.events}
                         isStreaming={false}
@@ -1249,10 +1393,21 @@ export default function PartnerChat({
                         headerClassName="min-h-[26px]"
                       />
                     )}
-                    {msg.error ? (
-                      <p className="text-[13px] text-[var(--destructive)]">
-                        {msg.content}
-                      </p>
+                    {msg.failure || msg.error ? (
+                      <PartnerTurnEnded outcome="failed" events={msg.events}>
+                        <p className="text-[13px] leading-relaxed text-[var(--foreground)]">
+                          {msg.failure
+                            ? partnerFailureText(msg.failure, msg.content, t)
+                            : msg.content}
+                        </p>
+                        {msg === failedReply ? (
+                          <PartnerFailureActions
+                            onRetry={retryFailed}
+                            onEdit={editFailed}
+                            onChangeModel={msg.failure ? onChangeModel : undefined}
+                          />
+                        ) : null}
+                      </PartnerTurnEnded>
                     ) : (
                       <InlineFileCardProvider
                         attachments={workspaceAttachments(msg.attachments)}
@@ -1274,12 +1429,7 @@ export default function PartnerChat({
 
             {draft && (
               <div className="flex items-start gap-2.5">
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={draft.events}
@@ -1312,12 +1462,7 @@ export default function PartnerChat({
                 key={externalDraft.activityId}
                 className="flex items-start gap-2.5"
               >
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={externalDraft.events}

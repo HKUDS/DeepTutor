@@ -10,12 +10,14 @@
  *
  * * **Line merging.** A selection spanning a wrapped phrase yields one client
  *   rect per line, plus slivers where the range clips a character box. Slivers
- *   render as visual noise, so rects are merged per text line and the
+ *   render as visual noise, so nearby rects on each line are merged and the
  *   degenerate ones dropped.
  * * **Clamping.** A drag that leaves the page produces rects outside the box.
  *   They are clipped rather than discarded, so the highlight still covers the
  *   part of the text that *is* on the page.
  */
+
+import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
 
 export interface Box {
   left: number;
@@ -37,7 +39,7 @@ function clamp01(value: number): number {
 }
 
 /**
- * Group rects into text lines by vertical overlap, then union each group.
+ * Group rects into text lines by vertical overlap, then merge nearby runs.
  *
  * Overlap rather than equal tops: sub/superscripts and mixed font sizes on one
  * line have different tops but clearly belong together.
@@ -63,12 +65,26 @@ export function mergeRectsByLine(rects: Box[]): Box[] {
     else lines.push([rect]);
   }
 
-  return lines.map((line) => {
-    const left = Math.min(...line.map((r) => r.left));
-    const top = Math.min(...line.map((r) => r.top));
-    const right = Math.max(...line.map((r) => r.left + r.width));
-    const bottom = Math.max(...line.map((r) => r.top + r.height));
-    return { left, top, width: right - left, height: bottom - top };
+  return lines.flatMap((line) => {
+    const runs: Box[] = [];
+    for (const rect of line.sort((a, b) => a.left - b.left)) {
+      const run = runs[runs.length - 1];
+      // A word space can join a run; a column gutter must not. Measuring
+      // the gap in text heights keeps the decision independent of PDF zoom.
+      if (
+        !run ||
+        rect.left - (run.left + run.width) > Math.min(run.height, rect.height)
+      ) {
+        const { left, top, width, height } = rect;
+        runs.push({ left, top, width, height });
+        continue;
+      }
+      const bottom = Math.max(run.top + run.height, rect.top + rect.height);
+      run.top = Math.min(run.top, rect.top);
+      run.height = bottom - run.top;
+      run.width = Math.max(run.width, rect.left + rect.width - run.left);
+    }
+    return runs;
   });
 }
 
@@ -121,7 +137,7 @@ export function unionRect(rects: NormalisedRect[]): NormalisedRect | null {
  */
 export function cleanQuote(raw: string, limit = 2000): string {
   const flat = (raw || "").replace(/\s+/g, " ").trim();
-  return flat.length <= limit ? flat : flat.slice(0, limit);
+  return truncateAtCodePointBoundary(flat, limit);
 }
 
 const MARGIN_NUMBER = /^\d{1,4}$/;
@@ -216,4 +232,67 @@ export function locatorOfSelection(
     if (typeof locator === "number" && locator >= 1) return locator;
   }
   return null;
+}
+
+export interface PdfPageSelectionPart {
+  locator: number;
+  quote: string;
+  rects: NormalisedRect[];
+}
+
+/** Intersect a document-ordered selection with just one text layer or text node. */
+function intersectSelection(range: Range, node: Node): Range | null {
+  if (!range.intersectsNode(node)) return null;
+  const clipped = node.ownerDocument!.createRange();
+  clipped.selectNodeContents(node);
+  if (range.compareBoundaryPoints(Range.START_TO_START, clipped) > 0) {
+    clipped.setStart(range.startContainer, range.startOffset);
+  }
+  if (range.compareBoundaryPoints(Range.END_TO_END, clipped) < 0) {
+    clipped.setEnd(range.endContainer, range.endOffset);
+  }
+  return clipped.collapsed ? null : clipped;
+}
+
+/**
+ * Measure text and geometry from each selected PDF page independently.
+ * Range endpoints are in document order even when the user selects backwards.
+ * Measure text-node ranges rather than a range across wrappers (a wrapper can
+ * report the rectangle of an entire page). An unmeasurable part is returned
+ * with empty rects so a caller cannot silently save just the other pages.
+ */
+export function pdfPageSelectionParts(
+  range: Range,
+  root: HTMLElement,
+  pageBox: (page: HTMLElement) => Box,
+): PdfPageSelectionPart[] {
+  const parts: PdfPageSelectionPart[] = [];
+  for (const page of root.querySelectorAll<HTMLElement>("[data-reader-unit]")) {
+    const layer = page.querySelector(".textLayer");
+    const locator = Number(page.dataset.readerUnit);
+    if (!layer || !Number.isInteger(locator) || locator < 1) continue;
+    const clipped = intersectSelection(range, layer);
+    if (!clipped) continue;
+
+    // pdf.js emits BR nodes between lines. Range.toString() alone would glue
+    // words across those breaks. Work on the detached fragment, not the DOM.
+    const fragment = clipped.cloneContents();
+    for (const br of fragment.querySelectorAll("br")) br.replaceWith("\n");
+    const raw = fragment.textContent ?? "";
+    const quote = cleanQuote(raw);
+    if (!quote) continue;
+
+    const walker = layer.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    const rects: Box[] = [];
+    let missing = cleanQuote(raw, raw.length).length > quote.length;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const textRange = intersectSelection(clipped, node);
+      if (!textRange?.toString().trim()) continue;
+      const measured = [...textRange.getClientRects()];
+      if (!normaliseRects(measured, pageBox(page)).length) missing = true;
+      rects.push(...measured);
+    }
+    parts.push({ locator, quote, rects: missing ? [] : normaliseRects(rects, pageBox(page)) });
+  }
+  return parts;
 }

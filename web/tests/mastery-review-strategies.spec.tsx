@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ReviewTrail } from '@/components/space/learning/ReviewTrail'
@@ -109,5 +109,62 @@ describe('ReviewTrail strategies (#1908)', () => {
       ),
     ).toBeTruthy()
     expect(onStrategySave).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReviewTrail strategy retry (#3227)', () => {
+  const click = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+  }
+
+  it('keeps the draft when creation fails', async () => {
+    renderTrail({ onStrategySave: vi.fn().mockResolvedValue(null) })
+    await click('Edit strategy')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My plan' } })
+    await click('Save as custom')
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'My plan')
+  })
+
+  it('retries binding without creating the same template again', async () => {
+    const onStrategySave = vi.fn().mockResolvedValue('tpl-1')
+    const onStrategyChange = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    renderTrail({ onStrategySave, onStrategyChange })
+    await click('Edit strategy')
+    await click('Save as custom')
+    await click('Save')
+    expect(onStrategySave).toHaveBeenCalledTimes(1)
+    expect(onStrategyChange.mock.calls).toEqual([['tpl-1'], ['tpl-1']])
+    expect(screen.queryByLabelText('Name')).toBeNull()
+  })
+
+  it('updates the existing draft after a failed bind and forgets it on close', async () => {
+    const onStrategySave = vi.fn().mockResolvedValue('tpl-1')
+    renderTrail({ onStrategySave, onStrategyChange: vi.fn().mockResolvedValue(false) })
+    await click('Edit strategy')
+    await click('Save as custom')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited' } })
+    await click('Save')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Edited' }), 'tpl-1')
+    await click('Close strategy editor')
+    await click('Edit strategy')
+    await click('Save as custom')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.anything(), undefined)
+  })
+
+  it('ignores a save that resolves after the editor reopens', async () => {
+    let finish!: (id: string) => void
+    const onStrategySave = vi.fn().mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+    const onStrategyChange = vi.fn()
+    renderTrail({ onStrategySave, onStrategyChange })
+    await click('Edit strategy')
+    await click('Save as custom')
+    await click('Close strategy editor')
+    await click('Edit strategy')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New plan' } })
+    await act(async () => { finish('tpl-old') })
+    expect(onStrategyChange).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'New plan')
+    await click('Save as custom')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'New plan' }), undefined)
   })
 })

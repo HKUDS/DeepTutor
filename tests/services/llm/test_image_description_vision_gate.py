@@ -67,12 +67,17 @@ def _offered(service: ModelCatalogService) -> list[bool]:
     return [option["supports_vision"] for option in list_llm_options(service.load())["options"]]
 
 
-def test_gate_accepts_every_model_the_picker_offers(tmp_path: Path, monkeypatch) -> None:
-    service = _service(tmp_path, [{"id": "m", "model": "llama3.2-vision"}])
+@pytest.mark.parametrize(
+    ("binding", "model"), [("openai", "llama3.2-vision"), ("minimax", "MiniMax-M3")]
+)
+def test_gate_accepts_every_model_the_picker_offers(
+    tmp_path: Path, monkeypatch, binding: str, model: str
+) -> None:
+    service = _service(tmp_path, [{"id": "m", "model": model}], binding=binding)
     _patch_catalog(monkeypatch, service)
 
     assert _offered(service) == [True]
-    assert resolve_image_description_config(SELECTION).model == "llama3.2-vision"
+    assert resolve_image_description_config(SELECTION).model == model
 
 
 def test_gate_refuses_a_model_the_tables_do_not_know(tmp_path: Path, monkeypatch) -> None:
@@ -84,9 +89,12 @@ def test_gate_refuses_a_model_the_tables_do_not_know(tmp_path: Path, monkeypatch
         resolve_image_description_config(SELECTION)
 
 
-def test_declared_capability_beats_the_provider_table(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(("binding", "model"), [("openai", "gpt-4o"), ("minimax", "MiniMax-M3")])
+def test_declared_capability_beats_the_provider_table(
+    tmp_path: Path, monkeypatch, binding: str, model: str
+) -> None:
     service = _service(
-        tmp_path, [{"id": "m", "model": "gpt-4o", "capabilities": {"vision": False}}]
+        tmp_path, [{"id": "m", "model": model, "capabilities": {"vision": False}}], binding=binding
     )
     _patch_catalog(monkeypatch, service)
 

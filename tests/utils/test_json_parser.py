@@ -83,6 +83,16 @@ class TestParseJsonResponseMarkdown:
 
         assert parse_json_response(json.dumps(payload)) == payload
 
+    @pytest.mark.parametrize("opener", ["```json\n", "```\n", "Here it is:\n```json\n"])
+    def test_fenced_code_inside_fenced_json_string_is_kept(self, opener: str) -> None:
+        payload = {
+            "explanation": "Use a loop.",
+            "code": "```python\nfor i in range(3):\n    print(i)\n```",
+        }
+        response = opener + json.dumps(payload, indent=2) + "\n```"
+
+        assert parse_json_response(response) == payload
+
 
 # ---------------------------------------------------------------------------
 # parse_json_response — json-repair
@@ -210,6 +220,31 @@ class TestParseJsonResponseThinkTags:
         response = '<think>reasoning here</think>\n```json\n{"answer": 42}\n```'
         assert parse_json_response(response) == {"answer": 42}
 
+    def test_fence_inside_think_block_is_not_the_payload(self) -> None:
+        """A JSON draft fenced inside the reasoning must not shadow the real object."""
+        response = '<think>Maybe ```json\n{"draft": 1}\n``` first</think>\n{"answer": 42}'
+        assert parse_json_response(response) == {"answer": 42}
+
+    def test_unlabeled_fence_inside_think_block_is_not_the_payload(self) -> None:
+        response = '<think>shape:\n```\n{"draft": 1}\n```</think>\n{"answer": 42}'
+        assert parse_json_response(response) == {"answer": 42}
+
+    def test_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        """The truncated fenced block also occurs in the draft; decode the real block."""
+        response = (
+            '<think>```json\n{"code":"wrong"}\n```</think>\n'
+            '```json\n{"code":"```python\nright"}\n```'
+        )
+        assert parse_json_response(response) == {"code": "```python\nright"}
+
+    def test_escaped_fence_in_string_after_think_draft_with_same_prefix(self) -> None:
+        payload = {"code": "```python\nprint(1)\n```"}
+        response = (
+            '<think>```json\n{"code": "draft"}\n```</think>\n'
+            "```json\n" + json.dumps(payload) + "\n```"
+        )
+        assert parse_json_response(response) == payload
+
     def test_think_tag_case_insensitive(self) -> None:
         response = '<THINK>step by step</THINK>{"ok": true}'
         assert parse_json_response(response) == {"ok": True}
@@ -243,3 +278,61 @@ def test_explicit_json_fence_wins_over_unlabeled_example() -> None:
 def test_other_language_fences_are_not_json_candidates() -> None:
     response = '```javascript\n{"example": "longer example value"}\n```\n{"answer": 2}'
     assert parse_json_response(response) == {"answer": 2}
+
+
+_MALFORMED_PAYLOADS = [
+    pytest.param(
+        r'{"question":"Find \(x\)","options":{"A":"1","B":"2"},"correct_answer":"A"}',
+        {"question": r"Find \(x\)", "options": {"A": "1", "B": "2"}, "correct_answer": "A"},
+        id="latex-escape",
+    ),
+    pytest.param(
+        '{"q":"one\ntwo","options":["a","b"]}',
+        {"q": "one\ntwo", "options": ["a", "b"]},
+        id="raw-newline",
+    ),
+    pytest.param(
+        '{"q":"x" "options":["a","b"]}',
+        {"q": "x", "options": ["a", "b"]},
+        id="missing-comma",
+    ),
+    pytest.param(
+        '[{"q":"x" "options":["a","b"]}]',
+        [{"q": "x", "options": ["a", "b"]}],
+        id="list-of-objects",
+    ),
+    pytest.param(
+        r'{"q":"\(x\) \" }","options":["a","b"]}',
+        {"q": r"\(x\) " + '" }', "options": ["a", "b"]},
+        id="bracket-in-string",
+    ),
+]
+
+
+@pytest.mark.parametrize("wrapper", ["%s", "\n %s\n", "```json\n%s\n```"])
+@pytest.mark.parametrize(("raw", "expected"), _MALFORMED_PAYLOADS)
+def test_nested_value_does_not_replace_the_malformed_payload(
+    raw: str, expected: object, wrapper: str
+) -> None:
+    assert parse_json_response(wrapper % raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ('{"q": "x" "o": [1]} then {"answer": 1}', {"answer": 1}),
+        ('[{"q": 1] then {"answer": 1}}', {"answer": 1}),
+        ('Draft {"q": "x" "o": [1]} then {"answer": 1}', {"answer": 1}),
+        ('\u00a0{"answer": 1}\u00a0', {"answer": 1}),
+        # The outline callers accept the bare list of topics.
+        (
+            '{"title":"T" "sub_topics":[{"title":"A"},{"title":"B"}]}\n\nSources: [1]',
+            [{"title": "A"}, {"title": "B"}],
+        ),
+    ],
+    ids=["draft-first", "mismatched-draft", "prose-and-draft", "nbsp", "outline-sources"],
+)
+def test_text_around_a_malformed_value_keeps_the_longest_decodable(
+    raw: str, expected: object
+) -> None:
+    assert parse_json_response(raw) == expected

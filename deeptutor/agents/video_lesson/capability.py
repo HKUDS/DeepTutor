@@ -16,6 +16,11 @@ from deeptutor.i18n import StatusI18n
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.exceptions import (
+    LLMOperationPaused,
+    LLMProviderTransportError,
+    LLMTimeoutError,
+)
 
 MAX_ATTEMPTS = 4
 # Rounds of "your layout collides here" feedback after a lesson already builds.
@@ -40,7 +45,7 @@ class VideoLessonCapability(TurnCapability):
 
         llm_config = get_llm_config()
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="video_lesson")
+        i18n = StatusI18n(self.name, context.status_language, module="video_lesson")
         paths = get_path_service()
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "video-lesson")
         base_dir = paths.get_agent_dir("video_lesson") / turn_id
@@ -53,7 +58,9 @@ class VideoLessonCapability(TurnCapability):
             language=context.language,
         )
         writer.set_trace_callback(self._build_trace_bridge(stream, i18n))
-        writer.start(user_input=context.user_message, history=history)
+        writer.start(
+            user_input=context.user_message, history=history, attachments=context.attachments
+        )
         # Fixes edit a lesson that already exists; the fast task model does them in a
         # fraction of the main model's time. Without one, the main writer fixes too.
         fixer = (
@@ -68,7 +75,7 @@ class VideoLessonCapability(TurnCapability):
         runtime_ready = asyncio.create_task(ensure_runtime())
         timings: dict[str, float] = {"code_generation": 0.0, "render_check": 0.0}
         voice_cache: dict = {}
-        narrated = False
+        narration = {"scenes": 0, "voiced": 0}
         attempts: list[dict[str, Any]] = []
         draft = None
         build = None
@@ -84,8 +91,32 @@ class VideoLessonCapability(TurnCapability):
                         source=self.name,
                         stage="code_generation",
                     )
-                    draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    try:
+                        draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    except (LLMProviderTransportError, LLMTimeoutError, TimeoutError) as exc:
+                        if good is None or isinstance(exc, LLMOperationPaused):
+                            raise
+                        attempts.append(
+                            {
+                                "attempt": attempt,
+                                "stage": "repair_interrupted",
+                                "errors": [type(exc).__name__],
+                            }
+                        )
+                        await stream.progress(
+                            message=i18n.t(
+                                "repair_interrupted",
+                                "Layout repair interrupted. Keeping the last playable lesson; overlaps may remain.",
+                            ),
+                            source=self.name,
+                            stage="code_generation",
+                        )
+                        draft = None
+                    # A new draft has no build yet, even when the preceding attempt succeeded.
+                    build = None
                 timings["code_generation"] += round(time.perf_counter() - started, 3)
+                if draft is None:
+                    break
                 if not draft.code:
                     attempts.append(
                         {"attempt": attempt, "stage": "parse", "errors": ["no ```tsx block"]}
@@ -114,7 +145,10 @@ class VideoLessonCapability(TurnCapability):
                     clips, _ = await asyncio.gather(
                         narrate(draft.narration, context.language, voice_cache), runtime_ready
                     )
-                    narrated = any(clip.audio for clip in clips.values())
+                    narration = {
+                        "scenes": len(clips),
+                        "voiced": sum(1 for clip in clips.values() if clip.audio),
+                    }
                     await stream.progress(
                         message=i18n.t(
                             "checking", "Compiling the animation and checking its frames."
@@ -132,8 +166,11 @@ class VideoLessonCapability(TurnCapability):
                     # Keep the working bundle: a layout fix that then fails to compile
                     # must not cost the learner a lesson that already played.
                     shutil.copyfile(base_dir / "source" / "player.js", good_bundle)
-                    good = (draft, build)
+                    good = (draft, build, narration, voice_module(clips))
                     if attempt >= MAX_ATTEMPTS or layout_rounds >= MAX_LAYOUT_ROUNDS:
+                        attempts.append(
+                            {"attempt": attempt, "stage": "layout_unchecked", "errors": []}
+                        )
                         break
                     layout_rounds += 1
                     await stream.progress(
@@ -152,6 +189,26 @@ class VideoLessonCapability(TurnCapability):
                         )
                         break
                     if not issues:
+                        from deeptutor.agents.video_lesson.layout_check import (
+                            sample_frames,
+                            scene_sample_points,
+                            valid_scene_lengths,
+                        )
+
+                        total = max((f.get("frame", 0) for f in build.frames), default=0) + 1
+                        lengths = getattr(build, "scene_lengths", None)
+                        fully_sampled = valid_scene_lengths(lengths, total) and scene_sample_points(
+                            lengths
+                        ).issubset(sample_frames(total, scene_lengths=lengths))
+                        attempts.append(
+                            {
+                                "attempt": attempt,
+                                "stage": "layout_sampled_clean"
+                                if fully_sampled
+                                else "layout_coverage_limited",
+                                "errors": [],
+                            }
+                        )
                         break
                     attempts.append({"attempt": attempt, "stage": "layout", "errors": issues})
                     await stream.progress(
@@ -184,7 +241,8 @@ class VideoLessonCapability(TurnCapability):
             await asyncio.gather(runtime_ready, return_exceptions=True)
 
         if good is not None and (build is None or not build.ok):
-            draft, build = good
+            draft, build, narration, voice = good
+            prepare_workdir(base_dir / "source", draft.code, voice=voice)
             shutil.copyfile(good_bundle, base_dir / "source" / "player.js")
         good_bundle.unlink(missing_ok=True)
 
@@ -204,8 +262,7 @@ class VideoLessonCapability(TurnCapability):
                 language=context.language,
             )
             (base_dir / "source" / "player.js").unlink(missing_ok=True)
-            fps, frames = 30, max((f.get("frame", 0) for f in build.frames), default=0) + 1
-            seconds = round(frames / fps)
+            seconds = build.seconds
             await stream.progress(
                 message=i18n.t("ready", f"Video lesson ready ({seconds} s).", seconds=seconds),
                 source=self.name,
@@ -233,7 +290,9 @@ class VideoLessonCapability(TurnCapability):
                 "render": {
                     "attempts": attempts,
                     "duration_seconds": seconds,
-                    "narrated": narrated,
+                    # Scenes with recorded speech; the rest play silently with captions.
+                    "narrated": narration["voiced"] > 0,
+                    "narration": narration,
                 },
                 "timings": timings,
             },
@@ -244,7 +303,11 @@ class VideoLessonCapability(TurnCapability):
     @staticmethod
     def _layout_issues(base_dir: Path, build: Any, language: str) -> list[str] | None:
         """Browser layout check of the freshly built bundle; empty when clean, None when unavailable."""
-        from deeptutor.agents.video_lesson.layout_check import check_layout, sample_frames
+        from deeptutor.agents.video_lesson.layout_check import (
+            check_layout,
+            sample_frames,
+            valid_scene_lengths,
+        )
         from deeptutor.agents.video_lesson.runtime import write_page
 
         total = max((f.get("frame", 0) for f in build.frames), default=0) + 1
@@ -253,7 +316,14 @@ class VideoLessonCapability(TurnCapability):
             write_page(
                 base_dir / "source" / "player.js", page, title="layout check", language=language
             )
-            return check_layout(page, sample_frames(total))
+            lengths = getattr(build, "scene_lengths", None)
+            lengths = lengths if valid_scene_lengths(lengths, total) else None
+            return check_layout(
+                page,
+                sample_frames(total, scene_lengths=lengths),
+                require_player_frame=True,
+                expected_scene_lengths=lengths,
+            )
         except Exception:  # the check is advisory; a broken probe must not fail the lesson
             return None
         finally:

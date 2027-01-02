@@ -10,19 +10,34 @@ path. Backend selection comes from ``document_parsing.json`` via
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from typing import Any
+
+from deeptutor.services.config.mineru_backends import (
+    MINERU_DEFAULT_LOCAL_BACKEND,
+    MINERU_LOCAL_BACKENDS,
+    canonical_mineru_backend,
+)
+from deeptutor.utils.process import no_window_kwargs
 
 from .config import (
     MinerUConfig,
     MinerUError,
     resolve_mineru_config,
 )
-from .formats import MINERU_PDF_FORMATS, MINERU_SUPPORTED_FORMATS
+from .formats import (
+    MINERU_INSTALL_COMMAND,
+    MINERU_PDF_FORMATS,
+    MINERU_SUPPORTED_FORMATS,
+    mineru_version_is_current,
+    unsupported_mineru_version_message,
+)
 from .local import LocalParseReason, parse_document_with_mineru_result
 
 logger = logging.getLogger(__name__)
@@ -39,7 +54,7 @@ _LOCAL_FAILURE_MESSAGES: dict[LocalParseReason, str] = {
     LocalParseReason.CANCELLED: "Local MinerU parsing was cancelled: {detail}",
     LocalParseReason.CLI_MISSING: (
         "Local MinerU parsing failed. Ensure MinerU is installed "
-        "(`pip install -U 'mineru[all]>=3.4.5'`) or switch to cloud mode in "
+        f"(`{MINERU_INSTALL_COMMAND}`) or switch to cloud mode in "
         "Settings → MinerU."
     ),
     LocalParseReason.INPUT_MISSING: (
@@ -52,7 +67,7 @@ _LOCAL_FAILURE_MESSAGES: dict[LocalParseReason, str] = {
     ),
     LocalParseReason.LEGACY_CLI_INPUT: (
         "The legacy magic-pdf CLI only accepts PDF files. Install the current "
-        "MinerU CLI (`pip install -U 'mineru[all]>=3.4.5'`) to parse images, "
+        f"MinerU CLI (`{MINERU_INSTALL_COMMAND}`) to parse images, "
         "DOCX, PPTX, or XLSX."
     ),
     LocalParseReason.NONZERO_EXIT: (
@@ -143,8 +158,7 @@ def local_cli_probe(configured_path: str = "") -> dict[str, Any]:
     PATH lookup so MinerU can live in an isolated env (uv tool / pipx /
     separate conda) without PATH games. Returns ``{found, command, path,
     source}`` where ``source`` is ``"configured"`` or ``"path"``. Cheap enough
-    to run on every settings GET; the slower ``--version`` confirmation lives
-    in :func:`local_cli_version` and only runs behind the explicit Test button.
+    for CLI discovery; readiness and parsing also check the cached version.
     """
     configured = (configured_path or "").strip()
     if configured:
@@ -166,8 +180,7 @@ def local_cli_probe(configured_path: str = "") -> dict[str, Any]:
 def local_cli_version(command: str, timeout: float = 60.0) -> str:
     """Run ``<command> --version`` and return the first output line ("" on any
     failure). ``command`` must be a whitelisted name or an existing executable
-    path (the validated ``local_cli_path``) — anything else is refused. Heavy
-    CLIs import slowly on first run, hence kept out of the settings GET path."""
+    path (the validated ``local_cli_path``) — anything else is refused."""
     if command not in _LOCAL_CLI_COMMANDS:
         candidate = Path(command).expanduser()
         if not (candidate.is_file() and os.access(candidate, os.X_OK)):
@@ -181,13 +194,134 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
             timeout=timeout,
             check=False,
             shell=False,
+            **no_window_kwargs(),
         )
     except Exception:
         return ""
     if result.returncode != 0:
         return ""
     output = (result.stdout or result.stderr or "").strip()
+    # Some installations print startup notices before Click's version line.
+    for line in output.splitlines():
+        if _VERSION_LINE.fullmatch(line.strip()):
+            return line.strip()[:120]
     return output.splitlines()[0][:120] if output else ""
+
+
+_VERSION_LINE = re.compile(
+    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)version\s*:?\s*)?v?(\d+)\.\d+(?:\.\d+)?[a-z0-9.+-]*",
+    re.IGNORECASE,
+)
+# Public OCR language keys and aliases supported by the MinerU 3.4.5 CLI.
+_OCR_LANGUAGES = frozenset(
+    "ch ch_server korean ta te ka th el arabic east_slavic cyrillic devanagari".split()
+)
+_OCR_ALIASES = {
+    "zh": "ch",
+    "zh_cn": "ch",
+    "zh_tw": "ch",
+    "en": "ch",
+    "ja": "ch",
+    "japan": "ch",
+    "chinese_cht": "ch",
+    "latin": "ch",
+    "ko": "korean",
+}
+
+
+@lru_cache(maxsize=8)
+def _cached_cli_version(command: str, modified_ns: int) -> str:
+    """Avoid importing the external CLI for every document in a batch."""
+    version = local_cli_version(command)
+    if not _VERSION_LINE.fullmatch(version):
+        # Do not cache transient startup failures.
+        raise ValueError("unrecognized MinerU version")
+    return version
+
+
+def local_cli_compatibility(command: str) -> tuple[str, tuple[str, ...], str]:
+    """Version, selectable backends, and any non-blocking version warning."""
+    version = ""
+    if Path(command).name.lower() not in {"magic-pdf", "magic-pdf.exe"}:
+        try:
+            version = _cached_cli_version(command, Path(command).stat().st_mtime_ns)
+        except (OSError, ValueError):
+            pass
+    if mineru_version_is_current(version):
+        return version, MINERU_LOCAL_BACKENDS, ""
+    match = _VERSION_LINE.fullmatch(version)
+    # Older 3.x CLIs accepted pipeline flags; other legacy CLIs keep their
+    # original no-argument default, which is the Hybrid backend.
+    backends = (
+        ("pipeline", MINERU_DEFAULT_LOCAL_BACKEND)
+        if match and match.group(1) == "3"
+        else (MINERU_DEFAULT_LOCAL_BACKEND,)
+    )
+    return version, backends, unsupported_mineru_version_message(version)
+
+
+def check_local_cli_version(command: str, *, model_version: str) -> str:
+    """Reject only choices the installed CLI cannot honor."""
+    backend = canonical_mineru_backend("local", model_version)
+    version, supported, _warning = local_cli_compatibility(command)
+    # Older saved installations used "pipeline" as the default while the
+    # CLI ran without flags. Preserve that operation on legacy/unknown CLIs
+    # without advertising an explicit backend switch they cannot perform.
+    if backend == "pipeline" and supported == (MINERU_DEFAULT_LOCAL_BACKEND,):
+        return version
+    if backend not in supported:
+        raise MinerUError(
+            f"Local MinerU CLI {version or 'with an unknown version'} does not support "
+            f"the selected backend {backend}. Supported backends: {', '.join(supported)}.",
+            code="unsupported_backend",
+        )
+    return version
+
+
+def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
+    if not command:
+        return []
+    version = check_local_cli_version(command, model_version=config.model_version)
+    backend = canonical_mineru_backend("local", config.model_version)
+    version_match = _VERSION_LINE.fullmatch(version)
+    legacy_default = backend == MINERU_DEFAULT_LOCAL_BACKEND or (
+        backend == "pipeline" and not (version_match and version_match.group(1) == "3")
+    )
+    if not mineru_version_is_current(version) and legacy_default:
+        if (
+            not config.enable_formula
+            or not config.enable_table
+            or config.is_ocr
+            or config.language.strip().lower() != "auto"
+        ):
+            raise MinerUError(
+                "This MinerU CLI cannot apply the selected parsing options with its "
+                "legacy default backend. Update MinerU or restore the default options.",
+                code="unsupported_parse_options",
+            )
+        return []
+    options = [
+        "-b",
+        backend,
+        "-f",
+        str(config.enable_formula).lower(),
+        "-t",
+        str(config.enable_table).lower(),
+    ]
+    if backend != "vlm-engine":
+        options.extend(["-m", "ocr" if config.is_ocr else "auto"])
+    if backend == "pipeline":
+        lang = config.language.strip().lower().replace("-", "_")
+        if lang and lang != "auto":
+            key = _OCR_ALIASES.get(lang, lang)
+            if key not in _OCR_LANGUAGES:
+                raise MinerUError(
+                    f"Unsupported local MinerU OCR language {config.language!r}. "
+                    "Select auto or a supported pipeline language.",
+                    code="unsupported_ocr_language",
+                )
+            options.extend(["-l", key])
+    return options
 
 
 def _parse_local(
@@ -223,7 +357,7 @@ def _parse_local(
     ):
         raise MinerUError(
             "The legacy magic-pdf CLI only accepts PDF files. Install the current "
-            "MinerU CLI (`pip install -U 'mineru[all]>=3.4.5'`) to parse images, "
+            f"MinerU CLI (`{MINERU_INSTALL_COMMAND}`) to parse images, "
             "DOCX, PPTX, or XLSX.",
             code=str(LocalParseReason.LEGACY_CLI_INPUT),
         )
@@ -234,7 +368,6 @@ def _parse_local(
     # Only the local CLI renders pages in this process tree; cloud mode never
     # does, so the Windows render-thread guard belongs on this branch alone.
     subprocess_env = {**download_env, **render_env_overrides()}
-
     logger.info("Parsing %s via local MinerU CLI (%s)", source_path.name, cli_command or "PATH")
     result = parse_document_with_mineru_result(
         str(source_path),
@@ -242,6 +375,7 @@ def _parse_local(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=subprocess_env,
+        parse_options=_local_parse_options(cli_command, config),
     )
     if not result.ok:
         reason = result.reason or LocalParseReason.EXCEPTION
@@ -278,6 +412,7 @@ def _parse_local(
 
 __all__ = [
     "MinerUError",
+    "check_local_cli_version",
     "local_cli_probe",
     "local_cli_version",
     "parse_document_to_workdir",

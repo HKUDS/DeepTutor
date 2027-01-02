@@ -12,15 +12,21 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 import re
+from string import punctuation
 from typing import TYPE_CHECKING, Any
 
-from deeptutor.utils.text_display import decode_escaped_unicode_for_display
+from deeptutor.utils.text_display import (
+    decode_escaped_fenced_code_for_display,
+    decode_escaped_unicode_for_display,
+    inline_formatting_markers,
+)
 
 if TYPE_CHECKING:
-    from deeptutor.learning.models import PendingQuestion
+    from deeptutor.learning.models import MasteryInteraction, PendingQuestion
 
 
 OPTION_PREFIX_RE = re.compile(r"^\s*([A-Z])\s*[.:：、)）-]\s*(.+)$", re.IGNORECASE | re.DOTALL)
+_FULLWIDTH_PUNCTUATION = {ord(mark) + 0xFEE0: mark for mark in punctuation}
 
 
 def positional_label(index: int) -> str:
@@ -94,6 +100,18 @@ def has_option_bodies(options: dict[str, str]) -> bool:
     )
 
 
+def _clean_answer_body(value: str) -> str:
+    """Fold whitespace, case, and benign Markdown/LaTeX wrapper tokens."""
+    text = str(value or "")
+    parts = []
+    offset = 0
+    for start, end in sorted(inline_formatting_markers(text).items()):
+        parts.append(text[offset:start])
+        offset = end
+    parts.append(text[offset:])
+    return _squeezed("".join(parts))
+
+
 def resolve_answer(answer: str, options: dict[str, str]) -> str:
     """Resolve a label, labelled option, or unique body to its stable label."""
     candidate = str(answer or "").strip()
@@ -112,6 +130,19 @@ def resolve_answer(answer: str, options: dict[str, str]) -> str:
     exact = [label for label, text in options.items() if text.casefold() == needle]
     if len(exact) == 1:
         return exact[0]
+    if exact:
+        return ""
+
+    if not _squeezed(candidate).strip("*_`$") or not _clean_answer_body(candidate):
+        return ""
+    for normalize in (_squeezed, _clean_answer_body):
+        normalized = normalize(candidate)
+        matches = [label for label, text in options.items() if normalize(text) == normalized]
+        if matches:
+            return matches[0] if len(matches) == 1 else ""
+
+    # Keep legacy fragments without turning a wrapped variable into a substring
+    # of an unrelated option (for example, $e$ into "the derivative").
     contained = [label for label, text in options.items() if needle in text.casefold()]
     return contained[0] if len(contained) == 1 else ""
 
@@ -166,6 +197,22 @@ def resolve_choice_submission(answer: str, options: dict[str, str]) -> str:
     return mentioned[0] if len(mentioned) == 1 else ""
 
 
+def resolve_choice_repair(answer: str, options: dict[str, str]) -> str:
+    """Match one full option body against the persisted presentation order."""
+    candidate = _squeezed(answer)
+    labels = {_squeezed(label) for label in options}
+    if not candidate or candidate in labels:
+        return ""
+    if candidate.startswith("`") and candidate.endswith("`") and candidate[1:-1] in labels:
+        # Explicitly quoted text can name a body that also happens to be a label.
+        # A legacy label-only snapshot provides no evidence of such a body.
+        if all(_squeezed(label) == _squeezed(body) for label, body in options.items()):
+            return ""
+        candidate = candidate[1:-1]
+    matches = [label for label, body in options.items() if _squeezed(body) == candidate]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) -> bool:
     """Whether *answer* identifies exactly one option on a choice question.
 
@@ -212,26 +259,40 @@ def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) 
     )
 
 
-def supersedes_ungraded_reply(stored: Any, incoming: Any, result: dict | None) -> str | None:
-    """The new reply that replaces one the judge already ruled non-final.
+def supplemented_answer(previous: str, addition: str) -> str:
+    """Join learner-authored text and preserve the answer on an immediate replay."""
+    if not previous:
+        return addition
+    if not addition or previous == addition or previous.endswith("\n\n" + addition):
+        return previous
+    return f"{previous}\n\n{addition}"
 
-    The committed ``user_answer`` is authoritative: the pause/resume boundary
-    stored the learner's exact words, and a later model round must not
-    paraphrase them into a different answer. It stops being authoritative once
-    the learner has said something else *and* the stored reply was never ruled
-    on — on a free-text question that reply is usually a question ("I don't get
-    it, explain"), so keeping it re-graded the help request forever and left
-    the question unclearable (#2595, the free-text half of #1004).
 
-    Returns the trimmed incoming reply when it should replace the stored one,
-    or ``None`` to keep the stored answer. A repeated, empty, or
-    whitespace-identical reply is never a revision.
+def echoes_supplemented_answer(candidate: object, previous: str, addition: str) -> bool:
+    """Recognize both learner submissions when the tutor changes punctuation width."""
+    if not isinstance(candidate, str):
+        return False
+    expected = supplemented_answer(previous, addition)
+    return candidate.translate(_FULLWIDTH_PUNCTUATION) == expected.translate(_FULLWIDTH_PUNCTUATION)
+
+
+def supersedes_ungraded_reply(interaction: MasteryInteraction, incoming: str) -> str | None:
+    """Return the learner's new text for a single written answer still awaiting a verdict.
+
+    The tutor decides whether it completes the earlier work or replaces a help request.
+    Repeated, empty, or whitespace-identical replies leave the stored answer in place.
     """
+    from deeptutor.learning.models import InteractionStatus
 
-    if not result or result.get("final") is not False:
+    if (
+        interaction.status != InteractionStatus.ANSWERED
+        or interaction.question.questions
+        or interaction.question.question_type == "choice"
+        or interaction.result.get("final") is not False
+    ):
         return None
-    previous = str(stored or "").strip()
-    fresh = str(incoming or "").strip()
+    previous = interaction.user_answer.strip()
+    fresh = incoming.strip()
     if not fresh or fresh == previous:
         return None
     return fresh
@@ -283,7 +344,7 @@ def public_pending_question(pending: PendingQuestion) -> PublicPendingQuestion:
     )
     return PublicPendingQuestion(
         question_id=pending.question_id,
-        prompt=decode_escaped_unicode_for_display(pending.prompt),
+        prompt=decode_escaped_fenced_code_for_display(pending.prompt),
         question_type=pending.question_type,
         questions=tuple(public_pending_question(q) for q in pending.questions),
         options=tuple(
@@ -309,5 +370,6 @@ __all__ = [
     "positional_label",
     "public_pending_question",
     "resolve_answer",
+    "resolve_choice_repair",
     "resolve_choice_submission",
 ]

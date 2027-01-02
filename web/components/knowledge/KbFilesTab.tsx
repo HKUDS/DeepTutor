@@ -60,7 +60,11 @@ export default function KbFilesTab({ kb, task }: KbFilesTabProps) {
   }, [kbRef, selectedFile]);
 
   return (
-    <div className="flex h-full min-h-0">
+    <div
+      className={`flex h-full min-h-0 md:flex-row ${
+        fileListPanel.collapsed ? "flex-row" : "flex-col"
+      }`}
+    >
       <KbDocumentList
         kbName={kbRef}
         refreshKey={refreshKey}

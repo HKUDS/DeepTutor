@@ -7,6 +7,8 @@ tool/engine wiring that :mod:`test_mastery_tools` drives end to end."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from deeptutor.capabilities.mastery.choices import (
@@ -242,6 +244,38 @@ def test_resolve_answer_blank_when_empty():
     assert resolve_answer("", {"A": "x", "B": "y"}) == ""
 
 
+def test_resolve_answer_tolerates_spacing_and_formatting_wrappers():
+    assert resolve_answer("x + 1", {"A": "x+1", "B": "x-1"}) == "A"
+    assert resolve_answer("梯度 下降", {"A": "梯度下降", "B": "牛顿法"}) == "A"
+    assert resolve_answer("$x^2 + 1$", {"A": "x^2 + 1", "B": "x^2 - 1"}) == "A"
+    assert resolve_answer("f(x)=2x", {"A": "$f(x) = 2x$", "B": "$f(x) = 3x$"}) == "A"
+    assert (
+        resolve_answer(
+            "**alpha** and `beta`",
+            {"A": "alpha and beta", "B": "gamma and delta"},
+        )
+        == "A"
+    )
+    assert resolve_answer("__alpha__", {"A": "alpha", "B": "beta"}) == "A"
+    assert resolve_answer(r"\(x + 1\)", {"A": "x+1", "B": "x-1"}) == "A"
+
+
+def test_resolve_answer_prefers_exact_normalized_over_substring_and_keeps_ambiguity():
+    assert resolve_answer("x + 1", {"A": "x+1", "B": "x + 10"}) == "A"
+    assert resolve_answer("$x$", {"A": "$x$", "B": "$x + 1$"}) == "A"
+    assert resolve_answer("$x$", {"A": "$x + 1$", "B": "$x + 2$"}) == ""
+    assert resolve_answer("$x$", {"A": "x", "B": "`x`"}) == ""
+    for wrapper_only in ("$", "**", "` `", "__"):
+        assert resolve_answer(wrapper_only, {"A": "$x$", "B": "y"}) == ""
+
+
+def test_resolve_answer_does_not_match_normalized_substrings():
+    assert resolve_answer("$e$", {"A": "the derivative", "B": "梯度下降"}) == ""
+    assert resolve_answer("$n$", {"A": "Newton's method", "B": "梯度"}) == ""
+    assert resolve_answer("$x$", {"A": "max value", "B": "梯度"}) == ""
+    assert resolve_answer("2**3", {"A": "23", "B": "8"}) == ""
+
+
 def test_resolve_choice_submission_accepts_label_or_exact_body_only():
     options = {"A": "Step 2", "B": "Step 6"}
     assert resolve_choice_submission("B", options) == "B"
@@ -361,3 +395,25 @@ def test_public_pending_question_decodes_unicode_escapes() -> None:
     public = public_pending_question(pending)
     assert public.prompt == "「数制转换」"
     assert public.to_dict()["prompt"] == "「数制转换」"
+
+
+def test_public_pending_question_decodes_one_extra_fenced_code_layer() -> None:
+    from deeptutor.learning.models import PendingQuestion
+    from deeptutor.learning.pending import public_pending_question
+
+    code = r'    print("a\nb", r"\d+", r"C:\new\test")'
+    prompt = f"下面的代码会输出什么？\n\n```python\nif True:\n{code}\n```\n\n请选择。"
+    escaped = json.dumps(prompt, ensure_ascii=False)[1:-1]
+    pending = PendingQuestion(
+        question_id="q2",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt=escaped,
+        question_type="choice",
+        expected_answer="A",
+        options=["A: first", "B: second"],
+    )
+    public = public_pending_question(pending).to_dict()
+    assert public["prompt"] == prompt
+    assert pending.prompt == escaped
+    assert "expected_answer" not in public

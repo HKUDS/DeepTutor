@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "lesson-plan-studio",
+  "summary": "Help teachers design a lesson with objectives, activities, checks for understanding, differentiation, and materials. Use when a teacher has a topic, standard, or resource and needs a teachable plan.",
+  "category": "educators",
+  "tags": [
+    "lesson-planning",
+    "teaching",
+    "differentiation"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696280643,
+  "updated_at": 1781696280643,
+  "stats": {
+    "downloads": 403,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "lesson-plan-studio",
+    "version": "1.0.0",
+    "sha256": "5f2096a660915b38adad37413b555415e512317afed802c419906571131b0227",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

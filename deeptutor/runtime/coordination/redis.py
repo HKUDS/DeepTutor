@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections import OrderedDict
+from dataclasses import dataclass
+import hashlib
 import json
 import time
 from typing import Any
@@ -182,8 +186,68 @@ def _decode(value: Any) -> str:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
+@dataclass(frozen=True, slots=True)
+class _StreamCheckpoint:
+    """Verified stream boundary where every entry <= stream_id has seq <= max_seq."""
+
+    max_seq: int
+    parsed_id: tuple[int, int]
+    stream_id: str
+    boundary_seq: int
+    boundary_payload_sha256: bytes
+
+
+def _parse_stream_id(stream_id: str) -> tuple[int, int] | None:
+    if "-" not in stream_id:
+        return None
+    ms_part, seq_part = stream_id.split("-", 1)
+    if not (ms_part.isascii() and ms_part.isdigit() and seq_part.isascii() and seq_part.isdigit()):
+        return None
+    return (int(ms_part), int(seq_part))
+
+
+def _field_value(fields: dict[Any, Any], byte_key: bytes, str_key: str, default: Any = None) -> Any:
+    raw = fields.get(byte_key)
+    if raw is not None:
+        return raw
+    return fields.get(str_key, default)
+
+
+def _payload_digest(raw_payload: Any) -> bytes:
+    if isinstance(raw_payload, bytes):
+        data = raw_payload
+    elif isinstance(raw_payload, (bytearray, memoryview)):
+        data = bytes(raw_payload)
+    else:
+        data = str(raw_payload).encode("utf-8")
+    return hashlib.sha256(data).digest()
+
+
+def _matches_boundary(row: tuple[Any, dict[Any, Any]], checkpoint: _StreamCheckpoint) -> bool:
+    raw_stream_id, fields = row
+    if _decode(raw_stream_id) != checkpoint.stream_id:
+        return False
+    raw_seq = _field_value(fields, b"seq", "seq", None)
+    if raw_seq is None:
+        return False
+    try:
+        seq = int(_decode(raw_seq))
+    except (TypeError, ValueError):
+        return False
+    if seq != checkpoint.boundary_seq:
+        return False
+    raw_payload = _field_value(fields, b"payload", "payload", None)
+    if raw_payload is None:
+        return False
+    return _payload_digest(raw_payload) == checkpoint.boundary_payload_sha256
+
+
 class RedisCoordinator:
     mode = "redis"
+    _MAX_TRACKED_TURNS = 1024
+    _MAX_CHECKPOINTS_PER_TURN = 128
+    _CHECKPOINT_STRIDE = 32
+    _RECENT_CHECKPOINTS_KEPT = 32
 
     def __init__(
         self,
@@ -206,6 +270,8 @@ class RedisCoordinator:
 
             client = Redis.from_url(redis_url, decode_responses=False)
         self.client = client
+        self._stream_checkpoints: OrderedDict[str, list[_StreamCheckpoint]] = OrderedDict()
+        self._cache_epoch = 0
 
     def _key(self, *parts: str) -> str:
         return ":".join((self.key_prefix, *parts))
@@ -338,16 +404,177 @@ class RedisCoordinator:
                 raise ValueError(f"Turn event conflict: {turn_id} seq={requested_seq}")
         return persisted
 
+    @classmethod
+    def _compact_checkpoints(cls, checkpoints: list[_StreamCheckpoint]) -> list[_StreamCheckpoint]:
+        while len(checkpoints) > cls._MAX_CHECKPOINTS_PER_TURN:
+            cutoff = len(checkpoints) - cls._RECENT_CHECKPOINTS_KEPT
+            checkpoints = checkpoints[:cutoff:2] + checkpoints[cutoff:]
+        return checkpoints
+
+    @classmethod
+    def _append_checkpoint(
+        cls,
+        checkpoints: list[_StreamCheckpoint],
+        item: _StreamCheckpoint,
+    ) -> list[_StreamCheckpoint]:
+        if checkpoints:
+            prev = checkpoints[-1]
+            if item.parsed_id <= prev.parsed_id:
+                return checkpoints
+            if item.max_seq <= prev.max_seq:
+                checkpoints[-1] = _StreamCheckpoint(
+                    max_seq=prev.max_seq,
+                    parsed_id=item.parsed_id,
+                    stream_id=item.stream_id,
+                    boundary_seq=item.boundary_seq,
+                    boundary_payload_sha256=item.boundary_payload_sha256,
+                )
+                return checkpoints
+        checkpoints.append(item)
+        if len(checkpoints) > cls._MAX_CHECKPOINTS_PER_TURN:
+            return cls._compact_checkpoints(checkpoints)
+        return checkpoints
+
+    def _lookup_stream_checkpoint(self, turn_id: str, cursor: int) -> _StreamCheckpoint | None:
+        if cursor <= 0:
+            return None
+        checkpoints = self._stream_checkpoints.get(turn_id)
+        if not checkpoints:
+            return None
+        self._stream_checkpoints.move_to_end(turn_id)
+        index = bisect_right(checkpoints, cursor, key=lambda item: item.max_seq) - 1
+        if index < 0:
+            return None
+        return checkpoints[index]
+
+    def _invalidate_turn_checkpoints(self, turn_id: str) -> None:
+        self._stream_checkpoints.pop(turn_id, None)
+        self._cache_epoch += 1
+
+    def _record_stream_checkpoints(
+        self,
+        turn_id: str,
+        updates: list[_StreamCheckpoint],
+        *,
+        full_scan: bool,
+        start_epoch: int,
+        start_tip: tuple[int, int] | None,
+    ) -> None:
+        if self._cache_epoch != start_epoch:
+            return
+        existing = self._stream_checkpoints.get(turn_id)
+        current_tip = existing[-1].parsed_id if existing else None
+        if full_scan:
+            changed_concurrently = current_tip != start_tip
+            if not updates:
+                if not changed_concurrently and turn_id in self._stream_checkpoints:
+                    self._invalidate_turn_checkpoints(turn_id)
+                return
+            if (
+                changed_concurrently
+                and current_tip is not None
+                and current_tip >= updates[-1].parsed_id
+            ):
+                return
+            if (
+                not changed_concurrently
+                and current_tip is not None
+                and updates[-1].parsed_id < current_tip
+            ):
+                self._cache_epoch += 1
+            merged = self._compact_checkpoints(updates)
+        else:
+            if not updates or existing is None:
+                return
+            merged = existing
+            for item in updates:
+                merged = self._append_checkpoint(merged, item)
+        self._stream_checkpoints[turn_id] = merged
+        self._stream_checkpoints.move_to_end(turn_id)
+        while len(self._stream_checkpoints) > self._MAX_TRACKED_TURNS:
+            self._stream_checkpoints.popitem(last=False)
+
     async def read_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
-        try:
-            rows = await self.client.xrange(self._key("events", turn_id), min="-", max="+")
-        except Exception as exc:
-            raise CoordinationUnavailableError("Redis event replay failed") from exc
+        cursor = max(0, int(after_seq))
+        stream_key = self._key("events", turn_id)
+        checkpoint = self._lookup_stream_checkpoint(turn_id, cursor)
+        start_epoch = self._cache_epoch
+        existing = self._stream_checkpoints.get(turn_id)
+        start_tip = existing[-1].parsed_id if existing else None
+        full_scan = checkpoint is None
+        running_max = 0
+
+        if checkpoint is not None:
+            try:
+                rows = await self.client.xrange(stream_key, min=checkpoint.stream_id, max="+")
+            except Exception as exc:
+                raise CoordinationUnavailableError("Redis event replay failed") from exc
+            if rows and _matches_boundary(rows[0], checkpoint):
+                scan_rows = rows[1:]
+                running_max = checkpoint.max_seq
+            else:
+                # Cached boundary is missing or changed (eviction, recreation,
+                # or rollback): drop stale checkpoints and run an authoritative scan.
+                self._invalidate_turn_checkpoints(turn_id)
+                start_epoch = self._cache_epoch
+                start_tip = None
+                full_scan = True
+                try:
+                    scan_rows = await self.client.xrange(stream_key, min="-", max="+")
+                except Exception as exc:
+                    raise CoordinationUnavailableError("Redis event replay failed") from exc
+        else:
+            try:
+                scan_rows = await self.client.xrange(stream_key, min="-", max="+")
+            except Exception as exc:
+                raise CoordinationUnavailableError("Redis event replay failed") from exc
+
         events: list[dict[str, Any]] = []
-        for _stream_id, fields in rows:
-            decoded = {_decode(key): _decode(value) for key, value in fields.items()}
-            if int(decoded.get("seq", 0)) > max(0, int(after_seq)):
-                events.append(json.loads(decoded["payload"]))
+        updates: list[_StreamCheckpoint] = []
+        last_index = len(scan_rows) - 1
+        cache_valid = True
+        for index, (raw_stream_id, fields) in enumerate(scan_rows):
+            stream_id = _decode(raw_stream_id)
+            parsed_id = _parse_stream_id(stream_id)
+            if parsed_id is None:
+                cache_valid = False
+            raw_seq = _field_value(fields, b"seq", "seq", 0)
+            seq = int(_decode(raw_seq))
+            if seq > running_max:
+                running_max = seq
+            if (
+                cache_valid
+                and parsed_id is not None
+                and (index == last_index or (index + 1) % self._CHECKPOINT_STRIDE == 0)
+            ):
+                raw_payload = _field_value(fields, b"payload", "payload", None)
+                if raw_payload is None:
+                    cache_valid = False
+                else:
+                    updates = self._append_checkpoint(
+                        updates,
+                        _StreamCheckpoint(
+                            max_seq=running_max,
+                            parsed_id=parsed_id,
+                            stream_id=stream_id,
+                            boundary_seq=seq,
+                            boundary_payload_sha256=_payload_digest(raw_payload),
+                        ),
+                    )
+            if seq > cursor:
+                raw_payload = _field_value(fields, b"payload", "payload", None)
+                if raw_payload is None:
+                    raise KeyError("payload")
+                events.append(json.loads(_decode(raw_payload)))
+
+        if cache_valid:
+            self._record_stream_checkpoints(
+                turn_id,
+                updates,
+                full_scan=full_scan,
+                start_epoch=start_epoch,
+                start_tip=start_tip,
+            )
         events.sort(key=lambda event: int(event["seq"]))
         return events
 
@@ -555,6 +782,8 @@ class RedisCoordinator:
             return False
 
     async def close(self) -> None:
+        self._stream_checkpoints.clear()
+        self._cache_epoch += 1
         if self._owns_client:
             await self.client.aclose()
 

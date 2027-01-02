@@ -22,6 +22,8 @@ _CALL_FIELDS = frozenset(
         "prompt_tokens",
         "completion_tokens",
         "total_tokens",
+        "mastery_stage",
+        "cache_miss_input_tokens",
         "cache_read_input_tokens",
         "cache_creation_input_tokens",
         "reasoning_tokens",

@@ -57,6 +57,9 @@ class ArxivSearchTool:
                 - url: Paper URL
                 - arxiv_id: ArXiv ID
                 - published: Publication date (ISO format)
+
+        Raises:
+            RuntimeError: The arXiv request failed, including any rate-limit retry.
         """
         query = (query or "").strip()
         if not query:
@@ -86,11 +89,11 @@ class ArxivSearchTool:
                 asyncio.to_thread(lambda: list(self.client.results(search))),
                 timeout=_REQUEST_TIMEOUT_S,
             )
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             logger.warning(
                 "arXiv search timed out after %ss for query: %s", _REQUEST_TIMEOUT_S, query
             )
-            return []
+            raise RuntimeError("arXiv search timed out") from exc
         except arxiv.HTTPError as exc:
             logger.warning("arXiv HTTP error (status %s) for query: %s", exc.status, query)
             if exc.status == 429:
@@ -100,14 +103,14 @@ class ArxivSearchTool:
                         asyncio.to_thread(lambda: list(self.client.results(search))),
                         timeout=_REQUEST_TIMEOUT_S,
                     )
-                except Exception:
+                except Exception as retry_exc:
                     logger.warning("arXiv retry also failed for query: %s", query)
-                    return []
+                    raise RuntimeError("arXiv search retry failed") from retry_exc
             else:
-                return []
-        except Exception:
+                raise RuntimeError(f"arXiv search failed (HTTP {exc.status})") from exc
+        except Exception as exc:
             logger.exception("Unexpected error during arXiv search for query: %s", query)
-            return []
+            raise RuntimeError("arXiv search failed") from exc
 
         for result in results:
             published_date = result.published
@@ -116,9 +119,8 @@ class ArxivSearchTool:
             if years_limit and (current_year - paper_year) > years_limit:
                 continue
 
-            arxiv_id = result.entry_id.split("/")[-1]
-            if "v" in arxiv_id:
-                arxiv_id = arxiv_id.split("v")[0]
+            # Legacy identifiers include an archive prefix, e.g. quant-ph/0201082v1.
+            arxiv_id = re.sub(r"v\d+$", "", result.get_short_id())
 
             authors = [author.name for author in result.authors]
 
@@ -157,21 +159,6 @@ class ArxivSearchTool:
         if len(paper["authors"]) > 1:
             return f"({first_author} et al., {paper['year']})"
         return f"({first_author}, {paper['year']})"
-
-    def extract_arxiv_id_from_url(self, url: str) -> str | None:
-        """
-        Extract ArXiv ID from URL
-
-        Args:
-            url: ArXiv URL
-
-        Returns:
-            ArXiv ID or None
-        """
-        match = re.search(r"arxiv\.org/(?:abs|pdf)/(\d+\.\d+)", url)
-        if match:
-            return match.group(1)
-        return None
 
 
 # ========== Usage Example ==========

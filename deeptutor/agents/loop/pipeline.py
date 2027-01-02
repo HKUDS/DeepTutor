@@ -23,18 +23,20 @@ silently takes a tool away. A loop that wants a narrower surface overrides
 from __future__ import annotations
 
 import asyncio
+import inspect
+import json
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from deeptutor.agents._shared.tool_composition import (
     ToolMountFlags,
     compose_enabled_tools,
     default_optional_tools,
     partner_can_record_questions,
+    tools_gated_by,
     user_has_mastery_topics,
-    user_has_memory,
     user_has_notebooks,
     user_has_question_bank,
 )
@@ -43,7 +45,15 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
 )
 from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, build_context_budget
-from deeptutor.agents.loop.prompt_blocks import LoopPromptAssembler
+from deeptutor.agents.loop.prompt_blocks import (
+    TOOL_MANIFEST_SNAPSHOT,
+    LoopPromptAssembler,
+    retracted_snapshot,
+)
+from deeptutor.agents.loop.request_plan import (
+    CONTEXT_WINDOW_GUARD_RATIO as CONTEXT_WINDOW_GUARD_RATIO,
+)
+from deeptutor.agents.loop.request_plan import RequestPlan, plan_request
 from deeptutor.capabilities import (
     LoopExtension,
     PromptBlock,
@@ -66,7 +76,6 @@ from deeptutor.runtime.agentic import (
     LLMClientConfig,
     UsageTracker,
     build_completion_kwargs,
-    build_openai_client,
     can_use_native_tool_calling,
     dispatch_tool_calls,
 )
@@ -76,25 +85,42 @@ from deeptutor.runtime.agentic.tool_dispatch import (
 )
 from deeptutor.runtime.providers import ToolScope
 from deeptutor.runtime.providers.view import ProviderToolView, build_tool_view
-from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader
+from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_call_refusal
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
+from deeptutor.services.config.loader import (
+    MIN_CHAT_RESPONSE_TOKENS,
+    resolve_chat_response_max_tokens,
+)
 from deeptutor.services.llm import (
     get_llm_config,
     get_token_limit_kwargs,  # noqa: F401  (re-exported for tests)
     prepare_multimodal_messages,
     supports_tools,  # noqa: F401  (re-exported for tests)
 )
-from deeptutor.services.llm.context_window import resolve_effective_context_window
+from deeptutor.services.llm.capabilities import catalog_capability_override
 from deeptutor.services.prompt import get_prompt_manager, normalize_language
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 from deeptutor.tools.builtin import PARTNER_BUILTIN_TOOL_NAMES
+
+if TYPE_CHECKING:
+    from deeptutor.services.llm.failover import Candidate
 
 logger = logging.getLogger(__name__)
 
 # Chat memory tools a partner turn replaces with the partner_* variants.
 _PARTNER_SUPPRESSED_TOOLS: tuple[str, ...] = ("read_memory", "write_memory")
+
+
+class LocalDeferredTools(NamedTuple):
+    """Built-in/capability tools a turn offers through ``load_tools``."""
+
+    names: tuple[str, ...]
+    #: Names of a mode the user opened; recorded as loaded for the session.
+    eager: set[str]
+    #: Usage rules returned by ``load_tools`` alongside a tool's schema.
+    guides: dict[str, str]
 
 
 LOOP_EXCLUDED_TOOLS: set[str] = set()
@@ -105,11 +131,25 @@ KB_SEED_CHARS_PER_KB = 4000
 # Exploring-loop budget: max LLM rounds in one turn's loop. A round without
 # tool calls ends the loop early — that is the normal exit.
 DEFAULT_MAX_ROUNDS = 8
-CONTEXT_WINDOW_GUARD_RATIO = 0.9
 # Provider image token accounting varies by model and resolution. Reserve a
 # conservative amount for each image instead of treating source pixels as free.
 IMAGE_TOKEN_GUARD_RESERVE = 4096
 _DispatchOutcome = DispatchOutcome
+
+
+def _accepts_keyword(func: Any, name: str) -> bool:
+    """Whether ``func`` takes ``name`` as a keyword (directly or via ``**kwargs``).
+
+    Lets the pipeline hand a capability hook an argument added later without
+    breaking third-party hooks written against the older signature.
+    """
+    try:
+        params = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.name == name or param.kind is inspect.Parameter.VAR_KEYWORD for param in params
+    )
 
 
 def _read_int(cfg: Any, *, key: str, default: int) -> int:
@@ -275,6 +315,8 @@ class AgenticLoopPipeline:
         self._deferred_loader: DeferredToolLoader | None = None
         self._deferred_pool: list[Any] = []
         self._exec_enabled = False
+        self._rag_kb_snapshot: tuple[list[str], list[str]] | None = None
+        self._client_candidates: list[Candidate] | None = None
         self._kb_manifests: list[KbManifest] = []
         # A selected capability may require one specific tool on the first
         # internal loop round. Later rounds return to model-directed selection.
@@ -303,9 +345,7 @@ class AgenticLoopPipeline:
         self._exploring_max_tokens = _read_int(
             chat_cfg.get("exploring"), key="max_tokens", default=1600
         )
-        self._respond_max_tokens = _read_int(
-            chat_cfg.get("responding"), key="max_tokens", default=8000
-        )
+        self._respond_max_tokens = resolve_chat_response_max_tokens(chat_cfg.get("responding"))
         # Per-capability overrides (e.g. deep solve forwards its own round
         # budget / temperature / answer-token cap, read from the solve
         # settings). Chat itself passes none and keeps the chat_cfg values.
@@ -314,7 +354,7 @@ class AgenticLoopPipeline:
         if temperature is not None:
             self._chat_temperature = float(temperature)
         if max_tokens is not None:
-            self._respond_max_tokens = max(256, int(max_tokens))
+            self._respond_max_tokens = max(MIN_CHAT_RESPONSE_TOKENS, int(max_tokens))
 
         from .reasoning_recovery import ReasoningBudgetRecovery
 
@@ -339,21 +379,25 @@ class AgenticLoopPipeline:
             api_format=getattr(self.llm_config, "api_format", None) or "auto",
         )
 
-    def _load_prompt_pack(self) -> dict[str, Any]:
+    def _load_prompt_pack(self, *, language: str | None = None) -> dict[str, Any]:
         """This loop's copy, with :attr:`prompt_base_module` merged underneath."""
-        pack = self._read_prompt_pack(self.prompt_module, self.prompt_agent)
+        pack = self._read_prompt_pack(self.prompt_module, self.prompt_agent, language=language)
         if not self.prompt_base_module or not self.prompt_base_agent:
             return pack
-        base = self._read_prompt_pack(self.prompt_base_module, self.prompt_base_agent)
+        base = self._read_prompt_pack(
+            self.prompt_base_module, self.prompt_base_agent, language=language
+        )
         return _merge_prompt_packs(base, pack)
 
-    def _read_prompt_pack(self, module_name: str, agent_name: str) -> dict[str, Any]:
+    def _read_prompt_pack(
+        self, module_name: str, agent_name: str, *, language: str | None = None
+    ) -> dict[str, Any]:
         try:
             return (
                 get_prompt_manager().load_prompts(
                     module_name=module_name,
                     agent_name=agent_name,
-                    language=self.language,
+                    language=language or self.language,
                 )
                 or {}
             )
@@ -404,7 +448,7 @@ class AgenticLoopPipeline:
 
     @property
     def respond_max_tokens(self) -> int:
-        return max(256, self._respond_max_tokens)
+        return self._respond_max_tokens
 
     @property
     def loop_max_tokens(self) -> int:
@@ -418,6 +462,7 @@ class AgenticLoopPipeline:
         return self.respond_max_tokens
 
     async def run(self, context: UnifiedContext, stream: StreamBus) -> dict[str, Any]:
+        self._ui_prompts = self._load_prompt_pack(language=context.status_language)
         if context.runtime.workspace is None:
             from deeptutor.services.workspace import get_content_workspace_service
 
@@ -426,22 +471,19 @@ class AgenticLoopPipeline:
                 session_id=context.session_id or "direct",
                 turn_id=context.runtime.turn_id or self._workspace_key(context),
             )
+        selected_kbs = self._selected_kbs(context)
+        # Resolve membership once before composing tools, seeding, or building
+        # the prompt. Resolving a mounted KB can wait on the model catalog lock.
+        rag_kbs = (
+            await asyncio.to_thread(self._classify_rag_kbs, selected_kbs) if selected_kbs else []
+        )
+        self._rag_kb_snapshot = (selected_kbs, rag_kbs)
         await self._prepare_deferred_tools(context)
         await self._prepare_kb_manifests(context)
         self._exec_enabled = await self._exec_allowed(context)
         enabled_tools = self._compose_enabled_tools(context)
-        use_native_tools = bool(enabled_tools) and self._can_use_native_tool_calling()
-        tool_schemas = (
-            self._build_llm_tool_schemas(enabled_tools, context) if use_native_tools else None
-        )
-        if tool_schemas is not None and self._tool_view is not None:
-            self._tool_view.attach(tool_schemas)
-        if tool_schemas:
-            # Reuse the last admitted order, including deferred tools loaded
-            # during that turn. Removed/unauthorized tools stay removed.
-            prior = (context.runtime.previous_model_turn or {}).get("tools") or []
-            order = {item["function"]["name"]: i for i, item in enumerate(prior)}
-            tool_schemas.sort(key=lambda item: order.get(item["function"]["name"], len(order)))
+        use_native_tools = self._use_native_tools(context, enabled_tools)
+        tool_schemas = self._turn_tool_schemas(enabled_tools, context) if use_native_tools else None
 
         if (
             os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native"
@@ -455,17 +497,52 @@ class AgenticLoopPipeline:
             return self.last_result
 
         from deeptutor.agents.loop.agent_loop import AgentLoop
+        from deeptutor.runtime.agentic.chain_client import resolve_chain_candidates
 
+        # Catalog reads may wait for a settings writer. Client construction
+        # itself stays on this loop so it can reuse the loop-local pool.
+        self._client_candidates = await asyncio.to_thread(
+            resolve_chain_candidates, self._client_config, self._current_user_id()
+        )
+        try:
+            client = self._build_openai_client()
+        finally:
+            self._client_candidates = None
         loop = AgentLoop(
             pipeline=self,
             context=context,
             stream=stream,
-            client=self._build_openai_client(),
+            client=client,
             enabled_tools=enabled_tools if use_native_tools else [],
             tool_schemas=tool_schemas,
         )
         self.last_result = await loop.run()
         return self.last_result
+
+    def _turn_tool_schemas(
+        self, enabled_tools: list[str], context: UnifiedContext
+    ) -> list[dict[str, Any]]:
+        """This turn's ``tools[]``: composed schemas, then the session's loaded ones.
+
+        The list is the first thing in the provider's cache key, so it is laid
+        out in the previous turn's order: with unchanged toggles it is the same
+        bytes, and anything new (a tool loaded last turn, a first favorite)
+        lands at the end.
+        """
+        tool_schemas = self._build_llm_tool_schemas(enabled_tools, context)
+        if self._tool_view is not None:
+            if self._tool_view.loader is not None:
+                # With ``call_tool`` mounted, loading a tool leaves ``tools[]``
+                # as it is; see ``DeferredToolLoader.proxy``.
+                self._tool_view.loader.proxy = "call_tool" in enabled_tools
+            self._tool_view.attach(tool_schemas)
+        if tool_schemas:
+            # Reuse the last admitted order, including deferred tools loaded
+            # during that turn. Removed/unauthorized tools stay removed.
+            prior = (context.runtime.previous_model_turn or {}).get("tools") or []
+            order = {item["function"]["name"]: i for i, item in enumerate(prior)}
+            tool_schemas.sort(key=lambda item: order.get(item["function"]["name"], len(order)))
+        return tool_schemas
 
     def _native_compatibility_reason(self) -> str:
         """Admit explicit recovery policies to the shared effects host."""
@@ -487,9 +564,21 @@ class AgenticLoopPipeline:
         # Assemble once, then render: the context-budget breakdown is measured
         # from these very blocks, so a second ``blocks()`` call could drift from
         # the prompt actually sent.
+        # Native schemas already describe every mounted tool; a text manifest
+        # on top would only repeat them (and re-append on each tool change).
+        native = include_tool_manifest and self._use_native_tools(context, enabled_tools)
+        self._prompt_assembler.native_tool_schemas = native
+        runtime_blocks = self._capability_runtime_blocks(context)
+        if native and self._tool_schemas_rejected_last_turn(context):
+            # The provider refused the schemas last turn and the loop fell back
+            # to DSML with the text manifest. Keep that snapshot current instead
+            # of retracting it now and appending it again on the next fallback.
+            manifest_block = self._tool_manifest_block(enabled_tools)
+            if manifest_block is not None:
+                runtime_blocks.append(manifest_block)
         self._last_prompt_blocks = self._prompt_assembler.blocks(
             context=context,
-            tool_manifest=self._tool_manifest(enabled_tools),
+            tool_manifest="" if native else self._tool_manifest(enabled_tools),
             kb_note=self._kb_system_note(context),
             deferred_tools_manifest=(
                 self._deferred_tools_manifest() if include_tool_manifest else ""
@@ -498,6 +587,7 @@ class AgenticLoopPipeline:
             workspace_note=self._workspace_system_note(context),
             capability_blocks=self._capability_system_blocks(context, enabled_tools),
             include_tool_manifest=include_tool_manifest,
+            runtime_blocks=runtime_blocks,
         )
         stable_blocks, self._runtime_snapshots = self._prompt_assembler.split_for_replay(
             self._last_prompt_blocks
@@ -578,9 +668,7 @@ class AgenticLoopPipeline:
         if summary_row is not None:
             snapshots[SUMMARY_SNAPSHOT_NAME] = summary_row["content"]
         for name in sorted(previous_snapshots.keys() - snapshots.keys()):
-            snapshots[name] = (
-                f"[Runtime context: {name}]\nThis section is now empty; earlier values no longer apply."
-            )
+            snapshots[name] = retracted_snapshot(name)
         # Already-sent snapshots belong to the cache prefix; append their updates.
         self._model_turn_start = len(messages)
         for name, snapshot in snapshots.items():
@@ -595,10 +683,39 @@ class AgenticLoopPipeline:
     def _settle_exhausted_instruction(self) -> str:
         return self._prompt_assembler.settle_exhausted_instruction()
 
+    def _tool_manifest_block(self, enabled_tools: list[str]) -> PromptBlock | None:
+        """The text tool list as the ``tools`` runtime block, for DSML fallback.
+
+        Native requests leave it out (the schemas describe every tool). When a
+        provider rejects the schemas, the retry has nothing else to show the
+        model, so the agent loop puts this block back as a snapshot.
+        """
+        manifest = self._tool_manifest(enabled_tools).strip()
+        return PromptBlock(TOOL_MANIFEST_SNAPSHOT, manifest) if manifest else None
+
+    def _tool_manifest_snapshot(self, enabled_tools: list[str]) -> str:
+        block = self._tool_manifest_block(enabled_tools)
+        return self._prompt_assembler.snapshot(block) if block is not None else ""
+
+    def _tool_schemas_rejected_last_turn(self, context: UnifiedContext) -> bool:
+        """Whether the previous turn on this route fell back to text tool calls."""
+        previous = context.runtime.previous_model_turn or {}
+        from deeptutor.services.session.model_history import matches_model_route, model_route
+
+        return bool(previous.get("tool_schemas_rejected")) and matches_model_route(
+            previous.get("route"),
+            model_route(self.llm_config, provider=self.binding, model=self.model),
+        )
+
     def _tool_manifest(self, enabled_tools: list[str]) -> str:
         names = list(enabled_tools)
-        if self._deferred_loader is not None:
-            for name in sorted(self._deferred_loader.loaded_names):
+        loader = self._deferred_loader
+        if loader is not None:
+            # Tools reached through ``call_tool`` are not in ``tools[]``: listing
+            # them here would invite a direct call, and loading one would grow
+            # this manifest and append another copy of it to the history.
+            proxied = loader.proxied_names if loader.proxy else set()
+            for name in sorted(loader.loaded_names - proxied):
                 if name not in names:
                     names.append(name)
         try:
@@ -696,6 +813,162 @@ class AgenticLoopPipeline:
         # Kept as a plain list: the context-budget chip counts the provider
         # tools whose schemas never entered the window.
         self._deferred_pool = list(view.pool)
+        self._mount_local_deferred_tools(context)
+
+    # ---- locally deferred tools ------------------------------------------
+    #
+    # Built-in and capability tools that used to be mounted by a per-message
+    # heuristic (research tools when a message says "论文", setup tools when it
+    # says "switch the model", or on an unconfigured install's first message).
+    # Mounting them per message made ``tools[]`` — the very start of the cached
+    # prompt — differ between two turns of one conversation. They are listed in
+    # the Extended Tools catalog instead and reach ``tools[]`` only through the
+    # session's loaded set, which only grows.
+
+    def _deferral_allowed(self, context: UnifiedContext) -> bool:
+        """Whether optional tools can be offered through ``load_tools`` this turn."""
+        if self._exclusive_capability_active(context):
+            return False  # The capability owns the surface; no catalog is shown.
+        allowed = context.allowed_builtin_tools
+        if allowed is not None and "load_tools" not in allowed:
+            return False  # A restricted caller keeps eager access instead.
+        lookup_get = getattr(self.tool_lookup, "get", None)
+        return callable(lookup_get) and lookup_get("load_tools") is not None
+
+    def _local_deferred_tools(self, context: UnifiedContext) -> LocalDeferredTools:
+        """Which built-in/capability tools this turn offers through ``load_tools``.
+
+        ``eager`` names belong to a capability that is active this turn (an
+        explicitly opened setup mode): they are recorded as loaded for the
+        session rather than mounted, so they arrive in the same place and stay
+        after the mode is left.
+        """
+        names: list[str] = []
+        eager: set[str] = set()
+        guides: dict[str, str] = {}
+        builtin_whitelist = context.allowed_builtin_tools
+        from deeptutor.modules.catalog import module_enabled
+
+        if module_enabled("research"):
+            from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES, scientific_context
+
+            # The message is deliberately not consulted: a regex hit only earns
+            # a hint in the user message (``_turn_disclosure_notes``). Deep
+            # research and the ``paper_search`` toggle are the user's own mode
+            # switches, so there the tools are mounted outright — and leave
+            # with the toggle — exactly like any other toggled tool.
+            if not scientific_context("", context.active_capability, context.enabled_tools or []):
+                names.extend(
+                    name
+                    for name in SCIENTIFIC_TOOL_NAMES
+                    if builtin_whitelist is None or name in builtin_whitelist
+                )
+        from deeptutor.capabilities import all_loop_capabilities
+
+        for cap in all_loop_capabilities(context):
+            cap_names = [str(name) for name in getattr(cap, "deferred_tools", ()) or ()]
+            if not cap_names:
+                continue
+            offers = getattr(cap, "defers_tools", None)
+            if callable(offers) and not offers(context):
+                continue  # e.g. setup on a partner turn, where every write is refused
+            names.extend(cap_names)
+            if cap.is_active(context):
+                eager.update(cap_names)
+            guide_hook = getattr(cap, "deferred_tool_guide", None)
+            if callable(guide_hook):
+                try:
+                    guide = guide_hook(language=self.language, prompts=self._prompts)
+                except Exception:
+                    logger.warning("deferred tool guide failed for %s", cap.name, exc_info=True)
+                    guide = ""
+                if guide:
+                    for name in cap_names:
+                        guides[name] = guide
+        return LocalDeferredTools(names=tuple(dict.fromkeys(names)), eager=eager, guides=guides)
+
+    def _mount_local_deferred_tools(self, context: UnifiedContext) -> None:
+        """Add this turn's locally deferred tools to the provider tool view."""
+        from deeptutor.capabilities.disclosure import set_deferral_available
+
+        self._local_deferred_names: set[str] = set()
+        self._eager_guides: list[str] = []
+        available = self._deferral_allowed(context)
+        # ``is_active`` has already been asked by now — ``_tool_scope`` and
+        # ``_deferral_allowed`` both check for an exclusive capability — so an
+        # unset flag briefly reads as "no deferral" there. That is harmless: a
+        # capability that reads this flag is additive, never exclusive, and
+        # the flag is recorded before anything that shapes the turn asks again
+        # (``_local_deferred_tools`` below, the composed tool list, the system
+        # prompt, the turn notes). It cannot be set earlier because deciding it
+        # needs the exclusive check.
+        set_deferral_available(context, available)
+        if not available:
+            return
+        local = self._local_deferred_tools(context)
+        view = self._tool_view
+        tools = [view.registry.get(name) for name in local.names]
+        tools = [tool for tool in tools if tool is not None]
+        if not tools:
+            return
+        from deeptutor.runtime.registry.deferred_tools import (
+            DeferredToolLoader,
+            render_deferred_tools_manifest,
+        )
+        from deeptutor.services.mcp import (
+            load_loaded_tools,
+            load_proxied_tools,
+            record_loaded_tools,
+        )
+
+        local_names = {tool.name for tool in tools}
+        self._local_deferred_names = local_names
+        pool = (*view.pool, *tools)
+        persisted = load_loaded_tools(context.session_id)
+        loaded = persisted | (view.loader.loaded_names if view.loader else set())
+        eager = local.eager & local_names
+        recorded_proxied = load_proxied_tools(context.session_id)
+        # An opened mode's tools are native: they join ``tools[]`` and are
+        # called directly, even if an earlier ``load_tools`` had made them
+        # reachable only through ``call_tool``. Otherwise the mode's turns
+        # would have them neither in ``tools[]`` nor in a note saying how to
+        # reach them.
+        promoted = eager & recorded_proxied
+        proxied = recorded_proxied - eager
+        # Rules for tools that reach ``tools[]`` without a ``load_tools`` call
+        # (an opened mode): delivered in this turn's user message.
+        self._eager_guides = list(
+            dict.fromkeys(
+                local.guides[name]
+                for name in sorted((eager - loaded) | promoted)
+                if name in local.guides
+            )
+        )
+        if not eager <= loaded or promoted:
+            loaded |= eager
+            # Persist now: an eagerly-opened mode's tools stay in this
+            # conversation's ``tools[]`` after the mode is left.
+            record_loaded_tools(context.session_id, persisted | eager, proxied=proxied)
+        loader = DeferredToolLoader(
+            registry=view.registry,
+            session_id=context.session_id,
+            loaded=loaded,
+            allowed={tool.name for tool in pool},
+            capability_names=local_names,
+            guides={name: text for name, text in local.guides.items() if name in local_names},
+            proxied=proxied,
+        )
+        self._tool_view = ProviderToolView(
+            registry=view.registry,
+            loader=loader,
+            pool=pool,
+            # One catalog for provider and local tools alike: rendering the
+            # whole pool keeps the snapshot a function of the pool, not of how
+            # it was assembled.
+            manifest=render_deferred_tools_manifest(list(pool), language=self.language),
+        )
+        self._deferred_loader = loader
+        self._deferred_pool = list(pool)
 
     def _tool_scope(self, context: UnifiedContext) -> ToolScope:
         """Per-turn policy inputs for the provider layer."""
@@ -724,12 +997,15 @@ class AgenticLoopPipeline:
         from deeptutor.services.rag.pipelines.pageindex.tools import build_sdk_tool_bundle
         from deeptutor.services.rag.provider_binding import resolve_bound_provider
 
+        def resolve_provider(kb: str) -> tuple[str, str, str]:
+            resource = resolve_kb(kb, require_write=False)
+            base_dir = str(resource.base_dir)
+            return resource.name, base_dir, resolve_bound_provider(base_dir, resource.name)
+
         bundles = []
         seen_providers: set[str] = set()
         for kb in self._selected_kbs(context):
-            resource = resolve_kb(kb, require_write=False)
-            base_dir = str(resource.base_dir)
-            provider = resolve_bound_provider(base_dir, resource.name)
+            name, base_dir, provider = await asyncio.to_thread(resolve_provider, kb)
             if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
                 continue
             # Cloud tools are account-wide and OSS selection already permits at
@@ -740,7 +1016,7 @@ class AgenticLoopPipeline:
                 (
                     kb,
                     await build_sdk_tool_bundle(
-                        resource.name,
+                        name,
                         base_dir,
                         provider=provider,
                     ),
@@ -790,18 +1066,57 @@ class AgenticLoopPipeline:
         is_partner = self._is_partner_turn(context)
         from deeptutor.modules.catalog import module_enabled
 
+        local_deferred = getattr(self, "_local_deferred_names", set())
+        # Tools gated on the user's *data* (a first favorite, a first saved
+        # question, a first mastery topic) stay mounted for the rest of the
+        # conversation once they appeared: the data showing up mid-session must
+        # not rewrite the cached tool list, and it never disappears again in a
+        # way the model must be shielded from. The same holds for gates read
+        # off a single turn (the message text, the attached KBs, the referenced
+        # book page): ``tools[]`` heads the provider's cache key, so a tool
+        # dropped because one message lacked the signal re-bills the whole
+        # history on that turn and on the one that brings it back.
+        sticky = self._previously_mounted_tools(context)
         scientific = False
         if module_enabled("research"):
-            from deeptutor.tools.research_tools import scientific_context
+            from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES, scientific_context
 
-            scientific = scientific_context(
-                context.user_message, context.active_capability, context.enabled_tools or []
+            # Deferred research tools reach ``tools[]`` through the session's
+            # loaded set only; the message regex no longer mounts them. Where
+            # nothing can be deferred (a whitelist without ``load_tools``), the
+            # regex still opens the gate, and it stays open for the session.
+            scientific = not set(SCIENTIFIC_TOOL_NAMES) <= local_deferred and (
+                bool(sticky & tools_gated_by("has_scientific_research"))
+                or scientific_context(
+                    context.user_message, context.active_capability, context.enabled_tools or []
+                )
             )
+        # A KB detached mid-conversation keeps rag & co. mounted; dispatch then
+        # refuses any knowledge base the turn no longer carries (see
+        # ``_augment_tool_kwargs``), so this is never a way back into it. An
+        # exclusive capability replaces the surface anyway and keeps its own
+        # KB rule (#650).
+        rag_kbs = self._coexisting_rag_kbs(context)
+        self._kb_tools_sticky_only = (
+            not rag_kbs
+            and bool(sticky & tools_gated_by("has_kb"))
+            and not self._exclusive_capability_active(context)
+        )
+
+        from deeptutor.multi_user.learning_access import current_learning_policy
+        from deeptutor.services.skill.attachment import may_hold_skill
 
         def has_book_authoring():
             from deeptutor.modules.catalog import module_enabled
 
-            if not module_enabled("books") or not context.metadata.get("book_references"):
+            if not module_enabled("books"):
+                return False
+            # The tool refuses by itself when no single page is attached
+            # (``ProposeBookEditTool.execute``), so it may outlive the turn
+            # that referenced the page.
+            if "propose_book_edit" in sticky:
+                return True
+            if not context.metadata.get("book_references"):
                 return False
             from deeptutor.book.authoring_tool import authoring_scope
 
@@ -818,30 +1133,58 @@ class AgenticLoopPipeline:
                 # Excludes KBs owned by an exclusive capability (an Obsidian vault
                 # is read via its own tools, never rag) so a pure-vault turn still
                 # doesn't mount rag, while co-selected LlamaIndex KBs do (#650).
-                has_kb=bool(self._coexisting_rag_kbs(context)),
+                has_kb=bool(rag_kbs) or self._kb_tools_sticky_only,
                 # read_source is owned by the explore_context pre-pass (it runs
                 # the investigation over attached sources), not the answer loop.
                 # Keep it off the answer surface even when sources are present.
                 has_sources=False,
                 has_book_authoring=has_book_authoring(),
-                has_memory=user_has_memory(),
-                has_notebooks=user_has_notebooks(),
+                has_calendar_plan=bool(context.session_id)
+                and callable(context.runtime.wait_for_user_reply)
+                and module_enabled("calendar"),
+                # A partner keeps its own skills, chosen in its settings, and a
+                # learning account cannot manage skills at all.
+                has_skill_attachment=not is_partner
+                and (
+                    "propose_skill_install" in sticky
+                    or any(may_hold_skill(item.filename) for item in context.attachments)
+                )
+                and current_learning_policy() is None,
+                # ``read_memory`` (80 tokens) is mounted whenever memory is
+                # on, even before there is anything to read: an empty read is a
+                # valid answer, and gating it on content meant the first
+                # ``write_memory`` of a conversation changed ``tools[]``.
+                has_memory=module_enabled("memory"),
+                has_notebooks="list_favorites" in sticky or user_has_notebooks(),
                 # A partner turn mounts the bank even when it is still empty:
                 # the tool's record action must be available to file the FIRST
                 # wrong question the learner owns up to (#1244). Product chat
                 # keeps the entries-exist gate.
-                has_question_bank=user_has_question_bank() or partner_can_record_questions(),
-                has_skills=bool(context.skills_manifest),
+                has_question_bank="question_bank" in sticky
+                or user_has_question_bank()
+                or partner_can_record_questions(),
+                has_skills="read_skill" in sticky
+                or bool(context.skills_manifest or context.active_skills_context),
                 has_deferred_tools=getattr(self, "_deferred_loader", None) is not None,
+                # Only built-in/capability tools are proxied; a loader serving
+                # provider tools alone has nothing for ``call_tool`` to reach.
+                has_proxyable_tools=bool(
+                    getattr(getattr(self, "_deferred_loader", None), "proxyable", False)
+                ),
                 has_exec=getattr(self, "_exec_enabled", False),
                 # Reaching a mastery topic is a chat-wide affordance, not part
                 # of any capability: the learner names what they are studying
                 # and gets a card that opens the real study screen. Only the
                 # atlas listing is withheld from a mastery turn, which reads
                 # its own through ``mastery_paths``.
-                has_mastery_nav=self._mastery_nav_available(context),
+                # A mastery turn mounts navigation from the start: its first
+                # turn usually creates the topic, and mounting it only then
+                # grew tools[] on the second turn (one full cache miss).
+                has_mastery_nav="mastery_sessions" in sticky
+                or bool(context.metadata.get("mastery_mode"))
+                or self._mastery_nav_available(context),
                 has_mastery_topics=(
-                    self._mastery_nav_available(context)
+                    ("mastery_topics" in sticky or self._mastery_nav_available(context))
                     and not context.metadata.get("mastery_mode")
                 ),
             ),
@@ -861,10 +1204,74 @@ class AgenticLoopPipeline:
             suppressed=_PARTNER_SUPPRESSED_TOOLS if is_partner else (),
         )
         composed = drop_unconfigured_generation_tools(composed)
+        if self._typescript_engine_requested():
+            # The TypeScript engine dispatches calls itself and does not
+            # forward ``call_tool``; it keeps loading schemas into ``tools[]``.
+            composed = [name for name in composed if name != "call_tool"]
         lookup_get = getattr(self.tool_lookup, "get", None)
         if callable(lookup_get) and lookup_get("workspace_export") is not None:
             composed.append("workspace_export")
-        return list(dict.fromkeys(composed))
+        # Locally deferred tools arrive through the loader (``attach``), never
+        # through the composed list — even when this turn would have mounted
+        # them — so their position and bytes never depend on the message.
+        return [name for name in dict.fromkeys(composed) if name not in local_deferred]
+
+    @staticmethod
+    def _typescript_engine_requested() -> bool:
+        return os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native"
+
+    def _resolve_proxied_tool_calls(
+        self, tool_calls: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], set[str]]:
+        """Point each forwardable ``call_tool`` call at the tool it names.
+
+        Returns the calls to dispatch and the ids of the rewritten ones. The
+        assistant message keeps the model's own ``call_tool`` call — only
+        dispatch sees the real name, so the tool runs with its own argument
+        checks, injected kwargs, policies and trace. A call that cannot be
+        forwarded is left alone and reaches ``CallToolTool``, which reports
+        the reason :func:`proxy_call_refusal` gives here.
+        """
+        loader = getattr(self, "_deferred_loader", None)
+        if loader is None or not any(call.get("name") == "call_tool" for call in tool_calls):
+            return tool_calls, set()
+        resolved: list[dict[str, Any]] = []
+        renamed: set[str] = set()
+        for call in tool_calls:
+            if call.get("name") != "call_tool":
+                resolved.append(call)
+                continue
+            raw = call.get("arguments") or "{}"
+            try:
+                outer = json.loads(raw) if isinstance(raw, str) else raw
+            except (TypeError, ValueError):
+                outer = None
+            outer = outer if isinstance(outer, dict) else {}
+            refusal, inner = proxy_call_refusal(loader, outer.get("name"), outer.get("arguments"))
+            if refusal is not None or inner is None:
+                resolved.append(call)
+                continue
+            target = str(outer.get("name") or "").strip()
+            resolved.append(
+                {**call, "name": target, "arguments": json.dumps(inner, ensure_ascii=False)}
+            )
+            call_id = str(call.get("id") or "")
+            if call_id:
+                # An id-less result cannot be matched back to the call; an
+                # empty id here would rename every id-less tool message.
+                renamed.add(call_id)
+        return resolved, renamed
+
+    @staticmethod
+    def _previously_mounted_tools(context: UnifiedContext) -> set[str]:
+        """Tool names the previous model turn of this conversation was offered."""
+        prior = (context.runtime.previous_model_turn or {}).get("tools") or []
+        names: set[str] = set()
+        for item in prior:
+            function = item.get("function") if isinstance(item, dict) else None
+            if isinstance(function, dict) and function.get("name"):
+                names.add(str(function["name"]))
+        return names
 
     def _mastery_nav_available(self, context: UnifiedContext) -> bool:
         """Whether this turn should be able to point at a mastery topic.
@@ -958,13 +1365,107 @@ class AgenticLoopPipeline:
                 blocks.append(extra_block)
         return blocks
 
+    def _capability_runtime_blocks(self, context: UnifiedContext) -> list[PromptBlock]:
+        """Per-capability facts that change within a session.
+
+        Collected from the optional ``runtime_snapshot`` hook and marked
+        ``runtime`` so :meth:`LoopPromptAssembler.split_for_replay` replays
+        them as append-only snapshots instead of rewriting the system prompt.
+        """
+        from dataclasses import replace
+
+        blocks: list[PromptBlock] = []
+        for cap in self._active_loop_capabilities(context):
+            hook = getattr(cap, "runtime_snapshot", None)
+            if not callable(hook):
+                continue
+            block = hook(context, language=self.language, prompts=self._prompts)
+            if block is not None and block.content.strip():
+                blocks.append(replace(block, runtime=True))
+        return blocks
+
     def _capability_pre_loop_seed(self, context: UnifiedContext) -> str:
         seeds = [
             seed.strip()
             for cap in self._active_loop_capabilities(context)
             if (seed := cap.pre_loop_seed(context))
         ]
+        seeds.extend(self._turn_disclosure_notes(context))
         return "\n\n".join(seed for seed in seeds if seed)
+
+    def _turn_disclosure_notes(self, context: UnifiedContext) -> list[str]:
+        """Per-message pointers at deferred tools, for the end of the user message.
+
+        This is where a message heuristic ends up: it costs a sentence in the
+        newest message instead of rewriting ``tools[]`` and the system prompt.
+        """
+        local_deferred = getattr(self, "_local_deferred_names", set())
+        if not local_deferred:
+            return []
+        loader = self._deferred_loader
+        loaded = loader.loaded_names if loader is not None else set()
+        notes: list[str] = list(getattr(self, "_eager_guides", []))
+        from deeptutor.modules.catalog import module_enabled
+
+        # The research module may not be installed (a minimal install ships
+        # without ``deeptutor.tools.research_tools``); then there is nothing to
+        # point at, and the setup tools alone must not pull it in.
+        if module_enabled("research"):
+            from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES, scientific_context
+
+            research = [n for n in SCIENTIFIC_TOOL_NAMES if n in local_deferred and n not in loaded]
+            if research and scientific_context(context.user_message):
+                notes.append(
+                    self._t("notices.research_tools_hint").format(
+                        tools=", ".join(f"`{name}`" for name in research)
+                    )
+                )
+        from deeptutor.capabilities import all_loop_capabilities
+
+        guides = loader.guides if loader is not None else {}
+        for cap in all_loop_capabilities(context):
+            hook = getattr(cap, "turn_note", None)
+            if not callable(hook):
+                continue
+            kwargs: dict[str, Any] = {"language": self.language, "prompts": self._prompts}
+            if _accepts_keyword(hook, "loaded_tools"):
+                kwargs["loaded_tools"] = frozenset(loaded)
+            try:
+                note = hook(context, **kwargs)
+            except Exception:
+                logger.warning("turn note failed for capability %s", cap.name, exc_info=True)
+                continue
+            if not note:
+                continue
+            # A capability that speaks up on this turn and whose tools are
+            # already loaded gets its rules repeated next to its note: the
+            # ``load_tools`` result (or opening turn) that delivered them may
+            # have been trimmed from the history while the tools stayed in
+            # ``tools[]``.
+            cap_loaded = [
+                name
+                for name in getattr(cap, "deferred_tools", ()) or ()
+                if name in loaded and name in local_deferred and name in guides
+            ]
+            for guide in dict.fromkeys(guides[name] for name in cap_loaded):
+                if guide not in notes:
+                    notes.append(guide)
+            # Repeated rules are no use if the tools cannot be reached: proxied
+            # ones are not in ``tools[]``, and the ``load_tools`` result with
+            # their definitions may be gone too.
+            proxied = sorted(
+                name
+                for name in getattr(cap, "deferred_tools", ()) or ()
+                if loader is not None and loader.proxy and name in loader.proxied_names
+            )
+            if proxied:
+                hint = self._t("notices.proxied_tools_hint").format(
+                    tools=", ".join(f"`{name}`" for name in proxied)
+                )
+                if hint and hint not in notes:
+                    notes.append(hint)
+            notes.append(note.strip())
+        return [note for note in notes if note]
 
     def _capability_skips_kb_seed(self, context: UnifiedContext) -> bool:
         """Let an active capability say this turn's message is not a query.
@@ -1391,12 +1892,20 @@ class AgenticLoopPipeline:
         if context.interaction.end_loop or context.metadata.get(END_LOOP):
             return False
 
-        workspace_export_message = await self._resolve_workspace_export(
-            context=context,
-            dispatch=dispatch,
-            reply_text=reply_text,
-            answers=answers,
-        )
+        if (dispatch.pause_payload or {}).get("tool_name") == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope, resolve_calendar_plan
+
+            resolution = await asyncio.to_thread(
+                resolve_calendar_plan,
+                plan_scope(context),
+                dispatch.tool_metadata_by_id.get(dispatch.pause_tool_call_id or "", {}),
+                reply_text,
+                answers,
+            )
+        else:
+            resolution = await self._resolve_workspace_export(
+                context=context, dispatch=dispatch, reply_text=reply_text, answers=answers
+            )
 
         body_text = _format_user_reply_body(
             reply_text,
@@ -1412,8 +1921,8 @@ class AgenticLoopPipeline:
             ),
         )
         directive = f"{body_text}\n\n{continue_directive}"
-        if workspace_export_message:
-            directive = f"{workspace_export_message}\n\n{directive}"
+        if resolution:
+            directive = f"{resolution}\n\n{directive}"
         for tm in dispatch.tool_messages:
             if tm.get("tool_call_id") == dispatch.pause_tool_call_id:
                 tm["content"] = directive
@@ -1480,6 +1989,14 @@ class AgenticLoopPipeline:
         args: dict[str, Any],
         context: UnifiedContext,
     ) -> dict[str, Any]:
+        if tool_name == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope
+
+            return {
+                **args,
+                "_plan_scope": plan_scope(context),
+                "_language": context.language or "en",
+            }
         if tool_name == "propose_book_edit":
             from deeptutor.book.authoring_tool import authoring_scope
 
@@ -1489,6 +2006,8 @@ class AgenticLoopPipeline:
                 "_source_session_id": context.session_id,
                 "_source_turn_id": str(context.metadata.get("turn_id", "")),
             }
+        if tool_name == "propose_skill_install":
+            return {**args, "_session_id": context.session_id}
         runtime_workspace = context.runtime.workspace
         if runtime_workspace is not None:
             task_dir = None
@@ -1512,10 +2031,16 @@ class AgenticLoopPipeline:
             sandbox_user_id=self._current_user_id(),
         )
         task_dir = Path(runtime_workspace.output_dir) if runtime_workspace is not None else task_dir
-        if tool_name in {"rag", "preprint"}:
+        if getattr(self, "_kb_tools_sticky_only", False) and tool_name in tools_gated_by("has_kb"):
+            # Mounted only to keep ``tools[]`` stable after the user detached
+            # every knowledge base: the tools refuse a KB outside this list.
+            kwargs["_attached_kb_names"] = []
+        if tool_name in {"rag", "preprint"} or tool_name.startswith(
+            ("pageindex_cloud_", "pageindex_oss_")
+        ):
             if tool_name == "rag":
                 kwargs.setdefault("mode", "hybrid")
-            else:
+            elif tool_name == "preprint":
                 kwargs["_research_registry"] = self.tool_lookup
             from deeptutor.services.llm.capabilities import supports_vision
 
@@ -1527,7 +2052,9 @@ class AgenticLoopPipeline:
             # written in the turn's language. Injected server-side; the tool
             # exposes no ``language`` parameter for the model to get wrong.
             kwargs["language"] = context.language or "en"
-        elif tool_name == "load_tools":
+        elif tool_name in {"load_tools", "call_tool"}:
+            # ``call_tool`` only runs when a call was not forwarded; it asks
+            # the loader why, the same way the forwarding step did.
             kwargs["_tool_loader"] = self._deferred_loader
         elif tool_name == "cron":
             # Owner routing is supplied server-side — the model never picks
@@ -1645,6 +2172,12 @@ class AgenticLoopPipeline:
     ) -> str:
         # Only traditional RAG KBs are pre-seeded. PageIndex and capability-owned
         # KBs are read with their tools inside the reasoning loop.
+        # A partner inherits every KB visible to its workspace rather than a
+        # per-turn selection, so the first three alphabetical KBs are not the
+        # sender's choice. Leave rag mounted and let the model retrieve only
+        # the subject it needs with a focused query.
+        if self._is_partner_turn(context):
+            return ""
         kbs = self._coexisting_rag_kbs(context)
         query = (context.user_message or "").strip()
         if not kbs or not query:
@@ -1803,50 +2336,43 @@ class AgenticLoopPipeline:
         messages: list[dict[str, Any]],
         stream: StreamBus,
         tool_schemas: list[dict[str, Any]] | None = None,
-    ) -> None:
-        try:
-            window = resolve_effective_context_window(
-                context_window=getattr(self.llm_config, "context_window", None),
-                model=str(self.model or ""),
-                max_tokens=getattr(self.llm_config, "max_tokens", None),
-            )
-        except Exception:
-            return
-        if not window or window <= 0:
-            return
-        budget = int(window * CONTEXT_WINDOW_GUARD_RATIO)
-        # Each message is counted once; the running total moves as tool results are snipped.
-        counts = [self._request_message_tokens(msg) for msg in messages]
-        total = sum(counts) + self._tool_schema_tokens(tool_schemas)
-        if total <= budget:
-            return
-        marker = self._tool_result_snip_marker()
-        snipped = False
-        for index, msg in enumerate(messages):
-            if msg.get("role") != "tool" or msg.get("content") == marker:
-                continue
-            msg["content"] = marker
-            snipped = True
-            after = self._request_message_tokens(msg)
-            total += after - counts[index]
-            counts[index] = after
-            if total <= budget:
-                break
-        if total > budget:
-            logger.warning(
-                "Context-window guard: request is about %d tokens against a %d-token budget "
-                "(window %d) and no tool results are left to trim; sending it as-is",
-                total,
-                budget,
-                window,
-            )
-        if snipped:
+        *,
+        output_target: int | None = None,
+        snapshots: dict[int, str] | None = None,
+        source_messages: list[dict[str, Any]] | None = None,
+        goal: str = "",
+        config: Any = None,
+        calibration: Any = None,
+        window_limit: int | None = None,
+    ) -> RequestPlan:
+        plan = plan_request(
+            messages,
+            tool_schemas,
+            config=config or self.llm_config,
+            model=(getattr(config, "model", None) or self.model or ""),
+            output_target=output_target or self.loop_max_tokens,
+            history_end=getattr(self, "_model_turn_start", 0),
+            source_messages=source_messages,
+            goal=goal,
+            snapshots=snapshots or {},
+            calibration=calibration,
+            window_limit=window_limit,
+            overflow_message=self._t(
+                "notices.context_input_too_large",
+                default="This request exceeds the model context window. Shorten the input or select a larger window.",
+            ),
+        )
+        if plan.compacted:
             await stream.progress(
                 self._t("notices.context_window_guard"),
                 source=self.event_source,
                 stage=self.event_stage,
-                metadata={"trace_kind": "warning"},
+                metadata={
+                    "trace_kind": "warning",
+                    "compaction": plan.readout()["compaction"],
+                },
             )
+        return plan
 
     def measure_context_budget(self, request: LLMRequestSnapshot) -> dict[str, Any] | None:
         """Break the turn's last real request down for the composer's chip.
@@ -1858,12 +2384,31 @@ class AgenticLoopPipeline:
         budget = build_context_budget(
             blocks=self._last_prompt_blocks,
             request=request,
-            model=str(self.model or ""),
-            context_window=getattr(self.llm_config, "context_window", None),
+            model=request.plan.model if request.plan else str(self.model or ""),
+            context_window=request.plan.window
+            if request.plan
+            else getattr(self.llm_config, "context_window", None),
             max_tokens=getattr(self.llm_config, "max_tokens", None),
             loaded_deferred_names=loaded,
             deferred_tool_count=self._unloaded_deferred_tool_count(loaded),
+            binding=getattr(self.llm_config, "binding", None),
+            base_url=str(
+                getattr(self.llm_config, "base_url", "")
+                or getattr(self.llm_config, "effective_url", "")
+                or ""
+            )
+            or None,
         )
+        if budget is not None and request.plan is not None:
+            budget.update(request.plan.readout())
+            budget["window_estimated"] = request.plan.window_source == "default"
+            if request.plan.compacted:
+                budget["task_state"] = self._t(
+                    "notices.context_compaction_stats",
+                    batches=request.plan.folded,
+                    results=request.plan.shortened,
+                    rows=request.plan.removed,
+                )
         # The composer's runtime readout shows the model; the effective
         # reasoning effort rides along when one was resolved for the turn
         # (#641) — a provider default (``None`` here) stays implicit.
@@ -1909,7 +2454,16 @@ class AgenticLoopPipeline:
     # ---- LLM client ------------------------------------------------------
 
     def _build_openai_client(self):
-        return build_openai_client(self._client_config)
+        # One client per healthy candidate when the catalog declares fallbacks;
+        # the loop advances on a pre-output failure (issue #2693 P1).
+        from deeptutor.runtime.agentic.chain_client import build_chain_client
+
+        return build_chain_client(
+            self._client_config,
+            owner_id=self._current_user_id(),
+            candidates=self._client_candidates,
+            temperature=getattr(self, "_chat_temperature", None),
+        )
 
     def _completion_kwargs(self, max_tokens: int) -> dict[str, Any]:
         return build_completion_kwargs(
@@ -1918,10 +2472,36 @@ class AgenticLoopPipeline:
             max_tokens=max_tokens,
             binding=self.binding,
             reasoning_effort=self.reasoning_effort,
+            context_window=getattr(self.llm_config, "context_window", None),
         )
 
     def _can_use_native_tool_calling(self) -> bool:
         return can_use_native_tool_calling(binding=self.binding, model=self.model)
+
+    def _use_native_tools(self, context: UnifiedContext, enabled_tools: list[str]) -> bool:
+        """Whether this turn sends native ``tools[]`` schemas.
+
+        Local OpenAI-compatible servers (vLLM, Ollama, …) are opted out of
+        native tool calling because support depends on the loaded model, so
+        an ordinary chat turn falls back to prose there. An *exclusive*
+        capability turn is different: its owned tools are the whole surface
+        (e.g. ``consult_subagent`` for a selected subagent KB), so opting out
+        silently makes the capability uncallable — the model can only emit
+        the call as text and the turn ends (issue #3888). Attempt native
+        schemas for those turns instead; a server that really cannot take
+        them rejects the request and the loop's existing schema-rejection
+        fallback retries with the text manifest / DSML parsing. A user who
+        explicitly declared ``supports_tools=False`` for the model still
+        wins outright.
+        """
+        if not enabled_tools:
+            return False
+        if self._can_use_native_tool_calling():
+            return True
+        if not self._exclusive_capability_active(context):
+            return False
+        declared = catalog_capability_override(self.binding, self.model, "supports_tools")
+        return declared is not False
 
     # ---- small helpers ---------------------------------------------------
 
@@ -1958,11 +2538,19 @@ class AgenticLoopPipeline:
 
     def _rag_kbs(self, context: UnifiedContext) -> list[str]:
         """Attached KBs served by rag; PageIndex KBs use their SDK tools."""
-        if not self._selected_kbs(context):
+        selected_kbs = self._selected_kbs(context)
+        snapshot = getattr(self, "_rag_kb_snapshot", None)
+        if snapshot is not None and snapshot[0] == selected_kbs:
+            return snapshot[1]
+        return self._classify_rag_kbs(selected_kbs)
+
+    @staticmethod
+    def _classify_rag_kbs(selected_kbs: list[str]) -> list[str]:
+        if not selected_kbs:
             return []
         from deeptutor.services.rag.pipelines.pageindex import is_pageindex_kb
 
-        return [kb for kb in self._selected_kbs(context) if not is_pageindex_kb(kb)]
+        return [kb for kb in selected_kbs if not is_pageindex_kb(kb)]
 
     def _capability_owned_kbs(self, context: UnifiedContext) -> set[str]:
         """Selected KBs consumed by an active capability's own tools (not rag).
@@ -2019,6 +2607,10 @@ class AgenticLoopPipeline:
                     "must be one of these names."
                 )
             )
+        if rag_note and self._is_partner_turn(context):
+            guidance = str(self._prompts.get("partner_rag_guidance") or "").strip()
+            if guidance:
+                rag_note += " " + guidance
         return rag_note + self._kb_manifest_system_note() + self._pageindex_system_note()
 
     async def _prepare_kb_manifests(self, context: UnifiedContext) -> None:
@@ -2138,6 +2730,8 @@ class AgenticLoopPipeline:
 
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        if key.startswith(("labels.", "notices.")):
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 value = default

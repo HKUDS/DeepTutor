@@ -21,10 +21,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 import time
 
+from deeptutor.learning.mastery import compute_mastery
 from deeptutor.learning.models import (
     KnowledgePoint,
     KnowledgeType,
     LearningProgress,
+    MasteryInteraction,
     RepetitionState,
     ReviewTask,
 )
@@ -79,17 +81,49 @@ def gate_threshold(kp_type: KnowledgeType) -> float:
     return QUANTITATIVE_GATE.get(kp_type, 0.9)
 
 
+def independent_outcomes(progress: LearningProgress, kp_id: str) -> list[float]:
+    """Chronological credit of the independent, non-voided attempts on *kp_id*.
+
+    Only this evidence can open a quantitative gate: assisted attempts and
+    targeted completions of a partial answer are practice, not proof.
+    """
+    return [
+        0.5 if attempt.result == "partial" else float(attempt.is_correct)
+        for attempt in progress.quiz_attempts
+        if attempt.knowledge_point_id == kp_id and not attempt.voided and attempt.independent
+    ]
+
+
+def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
+    """Whether independent evidence has ever cleared *kp*'s quantitative gate.
+
+    ``mastery_levels`` is the recent quality and keeps moving with every
+    attempt; the pass is a fact about evidence already given (#2458). A later
+    partial or wrong review shortens the review interval through the
+    scheduler instead of sending the learner back to re-learn the objective.
+    Voiding the attempts that earned the pass withdraws it again.
+    """
+    threshold = gate_threshold(kp.type)
+    outcomes = independent_outcomes(progress, kp.id)
+    return any(
+        compute_mastery(outcomes[:count]) >= threshold for count in range(1, len(outcomes) + 1)
+    )
+
+
 def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     """Whether ``kp`` clears its mastery gate.
 
-    * MEMORY / PROCEDURE: recency-weighted accuracy ≥ the type's threshold.
+    * MEMORY / PROCEDURE: recency-weighted accuracy ≥ the type's threshold,
+      now or at any earlier point of its independent attempt history.
     * CONCEPT / DESIGN: a recorded qualitative pass (``mastery_assess``).
     """
     if not set(kp.required_visual_tasks).issubset(visual_achievements(progress, kp.id)):
         return False
     if kp.type in QUALITATIVE_TYPES:
         return bool(progress.qualitative_mastery.get(kp.id, False))
-    return progress.mastery_levels.get(kp.id, 0.0) >= gate_threshold(kp.type)
+    return progress.mastery_levels.get(kp.id, 0.0) >= gate_threshold(kp.type) or gate_was_cleared(
+        progress, kp
+    )
 
 
 def visual_achievements(progress: LearningProgress, kp_id: str) -> list[str]:
@@ -170,7 +204,7 @@ def objective_status(progress: LearningProgress, kp: KnowledgePoint) -> str:
     """``"mastered"`` | ``"learning"`` | ``"new"`` for one knowledge point."""
     if is_mastered(progress, kp):
         return "mastered"
-    seen = any(a.knowledge_point_id == kp.id for a in progress.quiz_attempts) or (
+    seen = any(a.knowledge_point_id == kp.id and not a.voided for a in progress.quiz_attempts) or (
         kp.id in progress.qualitative_mastery
     )
     return "learning" if seen else "new"
@@ -233,6 +267,7 @@ class NextStep:
     pending_prompt: str = ""
     pending_question: PublicPendingQuestion | None = None
     session_id: str = ""
+    group_state: dict[str, str] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -253,6 +288,16 @@ class NextStep:
                 self.pending_question.to_dict() if self.pending_question is not None else None
             ),
             "session_id": self.session_id,
+            **(
+                {
+                    "active_group": {
+                        "question_id": self.pending_question.question_id,
+                        "states": self.group_state,
+                    }
+                }
+                if self.group_state and self.pending_question
+                else {}
+            ),
         }
 
 
@@ -283,6 +328,7 @@ def next_objective(
     *,
     now: float | None = None,
     pending_session_id: str = "",
+    interaction: MasteryInteraction | None = None,
 ) -> NextStep:
     """Decide the next thing to work on. Order of precedence:
 
@@ -294,12 +340,36 @@ def next_objective(
     """
     pending = progress.pending_question
     if pending is not None:
-        kp, module_id, module_name = find_knowledge_point(progress, pending.knowledge_point_id)
+        target = pending
+        group_state = None
+        if interaction and interaction.interaction_id == pending.question_id and pending.questions:
+            rows = {row["question_id"]: row for row in interaction.result.get("results", [])}
+            states = {}
+            for q in pending.questions:
+                qid = q.question_id
+                row = rows.get(qid)
+                if row and row.get("skipped"):
+                    states[qid] = "skipped"
+                elif row and row.get("final", True):
+                    states[qid] = "graded"
+                elif qid in interaction.answers and not row:
+                    states[qid] = "submitted"
+                else:
+                    states[qid] = "open"
+            for status in ("open", "submitted"):
+                candidate = next(
+                    (q for q in pending.questions if states[q.question_id] == status), None
+                )
+                if candidate:
+                    target = candidate
+                    break
+            group_state = states
+        kp, module_id, module_name = find_knowledge_point(progress, target.knowledge_point_id)
         return NextStep(
             action="answer_pending",
-            module_id=module_id or pending.module_id,
+            module_id=module_id or target.module_id,
             module_name=module_name,
-            knowledge_point_id=pending.knowledge_point_id,
+            knowledge_point_id=target.knowledge_point_id,
             knowledge_point_name=kp.name if kp else "",
             knowledge_point_type=kp.type.value if kp else "",
             status=objective_status(progress, kp) if kp else "learning",
@@ -307,7 +377,8 @@ def next_objective(
             mastery=display_mastery(progress, kp) if kp else 0.0,
             threshold=gate_threshold(kp.type) if kp else 0.0,
             reason="A posed question is awaiting the learner's answer; grade it with mastery_grade.",
-            pending_prompt=pending.prompt,
+            pending_prompt=target.prompt,
+            group_state=group_state,
             pending_question=public_pending_question(pending),
             session_id=str(pending_session_id or ""),
         )
@@ -502,24 +573,37 @@ def objective_report(
     if kp is None:
         return None
 
+    # Voided attempts stay visible for the audit trail but are excluded from
+    # every effective count: after a repair there may be no live evidence at
+    # all, and counting the voided record as a correct answer was how a
+    # fully-voided question still showed "1/1 correct" (#3226). ``result``
+    # (correct/partial/incorrect) travels to the UI so a partial answer no
+    # longer collapses into a plain incorrect red cross.
+    raw_attempts = [
+        attempt for attempt in progress.quiz_attempts if attempt.knowledge_point_id == kp_id
+    ]
     attempts = [
         {
             "question_id": attempt.question_id,
+            "result": attempt.result or ("correct" if attempt.is_correct else "incorrect"),
             "is_correct": attempt.is_correct,
             "independent": attempt.independent,
             "answer": str(attempt.user_answer or ""),
             "error_type": attempt.error_type.value if attempt.error_type else "",
             "at": attempt.timestamp,
+            "voided": attempt.voided,
+            "void_reason": attempt.void_reason,
         }
-        for attempt in progress.quiz_attempts
-        if attempt.knowledge_point_id == kp_id
+        for attempt in raw_attempts
     ]
+    effective = [a for a in attempts if not a["voided"]]
     state = progress.repetition_states.get(kp_id)
     due_at = next(
         (task.due_at for task in progress.review_queue if task.knowledge_point_id == kp_id),
         None,
     )
     moment = time.time() if now is None else now
+    deferral = progress.deferred_objectives.get(kp_id)
     return {
         "id": kp.id,
         "name": kp.name,
@@ -536,10 +620,15 @@ def objective_report(
             if kp_id in progress.learner_mastery_overrides
             else ""
         ),
+        # The note stays out of ``map_summary``, which the tutor reads.
+        # ``deferred_at`` identifies this deferral when the learner resumes it.
+        "deferred_note": deferral.note if deferral else "",
+        "deferred_at": deferral.created_at if deferral else None,
         "mastery": round(display_mastery(progress, kp), 3),
         "threshold": round(gate_threshold(kp.type), 3),
         "attempts": attempts,
-        "correct_count": sum(1 for attempt in attempts if attempt["is_correct"]),
+        "correct_count": sum(1 for attempt in effective if attempt["result"] == "correct"),
+        "attempt_count": len(effective),
         # The learner's own words, kept as the evidence behind a qualitative pass.
         "explanation": progress.feynman_explanations.get(kp_id, ""),
         "explained": progress.explained_objectives.get(kp_id),

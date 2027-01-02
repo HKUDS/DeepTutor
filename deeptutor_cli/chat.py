@@ -160,6 +160,7 @@ async def _chat_repl(state: ChatState) -> None:
                         session_id=state.session_id,
                         capability=state.capability,
                         fmt="rich",
+                        language=state.language,
                     )
                     if result is not None:
                         session, _turn = result

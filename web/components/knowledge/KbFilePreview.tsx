@@ -27,12 +27,20 @@ import {
 // `loading` keeps chunk-load suspension *inside* the preview pane. Without it,
 // the suspension bubbles up to the route-level <Suspense> wrapping the whole
 // page, so first-preview / file-type-switch flashed the entire page to a
-// spinner.
-const PreviewLoading = () => (
-  <div className="flex h-full w-full items-center justify-center bg-[var(--background)]">
-    <Loader2 className="h-4 w-4 animate-spin text-[var(--muted-foreground)]" />
-  </div>
-);
+// spinner. Matches TextPreview's own loading state, which follows it while the
+// file is read, so the two waits look like one.
+function PreviewLoading() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      className="flex h-full w-full items-center justify-center gap-2 bg-[var(--background)] text-[13px] text-[var(--foreground)]"
+    >
+      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+      <span>{t("Loading preview…")}</span>
+    </div>
+  );
+}
 
 // Reuse the chat renderers — they're pure presentation given (url, filename)
 // and don't carry chat-specific state. next/dynamic's compiler requires the
@@ -50,12 +58,20 @@ const VideoPreview = dynamic(
   () => import("@/components/chat/preview/previewers/VideoPreview"),
   { loading: PreviewLoading, ssr: false },
 );
+const AudioPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/AudioPreview"),
+  { loading: PreviewLoading, ssr: false },
+);
 const SvgPreview = dynamic(
   () => import("@/components/chat/preview/previewers/SvgPreview"),
   { loading: PreviewLoading, ssr: false },
 );
 const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
+  { loading: PreviewLoading, ssr: false },
+);
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
   { loading: PreviewLoading, ssr: false },
 );
 const TextPreview = dynamic(
@@ -159,7 +175,7 @@ export default function KbFilePreview({
                 aria-label={
                   fileListCollapsed ? t("Show file list") : t("Hide file list")
                 }
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 {fileListCollapsed ? (
                   <PanelLeftOpen size={13} strokeWidth={1.7} />
@@ -178,7 +194,7 @@ export default function KbFilePreview({
             <div className="text-[13px] font-medium text-[var(--foreground)]">
               {t("Select a file to preview")}
             </div>
-            <p className="mt-1 max-w-xs text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">
+            <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-[var(--muted-foreground)]">
               {t(
                 "Pick any document from the list on the left to view it here without leaving the knowledge base.",
               )}
@@ -238,16 +254,16 @@ export default function KbFilePreview({
           <HeaderIcon size={15} strokeWidth={1.6} className={spec.tint} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
+          <div className="truncate text-[13px] font-medium text-[var(--foreground)]">
             {source.filename}
           </div>
-          <div className="truncate text-[10.5px] uppercase tracking-wide text-[var(--muted-foreground)]">
+          <div className="truncate text-[12px] uppercase tracking-wide text-[var(--muted-foreground)]">
             {sizeLabel ? `${spec.label} · ${sizeLabel}` : spec.label}
           </div>
         </div>
 
         {metaSuffix && (
-          <div className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
+          <div className="shrink-0 text-[12px] text-[var(--muted-foreground)]">
             {metaSuffix}
           </div>
         )}
@@ -274,7 +290,7 @@ export default function KbFilePreview({
                 href={previewUrl}
                 download={source.filename}
                 aria-label={t("Download")}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 <Download size={13} strokeWidth={1.7} />
               </a>
@@ -284,7 +300,7 @@ export default function KbFilePreview({
                 type="button"
                 onClick={() => void handleCopy()}
                 aria-label={t("Copy link")}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 {copied ? (
                   <Check
@@ -340,8 +356,12 @@ export default function KbFilePreview({
           <ImagePreview url={previewUrl} filename={source.filename} />
         ) : kind === "video" ? (
           <VideoPreview url={previewUrl} filename={source.filename} />
+        ) : kind === "audio" ? (
+          <AudioPreview url={previewUrl} filename={source.filename} />
         ) : kind === "svg" ? (
           <SvgPreview url={previewUrl} filename={source.filename} />
+        ) : kind === "html" ? (
+          <HtmlPreview url={previewUrl} filename={source.filename} />
         ) : kind === "markdown" ? (
           <div className="h-full overflow-y-auto">
             <MarkdownPreview url={previewUrl} />

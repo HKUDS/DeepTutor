@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 import pytest
 
+from deeptutor.services.config import runtime_settings
 from deeptutor.services.config.model_catalog import SERVICE_NAMES
 from deeptutor.services.config.runtime_settings import (
     SETTINGS_DERIVED_ENV_KEYS,
@@ -288,12 +290,59 @@ def test_startup_ensure_creates_missing_runtime_jsons_with_defaults(
     assert set(_read_json(settings_dir / "model_catalog.json")["services"]) == set(SERVICE_NAMES)
 
 
+def test_unparseable_system_json_is_not_replaced_with_defaults(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = RuntimeSettingsService(tmp_path / "settings", process_env={})
+    system_path = service.path_for("system")
+    system_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # A hand-edited document with a trailing comma: the settings are there, but
+    # the file does not decode, so it must be kept rather than reset.
+    broken = b'{"backend_port": 9000, "cors_origins": ["https://tutor.example.com"],}'
+    system_path.write_bytes(broken)
+
+    with caplog.at_level(logging.WARNING, logger="deeptutor.services.config.runtime_settings"):
+        assert service.load_system()["backend_port"] == 8001
+        assert service.load_system()["backend_port"] == 8001
+
+    assert system_path.read_bytes() == broken
+    # One report per warning window, not one per load_system() call.
+    unreadable = [
+        record for record in caplog.records if "unreadable" in record.getMessage().lower()
+    ]
+    assert len(unreadable) == 1
+    assert str(system_path) in unreadable[0].getMessage()
+    assert "JSONDecodeError" in unreadable[0].getMessage()
+
+    # The suppression is time-based, not permanent: past the window the same
+    # document is reported again, so a log configured after the startup load
+    # still receives the warning.
+    caplog.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime_settings, "_UNREADABLE_DOCUMENT_WARNING_INTERVAL_SECONDS", 0.0)
+        with caplog.at_level(logging.WARNING, logger="deeptutor.services.config.runtime_settings"):
+            assert service.load_system()["backend_port"] == 8001
+    assert len([r for r in caplog.records if "unreadable" in r.getMessage().lower()]) == 1
+
+    # A document that decodes but is not a JSON object is kept too.
+    not_an_object = b"[1, 2, 3]"
+    system_path.write_bytes(not_an_object)
+    assert service.load_system()["backend_port"] == 8001
+    assert system_path.read_bytes() == not_an_object
+
+    # An absent document is still created from the defaults.
+    system_path.unlink()
+    assert service.load_system()["backend_port"] == 8001
+    assert _read_json(system_path)["backend_port"] == 8001
+
+
 def test_mineru_defaults_and_normalization(tmp_path: Path) -> None:
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
 
     defaults = service.load_mineru(include_process_overrides=False)
     assert defaults["mode"] == "local"
-    assert defaults["model_version"] == "pipeline"
+    assert defaults["model_version"] == "hybrid-engine"
     assert defaults["api_token"] == ""
 
     saved = service.save_mineru(
@@ -314,6 +363,14 @@ def test_mineru_defaults_and_normalization(tmp_path: Path) -> None:
     assert saved["language"] == "auto"
     assert saved["enable_formula"] is False
     assert saved["is_ocr"] is True
+    assert (
+        service.save_mineru({"mode": "local", "model_version": "vlm"})["model_version"]
+        == "vlm-engine"
+    )
+    assert (
+        service.save_mineru({"mode": "local", "model_version": "hybrid"})["model_version"]
+        == "hybrid-engine"
+    )
     # Unknown mode falls back to local.
     assert service.save_mineru({"mode": "weird"})["mode"] == "local"
 
@@ -495,6 +552,7 @@ def test_document_parsing_v1_to_v2_migration(tmp_path: Path) -> None:
     assert mineru["allow_local_model_download"] is False
     # All engines are always present after normalization.
     assert set(full["engines"]) == {
+        "paddle",
         "text_only",
         "mineru",
         "docling",
@@ -712,3 +770,46 @@ def test_compute_ws_max_size_floor_and_inflation() -> None:
     derived = compute_ws_max_size(total)
     assert derived > (total * 4) // 3
     assert derived == (total * 4) // 3 + 8 * 1024 * 1024
+
+
+def test_pipeline_patch_preserves_credentials_and_ignores_process_override(tmp_path):
+    service = RuntimeSettingsService(tmp_path, process_env={"IMA_API_KEY": "from-env"})
+    service.save_ima({"client_id": "first", "api_key": "stored"})
+    service.update_rag_pipeline("ima", {"client_id": "second"})
+    assert service.load_ima()["api_key"] == "from-env"
+    saved = service.load_ima(include_process_overrides=False)
+    assert saved["client_id"] == "second"
+    assert saved["api_key"] == "stored"
+
+
+def test_concurrent_pipeline_patches_preserve_both_fields(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    first = RuntimeSettingsService(tmp_path, process_env={})
+    second = RuntimeSettingsService(tmp_path, process_env={})
+    validating, started, release, finished = Event(), Event(), Event(), Event()
+
+    def pause(current, candidate):
+        validating.set()
+        assert release.wait(5)
+
+    def update_second():
+        started.set()
+        second.update_rag_pipeline("llamaindex", {"chunk_size": 777})
+        finished.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(first.update_rag_pipeline, "llamaindex", {"top_k": 31}, validate=pause)
+        try:
+            assert validating.wait(5)
+            two = pool.submit(update_second)
+            assert started.wait(5)
+            assert not finished.wait(0.1)
+        finally:
+            release.set()
+        one.result()
+        two.result()
+    saved = first.load_llamaindex()
+    assert saved["top_k"] == 31
+    assert saved["chunk_size"] == 777

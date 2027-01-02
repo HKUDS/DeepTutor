@@ -41,3 +41,29 @@ def test_slack_conversion_no_longer_shifts_columns() -> None:
     assert "**Name**: Alice" in out  # Alice correctly under Name, not "id1"
     assert "**Age**: 30" in out
     assert "**Name**: id1" not in out
+
+
+def test_escaped_pipe_stays_inside_cell() -> None:
+    # ``\|`` is a literal pipe in a GFM table cell, not a column separator.
+    assert split_markdown_table_row(r"| a \| b | c |") == ["a | b", "c"]
+
+
+def test_escaped_pipe_at_end_of_last_cell() -> None:
+    assert split_markdown_table_row(r"| a | b \|") == ["a", "b |"]
+
+
+def test_even_backslashes_leave_a_column_separator() -> None:
+    assert split_markdown_table_row(r"| a \\| b | c |") == ["a \\", "b", "c"]
+    assert split_markdown_table_row(r"| a | b \\|") == ["a", "b \\"]
+    assert split_markdown_table_row(r"| a | b \\||") == ["a", "b \\", ""]
+
+
+def test_odd_backslashes_keep_the_pipe_inside_the_cell() -> None:
+    assert split_markdown_table_row(r"| a \\\| b | c |") == [r"a \| b", "c"]
+
+
+def test_slack_conversion_keeps_escaped_pipe_cell() -> None:
+    table = "| Op | Meaning |\n| --- | --- |\n| `a \\|\\| b` | or |\n"
+    out = convert_markdown_table_to_labeled_rows(table)
+    assert "**Op**: `a || b`" in out
+    assert "**Meaning**: or" in out

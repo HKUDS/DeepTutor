@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -134,3 +135,48 @@ def test_assessment_requests_share_the_parser_and_retry(monkeypatch):
     monkeypatch.setattr("deeptutor.services.llm.factory.complete_with_config", complete)
     assert asyncio.run(semantic._request(_config(), "Judge", {})) == {"verdicts": []}
     assert efforts == ["max", RETRY_REASONING_EFFORT]
+
+
+def test_judge_retries_prose_with_a_verdict_reminder(monkeypatch):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    items = [
+        {"question_id": qid, "assessment_type": "qualitative", "answer": "A square."}
+        for qid in ("q1", "q2")
+    ]
+    calls = []
+
+    async def complete(*, messages, **kwargs):
+        calls.append(messages)
+        if len(calls) == 1:
+            return "A square has four equal sides."
+        return json.dumps(
+            {
+                "verdicts": [
+                    {
+                        "question_id": item["question_id"],
+                        "result": "correct",
+                        "confidence": 0.9,
+                        "feedback": "Correct.",
+                        "reference_answer": "A square.",
+                    }
+                    for item in items
+                ]
+            }
+        )
+
+    monkeypatch.setattr("deeptutor.services.llm.factory.complete_with_config", complete)
+    verdicts = asyncio.run(semantic.judge_answers(_config(), items))
+
+    assert set(verdicts) == {"q1", "q2"}
+    first, retry = calls
+    assert retry[:-1] == first
+    questions = json.loads(first[1]["content"])
+    answers = json.loads(first[-1]["content"])["answers"]
+    assert all("answer" not in question for question in questions)
+    assert [q | a for q, a in zip(questions, answers, strict=True)] == items
+    assert retry[-1]["role"] == "user"
+    assert '"verdicts"' in retry[-1]["content"]
+    assert '"question_id"' in retry[-1]["content"]
+    assert '"reference_answer"' in retry[-1]["content"]
+    assert "A square." not in retry[-1]["content"]

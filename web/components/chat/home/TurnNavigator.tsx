@@ -1,10 +1,11 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { getModeBadgeLabel } from "@/features/chat/messages";
+import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import type { ChatOutlineEntry } from "@/lib/chat-outline";
 
 /**
@@ -207,6 +208,7 @@ export function TurnNavigator({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.metaKey || event.ctrlKey) return;
+      if (isPageCovered()) return;
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       const target = event.target as HTMLElement | null;
       if (
@@ -235,7 +237,7 @@ export function TurnNavigator({
   // here would anchor to the collapsed layout and then look misplaced.
   // Clamped so the card can never hang off the ends of a long rail.
   const parkCardAt = useCallback((index: number, count: number) => {
-    const row = rowHeight(count, true);
+    const row = Math.max(24, rowHeight(count, true));
     const trackHeight = Math.min(
       count * row + TRACK_PAD_PX * 2,
       (typeof window === "undefined" ? 800 : window.innerHeight) * TRACK_MAX_VH,
@@ -253,7 +255,10 @@ export function TurnNavigator({
   // Below three questions the rail is noise: everything is one flick away.
   if (entries.length < 3) return null;
 
-  const row = rowHeight(entries.length, hot);
+  // WCAG 2.2 target size: keep the visual tick a hairline, but give every
+  // row at least a 24×24 hit box. The rail is an overlay, so this does not
+  // affect transcript height.
+  const row = Math.max(24, rowHeight(entries.length, hot));
   const hovered = hoveredKey
     ? (entries.find((entry) => entry.key === hoveredKey) ?? null)
     : null;
@@ -306,7 +311,7 @@ export function TurnNavigator({
                 onClick={() => onJump(entry.key)}
                 aria-current={isActive ? "true" : undefined}
                 aria-label={`${entry.ordinal}. ${entry.title}`}
-                className="flex shrink-0 items-center outline-none transition-[height] duration-[240ms] ease-out motion-reduce:transition-none"
+                className="flex w-6 shrink-0 items-center outline-none transition-[height] duration-[240ms] ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] motion-reduce:transition-none"
                 style={{
                   height: row,
                   transitionDelay: hot

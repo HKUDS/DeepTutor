@@ -465,6 +465,8 @@ def _validate_llm_selection_payload(
         # executes in the partner's synthetic scope, where the owner's grants
         # are no longer visible, so the check has to land here.
         return apply_allowed_llm_selection(selection)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -805,6 +807,7 @@ async def tool_options():
     to load. ``read_memory`` / ``write_memory`` are excluded: partners use the
     mandatory ``partner_read`` / ``partner_memorize`` / ``partner_search`` tools
     instead, which are always on and not owner-configurable.
+    ``propose_skill_install`` never mounts in a partner turn.
     """
     from deeptutor.agents._shared.tool_composition import admin_enabled_optional_tools
     from deeptutor.api.utils.tool_options import build_tool_options
@@ -812,7 +815,7 @@ async def tool_options():
 
     optional, mcp = _caller_tool_reach()
     options = await build_tool_options(
-        exclude_builtin={"read_memory", "write_memory"},
+        exclude_builtin={"read_memory", "write_memory", "propose_skill_install"},
         optional_tools=sorted(
             combine_whitelists(set(admin_enabled_optional_tools()), optional) or ()
         ),
@@ -1353,15 +1356,26 @@ async def get_partner_workspaces(partner_id: str):
     from deeptutor.services.partners.workspace_binding import workspace_owner
     from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
     from deeptutor.services.workspace.context import workspace_context
+    from deeptutor.services.workspace.public import public_workspace_error, public_workspace_row
 
     config = get_partner_manager().load_config(partner_id)
     if config is None:
         raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    admin = get_current_user().is_admin
     try:
         with user_context(workspace_owner(config.owner_id)), workspace_context(""):
-            return {"workspaces": get_content_workspace_service().list_workspaces()}
+            rows = get_content_workspace_service().list_workspaces()
+            return {
+                "workspaces": [
+                    public_workspace_row(row, admin=admin)
+                    for row in rows
+                    if admin or row["kind"] != "system"
+                ]
+            }
     except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400, detail=public_workspace_error(exc, admin=admin)
+        ) from exc
 
 
 @router.get("/{partner_id}/assets", dependencies=_MANAGEABLE)
@@ -1460,6 +1474,158 @@ async def get_partner_history(
         # shared store; assigned users still see only their own linked account.
         include_shared=not session_key and can_manage_partner(partner_id),
     )
+
+
+class PartnerScheduleBody(BaseModel):
+    kind: Literal["at", "every", "cron"]
+    every_seconds: int | None = None
+    at_ms: int | None = None
+    expr: str | None = None
+    tz: str | None = None
+
+
+class PartnerTaskBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    schedule: PartnerScheduleBody
+    enabled: bool | None = None
+
+
+def _partner_task_service(partner_id: str, session_key: str):
+    from deeptutor.modules.catalog import require_module
+    from deeptutor.services.cron.service import get_cron_service
+
+    require_module("calendar")
+    try:
+        validate_session_key(session_key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    page = get_partner_manager().session_store(partner_id).messages_page(session_key, limit=1)
+    if not page["total"]:
+        raise HTTPException(404, "Conversation not found.")
+    return get_cron_service()
+
+
+def _session_task(job, partner_id: str, session_key: str):
+    if (
+        job is None
+        or job.owner.key != f"partner:{partner_id}"
+        or job.owner.channel != "web"
+        or job.owner.session_key != session_key
+    ):
+        return None
+    return {
+        "id": job.id,
+        "name": job.name,
+        "message": job.message,
+        "schedule": job.schedule,
+        "enabled": job.enabled,
+        "next_run_at_ms": job.state.next_run_at_ms,
+    }
+
+
+@router.get("/{partner_id}/scheduled-tasks", dependencies=_MANAGEABLE)
+async def list_partner_tasks(partner_id: str, session_key: str):
+    service = _partner_task_service(partner_id, session_key)
+    return [
+        task
+        for job in service.list_jobs(owner_key=f"partner:{partner_id}")
+        if (task := _session_task(job, partner_id, session_key)) is not None
+    ]
+
+
+@router.post("/{partner_id}/scheduled-tasks/validate", dependencies=_MANAGEABLE)
+async def validate_partner_task(partner_id: str, session_key: str, payload: PartnerTaskBody):
+    """Check session access and schedule validity without storing or executing a job."""
+    from deeptutor.services.cron.service import CronSchedule, validate_schedule
+
+    _partner_task_service(partner_id, session_key)
+    try:
+        validate_schedule(CronSchedule(**payload.schedule.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"valid": True}
+
+
+@router.get("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def get_partner_task(partner_id: str, session_key: str, job_id: str):
+    job = _partner_task_service(partner_id, session_key).get_job(job_id)
+    return _session_task(job, partner_id, session_key)
+
+
+@router.delete("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def delete_partner_task(partner_id: str, session_key: str, job_id: str):
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.remove_web_job(job_id, owner_key=f"partner:{partner_id}", session_key=session_key)
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    return {"id": job_id}
+
+
+@router.post(
+    "/{partner_id}/scheduled-tasks/{job_id}/trigger", dependencies=_MANAGEABLE, status_code=202
+)
+async def trigger_partner_task(partner_id: str, session_key: str, job_id: str):
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.trigger_web_job(job_id, owner_key=f"partner:{partner_id}", session_key=session_key)
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": job_id}
+
+
+@router.put("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def edit_partner_task(
+    partner_id: str, session_key: str, job_id: str, payload: PartnerTaskBody
+):
+    from deeptutor.services.cron.service import CronSchedule
+
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.edit_job(
+            job_id,
+            name=payload.name,
+            message=payload.message,
+            schedule=CronSchedule(**payload.schedule.model_dump()),
+            enabled=payload.enabled,
+            owner_key=f"partner:{partner_id}",
+            session_key=session_key,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"id": job_id}
+
+
+@router.post("/{partner_id}/scheduled-tasks", dependencies=_MANAGEABLE, status_code=201)
+async def schedule_partner_task(partner_id: str, session_key: str, payload: PartnerTaskBody):
+    from deeptutor.services.cron.service import CronOwner, CronSchedule
+
+    service = _partner_task_service(partner_id, session_key)
+    owner = CronOwner(
+        kind="partner",
+        partner_id=partner_id,
+        channel="web",
+        chat_id=session_key,
+        session_key=session_key,
+    )
+    try:
+        job = service.add_job(
+            name=payload.name,
+            message=payload.message,
+            schedule=CronSchedule(**payload.schedule.model_dump()),
+            enabled=payload.enabled is not False,
+            owner=owner,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"id": job.id}
 
 
 @router.get("/{partner_id}/history/page", dependencies=_USABLE)
@@ -2068,8 +2234,8 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                 {get_task, wait_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            for t in pending:
-                t.cancel()
+            for task in pending:
+                task.cancel()
             if get_task not in done:
                 break
             if not await _safe_send(get_task.result()):
@@ -2083,14 +2249,14 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
             return_when=asyncio.FIRST_COMPLETED,
         )
         disconnected.set()
-        for t in pending:
-            t.cancel()
-        for t in done:
-            if t.exception() and not isinstance(t.exception(), WebSocketDisconnect):
+        for task in pending:
+            task.cancel()
+        for task in done:
+            if task.exception() and not isinstance(task.exception(), WebSocketDisconnect):
                 logger.exception(
                     "WebSocket task error for partner '%s'",
                     partner_id,
-                    exc_info=t.exception(),
+                    exc_info=task.exception(),
                 )
     except Exception:
         disconnected.set()

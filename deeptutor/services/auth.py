@@ -140,6 +140,13 @@ def _load_users() -> dict[str, dict]:
     return load_users(AUTH_USERNAME, AUTH_PASSWORD_HASH)
 
 
+def _load_user(username: str) -> dict[str, Any] | None:
+    """Load one account by username without copying the whole store."""
+    from deeptutor.multi_user.identity import load_user
+
+    return load_user(username, AUTH_USERNAME, AUTH_PASSWORD_HASH)
+
+
 def is_first_user() -> bool:
     """Return True when no users exist yet (first registration will become admin)."""
     return len(_load_users()) == 0
@@ -232,10 +239,10 @@ def set_avatar(username: str, avatar: str) -> bool:
 
 def get_user_info(username: str) -> dict | None:
     """Return the public info dict for a single user, or None if unknown."""
-    for item in list_users():
-        if item.get("username") == username:
-            return item
-    return None
+    from deeptutor.multi_user.identity import public_user_info
+
+    record = _load_user(username)
+    return public_user_info(username, record) if record is not None else None
 
 
 def get_learner_profile(username: str) -> dict[str, Any] | None:
@@ -268,7 +275,7 @@ def create_token(
     from jose import jwt
 
     if not user_id:
-        record = _load_users().get(username) or {}
+        record = _load_user(username) or {}
         user_id = str(record.get("id") or "")
 
     payload = {
@@ -319,10 +326,17 @@ def decode_token(token: str) -> TokenPayload | None:
         username = payload.get("sub")
         if not username:
             return None
-        user_id = str(payload.get("uid") or "")
-        if not user_id:
-            record = _load_users().get(str(username)) or {}
-            user_id = str(record.get("id") or "")
+        # A signed JWT authenticates its subject, but the stored account is
+        # authoritative for current privileges and scope. In particular, an
+        # old administrator token must stop granting admin access after a role
+        # change, and a removed account cannot be revived by reusing its name.
+        record = _load_user(str(username))
+        if not record or record.get("disabled"):
+            return None
+        user_id = str(record.get("id") or "")
+        token_user_id = str(payload.get("uid") or "")
+        if not user_id or token_user_id != user_id:
+            return None
         device_credential_id = str(payload.get("dcid") or "")
         device_session_nonce = str(payload.get("dcs") or "")
         if device_credential_id:
@@ -336,7 +350,7 @@ def decode_token(token: str) -> TokenPayload | None:
                 return None
         return TokenPayload(
             username=username,
-            role=payload.get("role", "user"),
+            role=record.get("role", "user"),
             user_id=user_id,
             device_credential_id=device_credential_id,
             device_session_nonce=device_session_nonce,
@@ -431,7 +445,7 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
         return None
 
     record = users.get(username)
-    if not record:
+    if not record or record.get("disabled"):
         return None
 
     hashed = record.get("hash", "") if isinstance(record, dict) else record

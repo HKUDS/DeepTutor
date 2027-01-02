@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import time
@@ -12,6 +13,7 @@ import uuid
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.runtime.capability_routing import route_explicit_quiz_request
+from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
@@ -19,7 +21,9 @@ from deeptutor.services.session.protocol import (
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
     NoLlmAccess,
+    ResearchAttempt,
 )
+from deeptutor.services.session.quote_attachments import is_quote
 from deeptutor.services.session.thread_attribution import (
     BACKFILL_ATTEMPTED_KEY,
     parent_message_role,
@@ -41,6 +45,8 @@ from .._turn_runtime_shared import (
     _reading_material_id,
     _reading_material_revision,
     _reading_references,
+    _reading_selection_viewport,
+    _reading_viewport,
     _reading_workspace_id,
     _resolve_side_chat_context,
     _timed_media_id,
@@ -88,11 +94,45 @@ _REPLAY_SNAPSHOT_FIELDS: dict[str, str] = {
     "reading_material_revision": "readingMaterialRevision",
     "reading_workspace_id": "readingWorkspaceId",
     "timed_media_id": "timedMediaId",
+    "subagent_consult_budget": "subagentConsultBudget",
     "consult_partner_id": "consultPartnerId",
     "partner_discussion_group_id": "partnerDiscussionGroupId",
     "answer_by": "answerBy",
     "auto_route": "autoRoute",
 }
+
+
+def _restore_ordinary_chat(payload: dict[str, Any], preferences: dict[str, Any]) -> None:
+    former = preferences.get("former_mastery_path_id")
+    if not former or preferences.get("mastery_path_id"):
+        return
+    requested = _mastery_path_id(payload.get("mastery_path_id"))
+    if requested and requested != former and not payload.get("regenerate"):
+        return
+    if payload.get("capability") == "mastery_path":
+        payload["capability"] = "chat"
+    if payload.get("workspace_mode") == WORKSPACE_MODE_MASTERY:
+        payload["workspace_mode"] = ""
+    payload["mastery_path_id"] = ""
+    payload["mastery_session_mode"] = ""
+    payload.pop("mastery_answer", None)
+    payload.pop("mastery_skip", None)
+
+
+def _replay_attachment(record: dict[str, Any]) -> dict[str, Any]:
+    """Project a saved attachment onto the OutgoingAttachment fields (#1484)."""
+    attachment = {
+        key: record[key]
+        for key in ("type", "url", "base64", "filename", "mime_type", "id")
+        if key in record
+    }
+    # Upload bytes are pruned on save. Inline readers consume the quote text
+    # or answer JSON directly, so a stored file URL alone cannot replay it.
+    if not attachment.get("base64") and (is_quote(record) or is_answer(record)):
+        text = record.get("extracted_text")
+        if isinstance(text, str) and text:
+            attachment["base64"] = base64.b64encode(text.encode("utf-8")).decode("ascii")
+    return attachment
 
 
 def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +165,70 @@ def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
         if source_message_id is not None:
             preferences["tutor_source_message_id"] = source_message_id
     return preferences
+
+
+def resolve_turn_model_selection(raw_llm_selection: Any) -> dict[str, str] | None:
+    """Apply the same account grants to a chat turn and a manual summary."""
+    from deeptutor.multi_user.context import get_current_user
+
+    try:
+        llm_selection = _llm_selection_dict(raw_llm_selection)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    from deeptutor.multi_user.model_access import (
+        allowed_llm_options,
+        apply_allowed_llm_selection,
+        has_capability_access,
+    )
+
+    if llm_selection:
+        try:
+            llm_selection = apply_allowed_llm_selection(llm_selection) or {}
+        except PermissionError as exc:
+            if not has_capability_access("llm"):
+                raise NoLlmAccess() from exc
+            raise RuntimeError(str(exc)) from exc
+    else:
+        # Non-admin users MUST end up with a concrete llm_selection so we
+        # never silently fall through to the global LLM client (which is
+        # configured from admin runtime settings). Admin keeps the existing behavior
+        # (None llm_selection → default config from admin scope).
+        current_user = get_current_user()
+        if not current_user.is_admin:
+            # Single gate, shared with the frontend lock and any HTTP
+            # surface: no usable LLM grant → a clear terminal error here
+            # instead of a silent fall-through to the global client.
+            if not has_capability_access("llm"):
+                raise NoLlmAccess()
+            # Pin the same default the model picker shows, so a granted
+            # active model is used even when it is not the first grant.
+            active_default = allowed_llm_options().get("active")
+            if not active_default:
+                raise NoLlmAccess()
+            llm_selection = {
+                "profile_id": active_default.get("profile_id"),
+                "model_id": active_default.get("model_id"),
+            }
+    if llm_selection:
+        from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
+        from deeptutor.services.config import get_model_catalog_service
+        from deeptutor.services.model_selection import (
+            LLMSelection,
+            apply_llm_selection_to_catalog,
+        )
+
+        try:
+            # Personal (owner-bound) profiles live in the user's own
+            # catalog, so validating against the shared one alone would
+            # reject a Codex model the user signed in for themselves —
+            # the same merge the resolution path performs (#781).
+            apply_llm_selection_to_catalog(
+                merge_personal_llm_profiles(get_model_catalog_service().load()),
+                LLMSelection.from_payload(llm_selection),
+            )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+    return llm_selection
 
 
 class TurnRequestPreparer:
@@ -185,6 +289,7 @@ class TurnRequestPreparer:
         *,
         replace_assistant_message_id: int | str | None = None,
         persist_llm_selection_only: bool = False,
+        replay_document_texts: dict[int, str] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self._ensure_accepting_turns()
         from deeptutor.services.workspace.context import get_workspace_scope
@@ -197,7 +302,15 @@ class TurnRequestPreparer:
         payload = TurnRequest.model_validate(
             {key: value for key, value in payload.items() if key != "type"}
         ).to_payload()
+        # Extracted text belongs to the stored row, never the wire request.
+        if replay_document_texts:
+            payload["_replay_document_texts"] = replay_document_texts
         persona_explicit = "persona" in payload
+        from deeptutor.services.settings.interface_settings import get_ui_language
+
+        # Freeze display copy separately from the effective model language.
+        # A session reply-language override must not switch progress messages.
+        payload["_ui_language"] = get_ui_language(default="en")
         if not payload.get("language"):
             from deeptutor.services.settings.interface_settings import (
                 get_response_language,
@@ -223,7 +336,14 @@ class TurnRequestPreparer:
         ):
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
+        from deeptutor.modules.catalog import module_enabled
+
+        if module_enabled("mastery"):
+            from deeptutor.learning.history import resolve_mastery_history
+
+            session = (await resolve_mastery_history([session]))[0]
         preferences = session.get("preferences") or {}
+        _restore_ordinary_chat(payload, preferences)
         # A conversation-level choice wins over the account default that the
         # browser sends on every turn. Only the selector's explicit field may
         # change or clear this durable override (#1511).
@@ -363,6 +483,42 @@ class TurnRequestPreparer:
             else preferences.get("workspace_mode"),
             capability=requested_capability,
         )
+        from deeptutor.multi_user.learning_access import current_learning_policy
+
+        # A reserved submission already has a session ID on its first turn.
+        # Never opt an old conversation, a side chat or a Partner into new defaults.
+        normal_chat = (
+            requested_capability == "chat"
+            and not workspace_mode
+            and not payload.get("create_target")
+            and not preferences.get("create_target")
+            and not payload.get("selection_tutor_context")
+            and not payload.get("followup_question_context")
+            and not payload.get("note_document_id")
+            and not payload.get("mastery_path_id")
+            and not payload.get("regenerate")
+            and not payload.get("preserve_session_preferences")
+            and not is_partner_user_id(get_current_user().id)
+            and current_learning_policy() is None
+        )
+        if normal_chat:
+            from deeptutor.services.settings.chat_consult import read_defaults, resolve_consult
+            from deeptutor.services.workspace.context import workspace_context
+
+            defaults = None
+            if "capability" not in preferences and "consult_partner_id" not in preferences:
+                if not payload.get("session_id") or not await self.store.get_last_message(
+                    session["id"]
+                ):
+                    defaults = await asyncio.to_thread(read_defaults)
+            if (
+                defaults
+                or preferences.get("consult_partner_id")
+                or preferences.get("subagent_consult_budget")
+            ):
+                with workspace_context(content_workspace_id):
+                    await asyncio.to_thread(resolve_consult, payload, preferences, defaults)
+
         capability_route = route_explicit_quiz_request(
             payload.get("content"),
             requested_capability,
@@ -493,6 +649,15 @@ class TurnRequestPreparer:
         raw_mastery_mode = payload.get("mastery_session_mode") or preferences.get(
             "mastery_session_mode"
         )
+        if workspace_mode == WORKSPACE_MODE_MASTERY and preferences.get("mastery_module_check_id"):
+            from deeptutor.learning.module_checks import session_has_open_check
+            from deeptutor.learning.storage import LearningStore
+
+            # A conversation reserved for an open module check retains its
+            # review mode, even when an older client submits a stale mode
+            # preference. Once the check has ended the learner may change it.
+            if await asyncio.to_thread(session_has_open_check, LearningStore(), session["id"]):
+                raw_mastery_mode = "review"
         # ``enforced_mode`` rather than ``normalize_mode``: a conversation that
         # never recorded a mode must stay unrecorded all the way down to the
         # tools, which read the absence as "enforce nothing".
@@ -514,10 +679,36 @@ class TurnRequestPreparer:
         # explicit ``persona`` key in the payload — including an empty string,
         # which means "Default" / no persona — wins and is persisted below.
         # A course default is filled above only when that key was absent; with
-        # neither, the session's stored preference survives reloads.
-        persona_pref = str(
-            (payload.get("persona") if "persona" in payload else preferences.get("persona")) or ""
-        ).strip()
+        # neither, the session's stored preference survives reloads. A chat
+        # with no recorded choice at all is a new chat, so it starts with the
+        # account default persona (#3623) — resolved once and persisted
+        # below, so changing the default later cannot flip this
+        # conversation's voice, and a default deleted since it was saved
+        # falls back to Default instead of persisting a dangling name.
+        # Authoring a persona (create mode) and partner conversations are
+        # not chats with one, so they never inherit the default.
+        persona_default_resolved = False
+        if "persona" in payload:
+            persona_pref = str(payload.get("persona") or "").strip()
+        elif "persona" in preferences:
+            persona_pref = str(preferences.get("persona") or "").strip()
+        elif payload.get("create_target") or preferences.get("create_target"):
+            persona_pref = ""
+        elif is_partner_user_id(get_current_user().id):
+            persona_pref = ""
+        else:
+            from deeptutor.services.settings.interface_settings import (
+                get_default_persona,
+            )
+
+            candidate = get_default_persona()
+            if candidate:
+                from deeptutor.services.persona import visible_persona_exists
+
+                persona_pref = candidate if visible_persona_exists(candidate) else ""
+            else:
+                persona_pref = ""
+            persona_default_resolved = True
         payload = {**payload, "persona": persona_pref}
         # Which skills and MCP servers this conversation narrowed itself to,
         # resolved the same way as persona and the KB scope: an explicit key in
@@ -534,64 +725,8 @@ class TurnRequestPreparer:
         raw_llm_selection = payload.get("llm_selection")
         if raw_llm_selection is None:
             raw_llm_selection = preferences.get("llm_selection")
-        try:
-            llm_selection = _llm_selection_dict(raw_llm_selection)
-        except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
-        from deeptutor.multi_user.model_access import (
-            apply_allowed_llm_selection,
-            has_capability_access,
-            redacted_model_access,
-        )
-
-        if llm_selection:
-            try:
-                llm_selection = apply_allowed_llm_selection(llm_selection) or {}
-            except PermissionError as exc:
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess() from exc
-                raise RuntimeError(str(exc)) from exc
-        else:
-            # Non-admin users MUST end up with a concrete llm_selection so we
-            # never silently fall through to the global LLM client (which is
-            # configured from admin runtime settings). Admin keeps the existing behavior
-            # (None llm_selection → default config from admin scope).
-            current_user = get_current_user()
-            if not current_user.is_admin:
-                # Single gate, shared with the frontend lock and any HTTP
-                # surface: no usable LLM grant → a clear terminal error here
-                # instead of a silent fall-through to the global client.
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess()
-                # Pin the first granted-and-available model as the selection.
-                assigned_llms = [
-                    item
-                    for item in redacted_model_access(current_user.id).get("llm", [])
-                    if item.get("available")
-                ]
-                llm_selection = {
-                    "profile_id": assigned_llms[0].get("profile_id"),
-                    "model_id": assigned_llms[0].get("model_id"),
-                }
-        if llm_selection:
-            from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
-            from deeptutor.services.config import get_model_catalog_service
-            from deeptutor.services.model_selection import (
-                LLMSelection,
-                apply_llm_selection_to_catalog,
-            )
-
-            try:
-                # Personal (owner-bound) profiles live in the user's own
-                # catalog, so validating against the shared one alone would
-                # reject a Codex model the user signed in for themselves —
-                # the same merge the resolution path performs (#781).
-                apply_llm_selection_to_catalog(
-                    merge_personal_llm_profiles(get_model_catalog_service().load()),
-                    LLMSelection.from_payload(llm_selection),
-                )
-            except ValueError as exc:
-                raise RuntimeError(str(exc)) from exc
+        # Validating a selected model can wait on the catalog's settings lock.
+        llm_selection = await asyncio.to_thread(resolve_turn_model_selection, raw_llm_selection)
         # If the caller didn't pin a per-turn tool list (e.g. non-web
         # channels or the new web UI which sources tools from
         # /settings/tools), back-fill from the user's saved toggleable-tool
@@ -651,6 +786,16 @@ class TurnRequestPreparer:
             # The client restates it every turn, so the last one is current.
             "answer_by": str(payload.get("answer_by") or ""),
         }
+        if normal_chat:
+            keep_partner = (
+                not isinstance(resource_reuse, dict) or resource_reuse.get("partner") is not False
+            )
+            if payload.get("consult_partner_id") or preferences.get("consult_partner_id"):
+                preference_update["consult_partner_id"] = (
+                    (payload.get("consult_partner_id") or "") if keep_partner else ""
+                )
+            if payload.get("subagent_consult_budget") is not None:
+                preference_update["subagent_consult_budget"] = payload["subagent_consult_budget"]
         if payload.get("capability_once"):
             # One turn in another mode; the conversation keeps its own.
             preference_update.pop("capability")
@@ -663,6 +808,12 @@ class TurnRequestPreparer:
         # non-empty legacy capability is persisted as part of migration.
         if workspace_mode_explicit or workspace_mode:
             preference_update["workspace_mode"] = workspace_mode
+
+        if preferences.get("former_mastery_path_id") and not mastery_path_id:
+            preference_update.update(
+                former_mastery_path_id=preferences["former_mastery_path_id"],
+                mastery_session_mode="",
+            )
 
         if payload.get("note_document_id"):
             preference_update["note_document_id"] = payload["note_document_id"]
@@ -761,8 +912,9 @@ class TurnRequestPreparer:
                 )
         if llm_selection:
             preference_update["llm_selection"] = llm_selection
-        if persona_explicit:
-            # Persist explicit set AND explicit clear ("" = back to Default).
+        if persona_explicit or persona_default_resolved:
+            # Persist explicit set AND explicit clear ("" = back to Default),
+            # and freeze a default-resolved new chat's persona the same way.
             preference_update["persona"] = persona_pref
         if "create_target" in payload:
             # Same explicit-set-and-explicit-clear shape as persona: the web
@@ -814,6 +966,7 @@ class TurnRequestPreparer:
             )
             if lease is None:
                 raise ActiveTurnConflict("Session already has an active or recovering turn")
+        row_write: asyncio.Task[dict[str, Any]] | None = None
         try:
             if not payload.get("preserve_session_preferences"):
                 await self.store.update_session_preferences(session["id"], preference_update)
@@ -829,17 +982,19 @@ class TurnRequestPreparer:
             submission_kwargs = {}
             if (
                 payload.get("client_submission_id")
-                and payload.get("persist_user_message", True)
                 and not payload.get("regenerate")
                 and callable(getattr(self.store, "reserve_submission", None))
             ):
                 submission_kwargs["submission_id"] = payload["client_submission_id"]
+                research_attempt = ResearchAttempt.from_payload(payload)
+                if research_attempt is not None:
+                    submission_kwargs["research_attempt"] = research_attempt
             if lease is None:
-                turn = await self.store.create_turn(
+                creation = self.store.create_turn(
                     session["id"], capability=capability, **submission_kwargs
                 )
             else:
-                turn = await self.store.begin_turn(
+                creation = self.store.begin_turn(
                     session["id"],
                     capability=capability,
                     turn_id=lease.turn_id,
@@ -847,10 +1002,41 @@ class TurnRequestPreparer:
                     fencing_token=lease.fencing_token,
                     **submission_kwargs,
                 )
-        except Exception:
-            if lease is not None and self.coordinator is not None:
-                with contextlib.suppress(Exception):
-                    await self.coordinator.release_turn(lease)
+            # A cancelled await can lose a committed SQLite write's receipt.
+            # Keep the operation until we know which row, if any, we own.
+            row_write = asyncio.create_task(creation)
+            turn = await asyncio.shield(row_write)
+        except (Exception, asyncio.CancelledError) as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError)
+
+            async def settle_admission() -> None:
+                try:
+                    if cancelled and row_write is not None:
+                        abandoned = await row_write
+                        if not abandoned.get(SUBMISSION_REPLAY_FIELD):
+                            await self.store.transition_turn(
+                                abandoned["id"],
+                                "cancelled",
+                                expected_status="running",
+                                fencing_token=lease.fencing_token if lease is not None else None,
+                                error="Turn cancelled during admission",
+                            )
+                finally:
+                    if lease is not None and self.coordinator is not None:
+                        await self.coordinator.release_turn(lease)
+
+            # Retain ownership until durable cleanup finishes, even if shutdown
+            # cancels this waiter again during a browser disconnect.
+            cleanup = asyncio.create_task(settle_admission())
+            try:
+                while not cleanup.done():
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        continue
+                cleanup.result()
+            except Exception:
+                logger.exception("Failed to settle turn admission after interruption")
             raise
         if turn.pop(SUBMISSION_REPLAY_FIELD, False):
             if lease is not None and self.coordinator is not None:
@@ -875,6 +1061,7 @@ class TurnRequestPreparer:
             capability=capability,
             payload=dict(payload),
             lease=lease,
+            replace_assistant_message_id=replace_assistant_message_id,
         )
         # Publish an ownership marker before trying to recover another path
         # lease. Two start_turn calls can otherwise interleave after the first
@@ -969,14 +1156,6 @@ class TurnRequestPreparer:
                     metadata=session_metadata,
                 ),
             )
-            # Regenerate must remove the old answer before the new task reads
-            # conversation history. Do it only after the new turn has passed
-            # admission (including workspace, capability, and model access),
-            # while no execution task has been scheduled yet. A rejected replay
-            # must leave the original assistant row and its id intact.
-            if replace_assistant_message_id is not None:
-                if not await self.store.delete_message(replace_assistant_message_id):
-                    raise RuntimeError("Unable to replace the previous assistant message")
             async with self._lock:
                 from deeptutor.services.workspace.activity import acquire_activity
 
@@ -1018,10 +1197,9 @@ class TurnRequestPreparer:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Re-run the prior user message in ``session_id``.
 
-        Deletes the trailing assistant message (if any), then dispatches a new
-        turn with ``persist_user_message=False`` and ``regenerate=True`` so
-        the runtime knows not to duplicate the user row or refresh long-term
-        memory a second time. The original user message stays in place.
+        Reuses the saved user row and replaces the trailing assistant message
+        when the regenerated answer is persisted. The runtime skips long-term
+        memory refresh for the repeated question.
 
         ``overrides.replay_snapshot`` opts into restoring the saved per-turn
         request for a persisted failed-turn Resend. Without it, Regenerate
@@ -1089,12 +1267,30 @@ class TurnRequestPreparer:
             if overrides.get("mcp") is not None
             else preferences.get("mcp") or []
         )
-        language = str(overrides.get("language") or preferences.get("language") or "en")
+        from deeptutor.services.settings.interface_settings import get_response_language
 
-        config: dict[str, Any] = dict(overrides.get("config") or {})
-        consultation_fields = {}
+        # ``preferences.language`` is the last turn's effective language, not
+        # a durable choice. Resolve Auto from today's account setting; the
+        # explicit conversation selector is applied by start_turn as usual.
+        language = str(overrides.get("language") or get_response_language(default="en"))
+
         snapshot_config = snapshot.get("config") or {}
+        config: dict[str, Any] = dict(overrides.get("config") or {})
+        if (
+            capability == "deep_question"
+            and snapshot_config.get("mode") == "mimic"
+            and "config" not in overrides
+        ):
+            # The paper and question limit belong to this user message, even
+            # when Regenerate uses today's session preferences for other fields.
+            config = {
+                key: snapshot_config[key]
+                for key in ("mode", "paper_path", "max_questions")
+                if key in snapshot_config
+            }
+        consultation_fields = {}
         for field, snapshot_key in (
+            ("subagent_consult_budget", "subagentConsultBudget"),
             ("consult_partner_id", "consultPartnerId"),
             ("partner_discussion_group_id", "partnerDiscussionGroupId"),
             ("answer_by", "answerBy"),
@@ -1122,6 +1318,9 @@ class TurnRequestPreparer:
             capability=capability,
         )
 
+        saved_attachments = [
+            att for att in (last_user.get("attachments") or []) if isinstance(att, dict)
+        ]
         payload: dict[str, Any] = {
             "session_id": session_id,
             "capability": capability,
@@ -1136,21 +1335,7 @@ class TurnRequestPreparer:
             "skills": skills,
             "mcp": mcp,
             "language": language,
-            "attachments": [
-                {
-                    key: att.get(key)
-                    for key in ("type", "url", "base64", "filename", "mime_type", "id")
-                    if isinstance(att, dict) and key in att
-                }
-                for att in (last_user.get("attachments") or [])
-                if isinstance(att, dict)
-            ],
-            # The persisted message-row attachments carry upload-time extras
-            # (``id``, ``extracted_text``, ``extracted_chars``) that the wire
-            # contract ``OutgoingAttachment`` forbids; project to the allowed
-            # fields so start_turn's TurnRequest validation passes on retry
-            # (#1484 — otherwise the WS closed with no terminal event and the
-            # UI hung on "Thinking..." forever).
+            "attachments": [_replay_attachment(att) for att in saved_attachments],
             "notebook_references": list(
                 overrides.get("notebook_references")
                 if overrides.get("notebook_references") is not None
@@ -1167,6 +1352,11 @@ class TurnRequestPreparer:
                 else snapshot.get("partnerGroupReferences")
                 or preferences.get("partner_group_references")
                 or []
+            ),
+            "question_notebook_references": (
+                overrides.get("question_notebook_references")
+                if overrides.get("question_notebook_references") is not None
+                else snapshot.get("questionNotebookReferences") or []
             ),
             "book_references": list(
                 overrides.get("book_references")
@@ -1243,9 +1433,13 @@ class TurnRequestPreparer:
             payload["superseded_turn_id"] = previous_turn_id
         if llm_selection:
             payload["llm_selection"] = llm_selection
+        if "reply_language_override" in overrides:
+            payload["reply_language_override"] = overrides["reply_language_override"]
 
         if replay_snapshot:
             payload["preserve_session_preferences"] = True
+            if snapshot.get("selectBranchOnSuccess") is True:
+                payload["select_branch_on_success"] = True
             # The ordinary Regenerate path intentionally uses current session
             # preferences for many fields. Resend instead repeats the failed
             # message's saved request. Keys absent from an older snapshot keep
@@ -1256,6 +1450,17 @@ class TurnRequestPreparer:
                     payload[field] = overrides[field]
                 elif snapshot_key in snapshot:
                     payload[field] = snapshot[snapshot_key]
+
+        if "reading_viewport" in overrides:
+            payload["reading_viewport"] = _reading_viewport(overrides["reading_viewport"])
+        elif (
+            payload.get("reading_material_id")
+            and payload["reading_material_id"] == snapshot.get("readingMaterialId")
+            and payload.get("reading_material_revision") == snapshot.get("readingMaterialRevision")
+        ):
+            viewport = _reading_selection_viewport(snapshot)
+            if viewport:
+                payload["reading_viewport"] = viewport
 
         # Validate the complete replay request before removing the answer it
         # supersedes. A malformed stored snapshot or override must leave the
@@ -1269,10 +1474,20 @@ class TurnRequestPreparer:
         # A Resend runs with the model the user has selected now, so that one
         # choice is written back to the conversation. The failed turn's other
         # preferences are not (#2105).
-        if replace_assistant_message_id is None:
-            return await self.start_turn(payload, persist_llm_selection_only=replay_snapshot)
-        return await self.start_turn(
-            payload,
-            replace_assistant_message_id=replace_assistant_message_id,
-            persist_llm_selection_only=replay_snapshot,
-        )
+        options: dict[str, Any] = {"persist_llm_selection_only": replay_snapshot}
+        if replace_assistant_message_id is not None:
+            options["replace_assistant_message_id"] = replace_assistant_message_id
+        # Keep the original order even when several documents have the same name.
+        # PDFs have their own storage-backed parser; inline inputs use _replay_attachment.
+        texts = {
+            i: text
+            for i, att in enumerate(saved_attachments)
+            if att.get("type") == "file"
+            and not att.get("base64")
+            and not str(att.get("filename") or "").lower().endswith(".pdf")
+            and isinstance(text := att.get("extracted_text"), str)
+            and text
+        }
+        if texts:
+            options["replay_document_texts"] = texts
+        return await self.start_turn(payload, **options)

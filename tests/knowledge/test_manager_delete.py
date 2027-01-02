@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import stat
@@ -34,6 +35,33 @@ def test_delete_knowledge_base_removes_config_and_directory(tmp_path: Path) -> N
 
     assert not kb_dir.exists()
     assert "demo" not in _read_config(manager.config_file).get("knowledge_bases", {})
+
+
+def test_delete_rejects_active_publication_then_succeeds_without_recreating_kb(tmp_path):
+    from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    kb_dir = _create_kb(manager, "demo")
+    with VisualAssetStore(kb_dir).transaction(), ThreadPoolExecutor(max_workers=1) as executor:
+        assert executor.submit(manager.delete_knowledge_base, "demo", True).result(3) is False
+        assert kb_dir.exists()
+        assert "demo" in _read_config(manager.config_file)["knowledge_bases"]
+    assert manager.delete_knowledge_base("demo", confirm=True)
+    assert not kb_dir.exists()
+    with pytest.raises(FileNotFoundError):
+        VisualAssetStore(kb_dir).publish([])
+    assert not kb_dir.exists()
+
+
+def test_delete_rejects_running_indexer(tmp_path):
+    from deeptutor.knowledge.indexing_run import IndexingRun
+
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    kb_dir = _create_kb(manager, "demo")
+    with IndexingRun(kb_dir, []):
+        assert manager.delete_knowledge_base("demo", confirm=True) is False
+        assert kb_dir.exists()
+    assert manager.delete_knowledge_base("demo", confirm=True)
 
 
 def test_delete_knowledge_base_clears_config_when_rmtree_fails(

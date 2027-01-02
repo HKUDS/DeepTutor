@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Flashcards",
+  "summary": "Create effective flashcards with optimal formatting, spaced repetition integration, and memory science principles.",
+  "category": "academics",
+  "tags": [
+    "flashcards",
+    "spaced-repetition",
+    "active-recall",
+    "memory",
+    "anki"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785383379828,
+  "updated_at": 1785383379828,
+  "stats": {
+    "downloads": 265,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-flashcards",
+    "version": "1.0.0",
+    "sha256": "dca2d512ba80c2c8a123841cf6724d650ad2c6933901bf6c6eba86b165d1fcac",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

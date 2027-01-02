@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import load_ir
+from deeptutor.utils.process import no_window_kwargs
 
 from ._process import ProcessTreeNotSettled, cli_process
 from .formats import MINERU_SUPPORTED_FORMATS
@@ -105,6 +106,7 @@ def check_mineru_installed():
             capture_output=True,
             text=True,
             shell=False,
+            **no_window_kwargs(),
         )
         if result.returncode == 0:
             return "mineru"
@@ -119,6 +121,7 @@ def check_mineru_installed():
             capture_output=True,
             text=True,
             shell=False,
+            **no_window_kwargs(),
         )
         if result.returncode == 0:
             return "magic-pdf"
@@ -134,6 +137,7 @@ def parse_document_with_mineru_result(
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    parse_options: list[str] | None = None,
 ) -> LocalParseResult:
     """Parse with MinerU and report *why* a failure happened.
 
@@ -153,6 +157,7 @@ def parse_document_with_mineru_result(
         extra_env: Env vars merged over os.environ for the subprocess (e.g.
             MINERU_MODEL_SOURCE / HF_ENDPOINT so a lazy first-parse model
             download honors the configured source and mirror).
+        parse_options: Flags selected by the backend for this CLI version.
 
     Returns:
         LocalParseResult: Whether parsing succeeded, and why it failed.
@@ -224,6 +229,8 @@ def parse_document_with_mineru_result(
     result = LocalParseResult.failure(LocalParseReason.EXCEPTION, "parse interrupted")
     try:
         cmd = [mineru_cmd, "-p", str(source_file), "-o", str(temp_output)]
+        if parse_options:
+            cmd.extend(parse_options)
 
         print(f"🔧 Executing command: {' '.join(cmd)}")
 

@@ -25,7 +25,7 @@ class StatusI18n:
 
     Construct once at the top of ``run()`` with the prompt ``module`` (the
     owning agent package, e.g. ``"question"``), the status file ``name``, and
-    ``context.language``; then call ``t(key, default, **kwargs)`` wherever a
+    ``context.status_language``; then call ``t(key, default, **kwargs)`` wherever a
     hardcoded English string was previously emitted.
     """
 

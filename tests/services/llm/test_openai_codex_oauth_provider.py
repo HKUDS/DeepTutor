@@ -11,6 +11,8 @@ import pytest
 
 from deeptutor.services.codex_auth.constants import CODEX_RESPONSES_URL
 from deeptutor.services.codex_auth.contracts import CodexAuthError, CodexToken
+from deeptutor.services.config.runtime_settings import RuntimeSettingsService
+from deeptutor.services.llm import stream_timeout
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.provider_core import openai_codex_provider as module
 from deeptutor.services.llm.provider_core.openai_codex_provider import (
@@ -55,6 +57,42 @@ class FakeCodexService:
     async def inference_guard(self) -> AsyncIterator[None]:
         self.guard_entries += 1
         yield
+
+
+@pytest.mark.asyncio
+async def test_stream_uses_current_idle_setting_for_http_reads(monkeypatch, tmp_path) -> None:
+    settings = RuntimeSettingsService(tmp_path / "settings", process_env={})
+    monkeypatch.setattr(stream_timeout, "get_runtime_settings_service", lambda: settings)
+    monkeypatch.setattr(module, "get_codex_oauth_service", FakeCodexService)
+    async_client = httpx.AsyncClient
+    timeouts = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(
+            200,
+            text=(
+                'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+                'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+            ),
+        )
+
+    monkeypatch.setattr(
+        module.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+
+    provider = OpenAICodexProvider()
+    for idle_seconds in (300, 30):
+        settings.save_system({"llm_stream_idle_timeout_seconds": idle_seconds})
+        response = await provider.chat_stream([{"role": "user", "content": "hello"}])
+        assert response.content == "ok"
+
+    assert timeouts == [
+        {"connect": 60.0, "read": 300.0, "write": 60.0, "pool": 60.0},
+        {"connect": 60.0, "read": 30.0, "write": 60.0, "pool": 60.0},
+    ]
 
 
 @pytest.mark.asyncio
@@ -716,3 +754,56 @@ async def test_unsupported_reasoning_does_not_bypass_account_validation(
 
     assert result.finish_reason == "error"
     assert "Refresh Codex models" in result.content
+
+
+@pytest.mark.asyncio
+async def test_codex_response_carries_usage_from_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def request(*_args: Any, **kwargs: Any) -> tuple[str, list[Any], str]:
+        kwargs["on_provider_event"](
+            "usage", {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
+        )
+        return "ok", [], "stop"
+
+    monkeypatch.setattr(module, "get_codex_oauth_service", lambda: FakeCodexService())
+    monkeypatch.setattr(module, "_request_codex", request)
+
+    result = await OpenAICodexProvider().chat([{"role": "user", "content": "hi"}])
+
+    assert result.usage == {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
+
+
+@pytest.mark.asyncio
+async def test_request_codex_forwards_usage_event_from_sse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sse = (
+        'data: {"type":"response.completed","response":{"status":"completed",'
+        '"usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10}}}\n\n'
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=sse.encode(), headers={"content-type": "text/event-stream"}
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        module.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+    )
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    await module._request_codex(
+        CODEX_RESPONSES_URL,
+        {},
+        {},
+        verify=True,
+        on_provider_event=lambda kind, payload: events.append((kind, payload)),
+    )
+
+    assert events and events[0][0] == "usage"
+    assert events[0][1]["prompt_tokens"] == 7
+    assert events[0][1]["completion_tokens"] == 3

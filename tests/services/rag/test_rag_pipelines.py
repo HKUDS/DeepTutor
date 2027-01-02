@@ -295,10 +295,21 @@ async def test_smart_retrieve_aggregates_passages_with_query_hints(
 ) -> None:
     service, pipeline = fake_service
     pipeline.search_result = {"answer": "PASSAGE", "content": "PASSAGE", "provider": "x"}
+    second_completed = asyncio.Event()
+    original_search = pipeline.search
+
+    async def search_out_of_order(query, kb_name, **kwargs):
+        if query == "q1":
+            await asyncio.wait_for(second_completed.wait(), timeout=5)
+        result = await original_search(query, kb_name, **kwargs)
+        if query == "q2":
+            second_completed.set()
+        return result
 
     async def _fake_aggregate(_self, _ctx, passages):
         return "AGG:" + "|".join(passages)
 
+    monkeypatch.setattr(pipeline, "search", search_out_of_order)
     monkeypatch.setattr(SmartRetriever, "_aggregate", _fake_aggregate, raising=True)
 
     out = await service.smart_retrieve(
@@ -308,9 +319,9 @@ async def test_smart_retrieve_aggregates_passages_with_query_hints(
     )
     assert out["answer"].startswith("AGG:")
     assert out["answer"].count("PASSAGE") == 2
-    assert len(out["sources"]) == 2
     queries = [c["query"] for c in pipeline.calls if c["op"] == "search"]
-    assert queries == ["q1", "q2"]
+    assert queries == ["q2", "q1"]
+    assert [source["query"] for source in out["sources"]] == ["q1", "q2"]
 
 
 @pytest.mark.asyncio
@@ -373,3 +384,41 @@ async def test_generate_queries_strips_list_markers_not_leading_numbers(
     queries = await retriever._generate_queries("some context", 3)
 
     assert queries == ["2024 budget forecast", "5G network rollout", "climate policy"]
+
+
+@pytest.mark.asyncio
+async def test_smart_retrieve_ignores_cancelled_search_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CancelledError derives from BaseException, not Exception.
+
+    asyncio.gather(..., return_exceptions=True) can therefore return a
+    CancelledError alongside normal results; SmartRetriever must skip it
+    instead of calling .get() on it.
+    """
+
+    async def _search(*, query: str, kb_name: str) -> dict:
+        if query == "cancelled":
+            raise asyncio.CancelledError()
+        return {"content": f"passage:{query}", "query": query, "provider": "x"}
+
+    async def _fake_aggregate(_self, _ctx, passages):
+        return "AGG:" + "|".join(passages)
+
+    monkeypatch.setattr(SmartRetriever, "_aggregate", _fake_aggregate, raising=True)
+    retriever = SmartRetriever(search=_search)
+
+    out = await retriever.retrieve(context="ctx", kb_name="kb", query_hints=["ok", "cancelled"])
+    assert out == {
+        "answer": "AGG:passage:ok",
+        "sources": [{"query": "ok", "provider": "x"}],
+    }
+
+    async def _always_cancelled(**_kwargs: object) -> dict:
+        raise asyncio.CancelledError()
+
+    all_cancelled = SmartRetriever(search=_always_cancelled)
+    assert await all_cancelled.retrieve("ctx", "kb", query_hints=["q"]) == {
+        "answer": "",
+        "sources": [],
+    }

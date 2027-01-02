@@ -67,7 +67,7 @@ const DEFAULTS: Required<
  * Which knobs each backend kind actually honors — the editor renders from this
  * table instead of per-kind branches. Mirrors what the Python backend reads:
  * e.g. Claude Code / Antigravity / Grok use `permission_mode`, only Codex has its
- * sandbox family, kimi/hermes/opencode/mimo take the `auto_approve` switch.
+ * sandbox family, kimi/mcode/hermes/opencode/mimo take the `auto_approve` switch.
  */
 type KindFeatures = {
   effort: boolean;
@@ -108,7 +108,7 @@ const KIND_FEATURES: Record<string, KindFeatures> = {
     forwardImages: false,
   },
   antigravity: {
-    effort: true, // --effort low|medium|high
+    effort: true, // --effort low|medium|high|xhigh|max
     systemPrompt: true,
     permissionMode: true, // permissive modes map onto --dangerously-skip-permissions
     codexSandbox: false,
@@ -126,6 +126,15 @@ const KIND_FEATURES: Record<string, KindFeatures> = {
     autoApprove: true, // --yolo
     thinking: true, // --thinking / --no-thinking
     forwardImages: false, // no headless image input
+  },
+  mcode: {
+    effort: true, // --effort
+    systemPrompt: true, // --append-system-prompt
+    permissionMode: false,
+    codexSandbox: false,
+    autoApprove: true, // --permission full
+    thinking: false,
+    forwardImages: true, // --file
   },
   opencode: {
     effort: true, // --variant
@@ -189,7 +198,9 @@ const DISPLAY_NAMES: Record<string, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
   grok: "Grok CLI",
+  antigravity: "Antigravity CLI",
   kimi: "Kimi CLI",
+  mcode: "MiniMax Code",
   opencode: "opencode",
   mimo: "MiMo Code",
   hermes: "Hermes Agent",
@@ -205,6 +216,10 @@ const SYSTEM_PROMPT_HINT: Record<string, Lang> = {
     zh: "通过 Grok CLI 的 rules 参数传入额外教学或委派指令。",
     en: "Additional teaching or delegation instructions are passed through Grok CLI's rules option.",
   },
+  antigravity: {
+    zh: "Antigravity CLI 没有系统提示 flag——该指令会前缀在每个新会话的第一条消息上。",
+    en: "Antigravity CLI has no system-prompt flag — the instruction is prefixed to each new session's first message.",
+  },
   claude_code: {
     zh: "追加到该智能体的系统提示（--append-system-prompt）。",
     en: "Appended to the agent's system prompt (--append-system-prompt).",
@@ -212,6 +227,10 @@ const SYSTEM_PROMPT_HINT: Record<string, Lang> = {
   kimi: {
     zh: "Kimi CLI 没有系统提示 flag——该指令会前缀在每个新会话的第一条消息上。",
     en: "Kimi CLI has no system-prompt flag — the instruction is prefixed to each new session's first message.",
+  },
+  mcode: {
+    zh: "追加到该智能体的系统提示（--append-system-prompt）。",
+    en: "Appended to the agent's system prompt (--append-system-prompt).",
   },
   opencode: {
     zh: "通过服务器 API 的 system 字段注入到每个新会话。",
@@ -325,8 +344,7 @@ const APPROVALS: { value: string; label: Lang }[] = [
 
 export function SubagentSettingsEditor({ kind }: { kind: string }) {
   const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : t(l.en)), [zh, t]);
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [options, setOptions] = useState<SubagentBackendOptions | null>(null);
   const [liveConfig, setLiveConfig] = useState<SubagentBackendConfig>({
@@ -428,6 +446,21 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
     },
     [options, config.effort, save],
   );
+
+  const catalogSourceLabel = useMemo(() => {
+    switch (options?.catalog_source) {
+      case "sdk":
+        return tr({ zh: "来源：Claude Agent SDK", en: "Source: Claude Agent SDK" });
+      case "tui":
+        return tr({ zh: "来源：CLI /model 缓存", en: "Source: CLI /model cache" });
+      case "cache":
+        return tr({ zh: "来源：本地 CLI 缓存", en: "Source: local CLI cache" });
+      case "cli":
+        return tr({ zh: "来源：CLI 实时模型列表", en: "Source: live CLI model list" });
+      default:
+        return "";
+    }
+  }, [options?.catalog_source, tr]);
 
   const displayName = options?.display_name ?? DISPLAY_NAMES[kind] ?? kind;
 
@@ -532,18 +565,23 @@ export function SubagentSettingsEditor({ kind }: { kind: string }) {
                       en: "No model catalog is assumed. Enter a model supported by your Grok CLI; sync only detects the CLI again.",
                     })
                   : options.synced_at
-                    ? t("Last synced: {{when}}", {
+                    ? `${t("Last synced: {{when}}", {
                         when: formatTs(options.synced_at, i18n.language),
-                      })
-                    : isRemote
+                      })}${catalogSourceLabel ? ` · ${catalogSourceLabel}` : ""}`
+                    : options.catalog_source === "fallback"
                       ? tr({
-                          zh: "远程网关当前不提供模型枚举；可以留空使用网关默认值，或手动填写模型名。",
-                          en: "The remote gateway does not currently enumerate models here; use its default or enter a model name manually.",
+                          zh: "当前显示内置常用别名（未命中实时 SDK/缓存）；点击同步拉取当前账号可用模型。",
+                          en: "Showing built-in fallback aliases (no synced SDK/cache catalog yet); click Sync to pull your account's models.",
                         })
-                      : tr({
-                          zh: "该 CLI 无可枚举的模型接口，下方为常用别名，可自定义任意模型名。",
-                          en: "This CLI has no model-list API; below are the common aliases, and any model name is accepted.",
-                        })
+                      : isRemote
+                        ? tr({
+                            zh: "远程网关当前不提供模型枚举；可以留空使用网关默认值，或手动填写模型名。",
+                            en: "The remote gateway does not currently enumerate models here; use its default or enter a model name manually.",
+                          })
+                        : tr({
+                            zh: "该 CLI 无可枚举的模型接口，下方为常用别名，可自定义任意模型名。",
+                            en: "This CLI has no model-list API; below are the common aliases, and any model name is accepted.",
+                          })
               }
               control={
                 isRemote ? (

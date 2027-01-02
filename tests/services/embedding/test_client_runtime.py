@@ -185,6 +185,29 @@ async def test_embedding_requests_are_spaced_but_http_can_overlap(monkeypatch, m
 
 
 @pytest.mark.asyncio
+async def test_embedding_spacing_rechecks_delay_after_early_wakeup(monkeypatch):
+    # Simulate a coarse timer waking the first sleep one tick early.
+    now = 100.0
+    sleeps = []
+
+    async def early_wakeup(delay):
+        nonlocal now
+        sleeps.append(delay)
+        now += 0.015625 if len(sleeps) == 1 else delay
+
+    monkeypatch.setattr(EmbeddingClient, "_spacing_lock", None)
+    monkeypatch.setattr(EmbeddingClient, "_last_request_monotonic", now)
+    client = EmbeddingClient(_build_config("openai"))
+    client.config.batch_delay = 0.03125
+    with monkeypatch.context() as clock:
+        clock.setattr("time.monotonic", lambda: now)
+        clock.setattr(asyncio, "sleep", early_wakeup)
+        await client._wait_for_request_slot()
+    assert sleeps == [0.03125, 0.015625]
+    assert EmbeddingClient._last_request_monotonic == 100.03125
+
+
+@pytest.mark.asyncio
 async def test_cancelled_spacing_wait_releases_cross_thread_lock(monkeypatch):
     from time import monotonic
 
@@ -320,6 +343,22 @@ def test_embedding_client_rejects_ollama_root_endpoint() -> None:
 
     with pytest.raises(ValueError, match="/api/embed"):
         EmbeddingClient(cfg)
+
+
+def test_embedding_client_accepts_ollama_endpoint_behind_path_prefix() -> None:
+    cfg = EmbeddingConfig(
+        model="nomic-embed-text",
+        api_key="sk-no-key-required",
+        base_url="https://gateway.example/ollama/api",
+        effective_url="https://gateway.example/ollama/api/embed",
+        binding="ollama",
+        provider_name="ollama",
+        provider_mode="local",
+    )
+
+    client = EmbeddingClient(cfg)
+
+    assert client.adapter.base_url == "https://gateway.example/ollama/api/embed"
 
 
 def test_embedding_client_rejects_openrouter_base_endpoint() -> None:

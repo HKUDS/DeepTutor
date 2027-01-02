@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import http from 'node:http';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { localURL, externalURL, validateConfig } from '../src/config.mjs';
-import { canonicalManifest, verifyManifest, installBundle, sha256, newerRuntime, startupRuntime } from '../src/bundles.mjs';
+import { canonicalManifest, verifyManifest, installBundle, renameWithRetry, sha256, newerRuntime, startupRuntime } from '../src/bundles.mjs';
 import { runtimeLayout, systemTar } from '../src/platform.mjs';
-import { ProcessGroup, availablePort, probe, waitReady } from '../src/processes.mjs';
+import { ProcessGroup, availablePort, probe, waitReady, withinTime } from '../src/processes.mjs';
 import { SourceRuntime, stageBundledWeb } from '../src/runtime.mjs';
 
 test('only explicit loopback origins are accepted for attachment', () => {
@@ -64,6 +64,11 @@ test('boot keeps the saved core unless the app ships a newer signed one that has
   assert.deepEqual(startupRuntime({ saved, seed, publicKey }), { current: saved, upgrade: true, seedError: undefined });
   assert.equal(startupRuntime({ saved: seed, seed: saved, publicKey }).upgrade, false);
   assert.equal(startupRuntime({ saved, seed: null, publicKey }).upgrade, false);
+  const retired = generateKeyPairSync('ed25519');
+  const old = { ...saved, signature: sign(null, Buffer.from(canonicalManifest(saved)), retired.privateKey).toString('base64') };
+  assert.deepEqual(startupRuntime({ saved: old, seed, publicKey }), { replaceUntrusted: true });
+  assert.throws(() => startupRuntime({ saved: old, seed: old, publicKey }), /signature/);
+  assert.throws(() => startupRuntime({ saved: old, seed: null, publicKey }), /signature/);
   const tampered = startupRuntime({ saved, seed: { ...seed, coreVersion: '9.0.0' }, publicKey });
   assert.equal(tampered.upgrade, false);
   assert.match(tampered.seedError.message, /signature/);
@@ -72,6 +77,47 @@ test('boot keeps the saved core unless the app ships a newer signed one that has
   const interrupted = { phase: 'recovered', previous: saved, candidate: seed };
   assert.equal(startupRuntime({ saved, seed, transaction: interrupted, publicKey }).upgrade, true);
   assert.throws(() => startupRuntime({ saved: { ...saved, runtimeId: '../outside' }, seed, publicKey }));
+});
+
+test('an installed core is moved into place once a transient Windows lock is released', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    if (calls < 3) {
+      const code = calls === 1 ? 'EPERM' : 'EBUSY';
+      throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+    }
+  };
+  await renameWithRetry('staging', 'destination', { move, wait: async delay => { waits.push(delay); } });
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [100, 250]);
+});
+
+test('a rename failure that is not a sharing or access error is not retried', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    throw Object.assign(new Error('ENOENT: no such file or directory, rename'), { code: 'ENOENT' });
+  };
+  await assert.rejects(renameWithRetry('staging', 'destination', { move, wait: async delay => { waits.push(delay); } }), { code: 'ENOENT' });
+  assert.equal(calls, 1);
+  assert.deepEqual(waits, []);
+});
+
+test('a rename that stays locked fails with the last error after the retry budget', async () => {
+  const waits = [];
+  let calls = 0;
+  const move = async () => {
+    calls += 1;
+    throw Object.assign(new Error(`EPERM ${calls}`), { code: 'EPERM' });
+  };
+  await assert.rejects(renameWithRetry('staging', 'destination', {
+    move, wait: async delay => { waits.push(delay); }, delays: [1, 2],
+  }), /EPERM 3/);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [1, 2]);
 });
 
 test('occupied ports are left alone and an available port is chosen', async t => {
@@ -83,7 +129,7 @@ test('occupied ports are left alone and an available port is chosen', async t =>
   assert.equal(await probe(`http://127.0.0.1:${occupied}`), true);
 });
 
-test('a signed bundle installs from and into paths containing spaces and Chinese characters', async t => {
+test('a signed bundle installs into Unicode and relocated data directories', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'DeepTutor 安装 test '));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const source = path.join(root, 'source');
@@ -108,6 +154,39 @@ test('a signed bundle installs from and into paths containing spaces and Chinese
   const installed = await installBundle(manifestFile, path.join(root, '用户 data'), publicKey);
   assert.equal(await readFile(path.join(installed.destination, layout.python), 'utf8'), 'test runtime file');
   assert.deepEqual((await installBundle(manifestFile, path.join(root, '用户 data'), publicKey)).manifest, manifest);
+
+  const physicalRoot = path.join(root, 'relocated data');
+  const linkedRoot = path.join(root, 'linked data');
+  await mkdir(physicalRoot);
+  try {
+    await symlink(physicalRoot, linkedRoot, 'dir');
+  } catch (error) {
+    // Creating directory symlinks requires a privilege on some Windows hosts.
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    // A junction also passes on the unpatched installer, so this fallback only checks data directory relocation.
+    await symlink(physicalRoot, linkedRoot, 'junction');
+  }
+  const relocated = await installBundle(manifestFile, linkedRoot, publicKey);
+  assert.equal(await readFile(path.join(relocated.destination, layout.python), 'utf8'), 'test runtime file');
+  const installedManifest = path.join(physicalRoot, 'runtimes', manifest.runtimeId, 'installed.json');
+  assert.deepEqual(JSON.parse(await readFile(installedManifest, 'utf8')), manifest);
+});
+
+test('a failed extraction reports the tar diagnostic and cleans up staging', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'DeepTutor tar test '));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const archive = path.join(root, 'core.tar.gz');
+  await writeFile(archive, 'incomplete archive');
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const manifest = {
+    formatVersion: 1, protocolVersion: 1, platform: process.platform, arch: process.arch,
+    runtimeId: 'incomplete-core', archive: 'core.tar.gz', sha256: await sha256(archive),
+  };
+  manifest.signature = sign(null, Buffer.from(canonicalManifest(manifest)), privateKey).toString('base64');
+  const manifestFile = path.join(root, 'runtime.json');
+  await writeFile(manifestFile, JSON.stringify(manifest));
+  await assert.rejects(installBundle(manifestFile, root, publicKey), /Core extraction failed \(tar exit \d+\): \S/);
+  await assert.rejects(readFile(path.join(root, 'runtimes', 'incomplete-core.installing')), { code: 'ENOENT' });
 });
 
 test('stopping attach mode never stops the attached server', async t => {
@@ -137,6 +216,79 @@ test('readiness polling can be cancelled', async () => {
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(waitReady('http://127.0.0.1:1', { signal: controller.signal }), /abort/i);
+});
+
+test('Windows lets an owned backend finish shutdown when its control pipe closes', { skip: process.platform !== 'win32' }, async t => {
+  const group = new ProcessGroup();
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    const server = require('http').createServer((_req, res) => res.end('ok'));
+    server.listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => server.close(() => process.exit(0)));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000, alive: () => group.alive(child) });
+  await group.stop();
+  assert.equal((await child.done).code, 0);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
+test('Windows terminates an owned backend that ignores the closed control pipe', { skip: process.platform !== 'win32' }, async t => {
+  let output = '';
+  const group = new ProcessGroup(chunk => { output += chunk; });
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    require('http').createServer((_req, res) => res.end('ok')).listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => console.log('shutdown request received'));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000 });
+  await group.stop();
+  assert.match(output, /shutdown request received/);
+  assert.equal(group.alive(child), false);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
+test('a page load that never settles fails after its deadline', async () => {
+  const stuck = new Promise(() => {});
+  await assert.rejects(withinTime(stuck, 20, 'page did not load'), /page did not load/);
+  assert.equal(await withinTime(Promise.resolve('loaded'), 1000, 'unused'), 'loaded');
+  // A load that fails after the deadline has already been reported must not surface as unhandled.
+  let late;
+  const failing = new Promise((_, reject) => { late = reject; });
+  await assert.rejects(withinTime(failing, 20, 'page did not load'), /page did not load/);
+  late(new Error('ERR_FAILED'));
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test('bundled initialization and backend ignore user-site Python packages', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'Open DeepTutor test '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, 'core');
+  const webPath = path.join(root, 'web');
+  await mkdir(path.join(sourcePath, 'deeptutor_cli'), { recursive: true });
+  await writeFile(path.join(sourcePath, 'deeptutor_cli/main.py'), '');
+  await mkdir(path.join(webPath, '.next'), { recursive: true });
+  await writeFile(path.join(webPath, 'server.js'), '');
+
+  const runtime = new SourceRuntime();
+  const calls = [];
+  runtime.group.run = async (_command, args) => { calls.push(args); };
+  runtime.group.spawn = (_command, args) => {
+    calls.push(args);
+    throw new Error('stop before launching the backend');
+  };
+  await runtime.start({
+    schemaVersion: 1, mode: 'bundled', sourcePath, webPath,
+    pythonPath: process.execPath, nodePath: process.execPath, runtimeHome: path.join(root, 'data'),
+  }, path.join(root, 'cache'));
+
+  assert.deepEqual(calls.map(args => args.slice(0, 4)), [
+    ['-s', '-m', 'deeptutor_cli.main', 'init'],
+    ['-s', '-m', 'deeptutor_cli.main', 'serve'],
+  ]);
 });
 
 test('public placeholders are patched in a cache, preserving immutable bundle', async t => {

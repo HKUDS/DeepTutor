@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 
+from deeptutor.learning.grading import numeric_equivalent
+
 
 def _true_false(value: object) -> bool | None:
     text = str(value).strip().casefold()
@@ -24,6 +26,10 @@ def check_answer(entry: dict, answer: str) -> bool | None:
             return None
         return _true_false(answer) is expected_bool
     expected = str(entry.get("correct_answer") or "").strip()
+    if not options and kind in {"fill_blank", "fill_in_blank", "short_answer"}:
+        numeric = numeric_equivalent(answer, expected)
+        # Only an unambiguous numeric pair is objective; text stays self-assessed.
+        return numeric.correct if numeric.comparable and not numeric.ambiguous else None
     if (
         not options
         or not expected
@@ -31,28 +37,40 @@ def check_answer(entry: dict, answer: str) -> bool | None:
     ):
         return None
 
-    def folded(text: str) -> str:
-        return " ".join(text.strip().upper().split())
+    multi = kind in {"multi_choice", "multiple_select"}
+    labels = {key.upper(): key for key in options}
+    if len(labels) != len(options):
+        return None
 
-    def keys(value: str) -> set[str]:
+    def keys(value: str) -> set[str] | None:
+        # Practice submits keys. Resolve them globally before inspecting any
+        # option body: in {"B": "C", "C": "O"}, clicking C always means O.
+        value = " ".join(value.split())
+        label = value.upper()
+        if label in labels:
+            return {labels[label]}
+        if multi:
+            parts = [part for part in re.split(r"[,;，、；\s]+", label) if part]
+            if parts and all(part in labels for part in parts):
+                return {labels[part] for part in parts}
+            if len(label) > 1 and len(set(label)) == len(label) and set(label) <= labels.keys():
+                return {labels[part] for part in label}
+
+        # Legacy rows may contain a body or a labelled answer. Prefer the
+        # original spelling and never choose between duplicates by row order.
+        matches: set[str] = set()
+        folded: set[str] = set()
         for key, text in options.items():
-            if folded(value) in {
-                folded(key),
-                folded(text),
-                folded(f"{key}. {text}"),
-                folded(f"{key}) {text}"),
-            }:
-                return {key}
-        parts = {part.strip().upper() for part in re.split(r"[,;，；\s]+", value) if part.strip()}
-        if (
-            kind in {"multi_choice", "multiple_select"}
-            and len(parts) == 1
-            and not parts <= options.keys()
-        ):
-            parts = set(value.strip().upper())
-        return parts
+            body = " ".join(text.split())
+            forms = (body, f"{key}. {body}", f"{key}) {body}")
+            if value in forms:
+                matches.add(key)
+            if any(label == form.upper() for form in forms):
+                folded.add(key)
+        candidates = matches or folded
+        return candidates if len(candidates) <= 1 else None
 
     expected_keys, actual_keys = keys(expected), keys(answer)
-    if not expected_keys or not expected_keys <= options.keys():
-        return None  # A malformed legacy answer key must never invent a grade.
-    return bool(actual_keys) and actual_keys == expected_keys
+    if not expected_keys or actual_keys is None:
+        return None  # An ambiguous legacy answer must never invent a grade.
+    return actual_keys == expected_keys

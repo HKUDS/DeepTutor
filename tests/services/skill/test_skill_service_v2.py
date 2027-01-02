@@ -63,9 +63,26 @@ def test_manifest_excludes_always_and_marks_unavailable(tmp_path: Path) -> None:
     assert "**normal**" in manifest
     # always-skills are injected eagerly, not listed in the manifest
     assert "housekeeping" not in manifest
-    # unmet requirement is surfaced
-    assert "needs-git" in manifest
-    assert "unavailable" in manifest
+    # an unusable skill is not advertised by name — only counted, with the
+    # missing requirement, so the model does not try to read it
+    assert "needs-git" not in manifest
+    assert "1 more skill is installed but unavailable here" in manifest
+    assert "definitely-not-a-real-bin" in manifest
+
+
+def test_manifest_is_empty_when_no_skill_is_usable(tmp_path: Path) -> None:
+    root = tmp_path / "s"
+    _write_skill(root, "housekeeping", "name: housekeeping\ndescription: rules\nalways: true")
+    _write_skill(
+        root,
+        "needs-git",
+        "name: needs-git\ndescription: git stuff\nrequires:\n  bins: [definitely-not-a-real-bin]",
+    )
+    svc = SkillService(root=root, builtin_root=None)
+    # Only an always-skill and an unavailable one: nothing to call read_skill
+    # for, so no header and no count line either.
+    assert render_skills_manifest(svc.summary_entries()) == ""
+    assert render_skills_manifest([]) == ""
 
 
 def test_load_always_for_context(tmp_path: Path) -> None:

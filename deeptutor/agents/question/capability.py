@@ -18,7 +18,7 @@ from typing import Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.core.capability_protocol import TurnCapability
-from deeptutor.core.context import UnifiedContext
+from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.trace import merge_trace_metadata
 from deeptutor.i18n import StatusI18n
 from deeptutor.runtime.agentic.usage import UsageTracker
@@ -33,9 +33,8 @@ class DeepQuestionCapability(TurnCapability):
         from deeptutor.services.llm.config import get_llm_config
 
         llm_config = get_llm_config()
-        kb_name = context.knowledge_bases[0] if context.knowledge_bases else None
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "deep-question")
-        i18n = StatusI18n(self.name, context.language, module="question")
+        i18n = StatusI18n(self.name, context.status_language, module="question")
 
         overrides = context.config_overrides
         mode = str(overrides.get("mode", "custom") or "custom").strip().lower()
@@ -100,9 +99,6 @@ class DeepQuestionCapability(TurnCapability):
                 )
             return
 
-        mode = str(overrides.get("mode", "custom") or "custom").strip().lower()
-        topic = str(overrides.get("topic") or context.user_message or "").strip()
-        num_questions = int(overrides.get("num_questions", 1) or 1)
         difficulty = str(overrides.get("difficulty", "") or "")
         raw_types = overrides.get("question_types") or []
         question_types = list(raw_types) if isinstance(raw_types, list) else []
@@ -141,14 +137,13 @@ class DeepQuestionCapability(TurnCapability):
             )
             pipeline = QuestionPipeline(
                 language=context.language,
-                kb_name=kb_name,
                 enabled_tools=list(context.enabled_tools or []),
                 runtime_config=runtime_config,
             )
             await pipeline.run(
                 context=context,
                 user_message=topic,
-                num_questions=num_questions,
+                num_questions=int(overrides.get("num_questions", 1) or 1),
                 difficulty=difficulty,
                 question_types=question_types,
                 per_type_counts=per_type_counts,
@@ -165,11 +160,10 @@ class DeepQuestionCapability(TurnCapability):
         await self._run_mimic_mode(
             context=context,
             stream=stream,
-            kb_name=kb_name,
             output_dir=output_dir,
             overrides=overrides,
             history_context=history_context,
-            num_questions=num_questions,
+            num_questions=int(overrides.get("max_questions", 10) or 10),
             i18n=i18n,
         )
 
@@ -178,25 +172,13 @@ class DeepQuestionCapability(TurnCapability):
         *,
         context: UnifiedContext,
         stream: StreamBus,
-        kb_name: str | None,
-        output_dir,
+        output_dir: Path,
         overrides: dict[str, Any],
         history_context: str,
         num_questions: int,
         i18n: StatusI18n | None = None,
     ) -> None:
-        """Resolve an exam paper → templates → ``QuestionPipeline.run`` with
-        ``templates_override``. No legacy AgentCoordinator involvement.
-
-        Three input shapes:
-
-        * Uploaded PDF attachment      → write to tmpfile, parse with MinerU
-        * Server-side parsed directory → skip parsing, just extract questions
-        * ``[Attached Documents]`` in  → no paper available; fall back to
-          the user_message text          custom-mode pipeline with a
-                                         "mimic the attached source" hint
-                                         prefixed onto the user_message
-        """
+        """Use the first PDF, otherwise a parsed folder or readable document text."""
         from deeptutor.agents.question.history import load_session_quiz_history
         from deeptutor.agents.question.mimic_source import (
             parse_exam_paper_to_templates,
@@ -206,39 +188,38 @@ class DeepQuestionCapability(TurnCapability):
             build_question_runtime_config,
         )
         from deeptutor.services.config import load_config_with_main
-        from deeptutor.services.parsing.engines.mineru.config import MinerUError
 
         if i18n is None:
-            i18n = StatusI18n(self.name, context.language, module="question")
+            i18n = StatusI18n(self.name, context.status_language, module="question")
         paper_path = str(overrides.get("paper_path", "") or "").strip()
-        max_questions = int(overrides.get("max_questions", 10) or 10)
         pdf_attachment = next(
             (
                 attachment
                 for attachment in context.attachments
-                if attachment.filename.lower().endswith(".pdf")
+                if (attachment.filename or "").lower().endswith(".pdf")
                 or attachment.type == "pdf"
                 or attachment.mime_type == "application/pdf"
             ),
             None,
         )
 
-        runtime_config = build_question_runtime_config(
-            base_config=load_config_with_main("main.yaml"),
-        )
-        pipeline = QuestionPipeline(
-            language=context.language,
-            kb_name=kb_name,
-            enabled_tools=list(context.enabled_tools or []),
-            runtime_config=runtime_config,
-        )
-        quiz_history = await load_session_quiz_history(context.session_id or "")
+        user_message = context.user_message
+        templates = None
+        if pdf_attachment is not None:
+            # The choice is made by attachment order, before any I/O. A
+            # missing upload must never promote another attachment or folder.
+            try:
+                paper_bytes = await _uploaded_paper_bytes(pdf_attachment, context.session_id)
+            except (OSError, ValueError):
+                paper_bytes = None
+            if not paper_bytes:
+                raise ValueError(
+                    i18n.t(
+                        "mimic_pdf_unavailable",
+                        "The selected exam PDF could not be read. Please upload it again.",
+                    )
+                )
 
-        async def _emit_parse_notice(message: str) -> None:
-            async with stream.stage("exploring", source=self.name):
-                await stream.thinking(message, source=self.name, stage="exploring")
-
-        if pdf_attachment and pdf_attachment.base64:
             # Bridge MinerU's progress lines (emitted from the parser worker
             # thread) back onto the event loop so the trace panel streams them
             # live — model downloads and per-page parsing would otherwise look
@@ -251,101 +232,82 @@ class DeepQuestionCapability(TurnCapability):
                     loop,
                 )
 
-            try:
-                async with stream.stage("exploring", source=self.name):
-                    await stream.thinking(
-                        i18n.t(
-                            "parsing_uploaded",
-                            "Parsing uploaded exam paper and extracting templates...",
-                        ),
-                        source=self.name,
-                        stage="exploring",
+            async with stream.stage("exploring", source=self.name):
+                await stream.thinking(
+                    i18n.t(
+                        "parsing_uploaded",
+                        "Parsing uploaded exam paper and extracting templates...",
+                    ),
+                    source=self.name,
+                    stage="exploring",
+                )
+                # The parser reopens the paper by path. Windows refuses that
+                # while a delete-on-close NamedTemporaryFile still holds it,
+                # so write the file and close it before parsing.
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+                    temp_pdf = Path(temp_dir) / "paper.pdf"
+                    temp_pdf.write_bytes(paper_bytes)
+                    templates, _ = await parse_exam_paper_to_templates(
+                        temp_pdf,
+                        max_questions=num_questions,
+                        paper_mode="upload",
+                        output_dir=output_dir,
+                        progress_callback=_parse_progress,
                     )
-                    # The parser reopens the paper by path. Windows refuses that
-                    # while a delete-on-close NamedTemporaryFile still holds it,
-                    # so write the file and close it before parsing.
-                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
-                        temp_pdf = Path(temp_dir) / "paper.pdf"
-                        temp_pdf.write_bytes(base64.b64decode(pdf_attachment.base64))
-                        templates, _ = await parse_exam_paper_to_templates(
-                            temp_pdf,
-                            max_questions=max_questions,
-                            paper_mode="upload",
-                            output_dir=output_dir,
-                            progress_callback=_parse_progress,
-                        )
-            except MinerUError as exc:
-                await stream.error(str(exc), source=self.name)
-                return
-            await pipeline.run(
-                context=context,
-                user_message=context.user_message,
-                num_questions=len(templates) or num_questions,
-                difficulty="",
-                conversation_context=history_context,
-                attachments=context.attachments,
-                quiz_history=quiz_history,
-                templates_override=templates,
-                stream=stream,
-            )
-            return
-
-        if paper_path:
-            await _emit_parse_notice(
-                i18n.t(
-                    "parsing_directory",
-                    "Loading parsed exam paper and extracting templates...",
+        elif paper_path:
+            async with stream.stage("exploring", source=self.name):
+                await stream.thinking(
+                    i18n.t(
+                        "parsing_directory",
+                        "Loading parsed exam paper and extracting templates...",
+                    ),
+                    source=self.name,
+                    stage="exploring",
                 )
+            templates, _ = await parse_exam_paper_to_templates(
+                paper_path,
+                max_questions=num_questions,
+                paper_mode="parsed",
+                output_dir=output_dir,
             )
-            try:
-                templates, _ = await parse_exam_paper_to_templates(
-                    paper_path,
-                    max_questions=max_questions,
-                    paper_mode="parsed",
-                    output_dir=output_dir,
-                )
-            except MinerUError as exc:
-                await stream.error(str(exc), source=self.name)
-                return
-            await pipeline.run(
-                context=context,
-                user_message=context.user_message,
-                num_questions=len(templates) or num_questions,
-                difficulty="",
-                conversation_context=history_context,
-                attachments=context.attachments,
-                quiz_history=quiz_history,
-                templates_override=templates,
-                stream=stream,
-            )
-            return
-
-        if "[Attached Documents]" in context.user_message:
-            # No paper available — degrade to custom-mode generation but
-            # bias the pipeline toward shadowing the attached source by
-            # prefixing the user message with an explicit instruction.
-            mimic_hint = (
+        elif "[Attached Documents]" in user_message and any(
+            attachment.type == "file" and (attachment.extracted_text or "").strip()
+            for attachment in context.attachments
+        ):
+            # The chat transcript also includes skip and read-error notices.
+            # Only a successful extraction can ground the text-only path.
+            user_message = (
                 "[Mimic the attached source document as closely as possible: "
-                "style, difficulty, structure, and assessed concepts.]\n\n"
+                "style, difficulty, structure, and assessed concepts.]\n\n" + user_message
             )
-            await pipeline.run(
-                context=context,
-                user_message=mimic_hint + context.user_message,
-                num_questions=max_questions,
-                difficulty="",
-                conversation_context=history_context,
-                attachments=context.attachments,
-                quiz_history=quiz_history,
-                stream=stream,
+        else:
+            raise ValueError(
+                i18n.t(
+                    "mimic_needs_paper",
+                    "Please upload a readable document or select a parsed exam directory.",
+                )
             )
-            return
 
-        await stream.error(
-            i18n.t(
-                "mimic_needs_paper",
-                "Mimic mode requires either an uploaded PDF or a parsed exam directory.",
-            ),
-            source=self.name,
+        runtime_config = build_question_runtime_config(
+            base_config=load_config_with_main("main.yaml"),
+        )
+        pipeline = QuestionPipeline(
+            language=context.language,
+            enabled_tools=list(context.enabled_tools or []),
+            runtime_config=runtime_config,
+        )
+        quiz_history = await load_session_quiz_history(context.session_id or "")
+
+        await pipeline.run(
+            context=context,
+            user_message=user_message,
+            num_questions=len(templates) if templates is not None else num_questions,
+            difficulty="",
+            conversation_context=history_context,
+            attachments=context.attachments,
+            quiz_history=quiz_history,
+            templates_override=templates,
+            stream=stream,
         )
 
     def _build_trace_bridge(self, stream: StreamBus, i18n: StatusI18n | None = None):
@@ -466,3 +428,24 @@ class DeepQuestionCapability(TurnCapability):
                 )
 
         return _trace_bridge
+
+
+async def _uploaded_paper_bytes(attachment: Attachment, session_id: str) -> bytes | None:
+    """Read the selected exam paper inline or from its session-scoped store entry.
+
+    The turn executor keeps every upload in the attachment store and clears the
+    inline ``base64`` of each document it has extracted, so a paper sent from
+    the web composer arrives here as a stored attachment only.
+    """
+    if attachment.base64:
+        return base64.b64decode(attachment.base64)
+    if not (attachment.id and session_id):
+        return None
+    from deeptutor.services.storage import get_attachment_store
+
+    path = get_attachment_store().resolve_path(
+        session_id=session_id, attachment_id=attachment.id, filename=attachment.filename
+    )
+    if path is None:
+        return None
+    return await asyncio.to_thread(path.read_bytes)

@@ -75,6 +75,7 @@ async function server(
     response: ServerResponse,
     count: number,
   ) => void | Promise<void>,
+  rejectFirstContext = false,
 ) {
   const requests: JsonRecord[] = [];
   const s = createServer(async (request, response) => {
@@ -83,6 +84,11 @@ async function server(
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     assert.equal(request.headers.authorization, "Bearer fixture-secret");
+    if (rejectFirstContext && requests.length === 1) {
+      response.writeHead(400);
+      response.end(JSON.stringify({error:{code:"context_length_exceeded"}}));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/event-stream" });
     try {
       await handler(body, response, requests.length);
@@ -368,6 +374,16 @@ test("context projects images, snapshots and tool budgets without mutating durab
   assert.match(JSON.stringify(projected.messages), /already supplied/);
   assert.match(JSON.stringify(projected.messages), /now empty/);
   assert.ok(!JSON.stringify(projected.messages).includes("_context_snapshot"));
+  // A replayed text tool list is retracted in favour of the native schemas.
+  const toolsSeed = input("http://fixture").seed;
+  toolsSeed.history = [
+    { role: "user", content: "[Runtime context: tools]\n- `web_search`", _context_snapshot: "tools" },
+  ];
+  const retraction = new Conversation(toolsSeed).messages.at(-2);
+  assert.equal(
+    retraction?.content,
+    "[Runtime context: tools]\nTools are now provided as native function schemas; this list no longer applies.",
+  );
   seed.contextWindow = 200;
   seed.user = { role: "user", content: "x".repeat(3000) };
   seed.history = [];
@@ -1032,6 +1048,441 @@ test("forced tool choice preserves the accompanying explanation", async () => {
     );
     assert.ok(events.every((e) => e.metadata?.answer_visible !== false));
     assert.equal(round.toolCalls.length, 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("context pressure preserves the cached prefix, recent evidence and full checkpoint", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 4096;
+  seed.windowSource = "global";
+  seed.outputTokens = 1024;
+  seed.history = [
+    { role: "user", content: "stable" },
+    { role: "assistant", content: "reply" },
+  ];
+  const c = new Conversation(seed);
+  const prefix = c.project([]).messages;
+  for (const id of ["first", "last"]) {
+    c.messages.push(
+      {
+        role: "assistant",
+        content: "progress",
+        reasoning_content: "private",
+        tool_calls: [{ id, function: { name: "lookup" } }],
+      },
+      {
+        role: "tool",
+        tool_call_id: id,
+        content:
+          id === "first"
+            ? "a".repeat(6400) + " outputs/result.md " + "a".repeat(6400)
+            : "recent evidence",
+      },
+    );
+  }
+  const projected = c.project([]);
+  assert.equal(projected.snipped, true);
+  assert.deepEqual(projected.messages.slice(0, prefix.length), prefix);
+  assert.match(
+    String(projected.messages.at(-3)?.content),
+    /outputs\/result.md/,
+  );
+  assert.equal(projected.messages.at(-1)?.content, "recent evidence");
+  assert.deepEqual(c.project([]), projected);
+  assert.match(JSON.stringify(c.checkpoint()), /aaaaaa/);
+  assert.equal(c.budget().window_source, "global");
+});
+
+test("observed usage raises future estimates within a turn and constrains output", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 4096;
+  seed.outputTokens = 1500;
+  seed.user.content = "z".repeat(4200);
+  const c = new Conversation(seed);
+  c.project([]);
+  c.observe({ prompt_tokens: 2760 });
+  const result = c.project([]);
+  assert.ok(result.outputTokens < 1500 && result.outputTokens >= 256);
+  const b = c.budget();
+  assert.equal(
+    Number(b.input_tokens) +
+      Number(b.reserved_output_tokens) +
+      Number(b.safety_margin_tokens),
+    4096,
+  );
+  assert.equal(b.calibrated, true);
+});
+
+test("history eviction retains referenced image bytes and latest snapshot", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 6200;
+  const image = {
+    type: "image_url",
+    image_url: { url: "data:image/png;base64,aaa" },
+  };
+  seed.history = [
+    { role: "user", content: [image] },
+    { role: "assistant", content: "z".repeat(9000) },
+    { role: "user", content: "always retained", _context_snapshot: "fact" },
+  ];
+  seed.snapshots = { fact: "always retained" };
+  seed.user.content = [image];
+  const result = new Conversation(seed).project([]);
+  assert.deepEqual(result.messages.at(-1)?.content, [image]);
+  assert.equal(result.messages.at(-2)?.content, "always retained");
+});
+
+test("a confirmed rejection retries once with a smaller request and identical prefix", async () => {
+  const { modelRound } = await import("../src/native/model-round.js");
+  const fixture = await server((_body, response) => answer(response), true);
+  try {
+    const config = input(fixture.endpoint);
+    config.seed.user.content = "hello ".repeat(220);
+    config.seed.outputTokens = 1500;
+    config.provider.completion = { max_completion_tokens: 1500 };
+    const conversation = new Conversation(config.seed);
+    const result = await modelRound(
+      config,
+      conversation,
+      [],
+      async () => {},
+      new AbortController().signal,
+      false,
+      true,
+    );
+    assert.equal(result.text, "Fixture answer");
+    assert.equal(fixture.requests.length, 2);
+    const [first, second] = fixture.requests;
+    assert.deepEqual(second!.messages, first!.messages);
+    assert.ok(Number(second!.max_completion_tokens) < 1500);
+    assert.ok(!("max_tokens" in second!));
+    assert.equal(conversation.tightenWindow(), false);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("native checkpoints carry the calibration to matching native turns only", () => {
+  const seed = input("http://fixture").seed;
+  seed.user.content = "q".repeat(1200);
+  const c = new Conversation(seed);
+  c.project([]);
+  c.observe({ prompt_tokens: 800 });
+  const calibration = c.checkpoint().context_calibration as JsonRecord;
+  const next = new Conversation({ ...seed, calibration });
+  next.project([]);
+  assert.equal(next.budget().calibrated, true);
+  const other = new Conversation({
+    ...seed,
+    calibration: { ...calibration, counter: "cl100k_base" },
+  });
+  other.project([]);
+  assert.equal(other.budget().calibrated, false);
+});
+
+test("truncated continuation joins mid-token fragments without separators or trimming", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "pri" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, 'nt("ok")');
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, 'print("ok")');
+    assert.equal(output.completed, true);
+    assert.equal(output.state.rounds, 2);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      'print("ok")',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("truncated continuation preserves leading indentation and trailing newlines across cutoffs", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "def f():\n" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "    return 1\n");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, "def f():\n    return 1\n");
+    assert.equal(output.completed, true);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      "def f():\n    return 1\n",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("multi-cut JSON continuation preserves whitespace across truncation reason variants", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: '{"a":' }, "max_tokens");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 2) {
+      frame(response, { content: " 4" }, "max_output_tokens");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "2}");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, '{"a": 42}');
+    assert.deepEqual(JSON.parse(output.response), { a: 42 });
+    assert.equal(output.state.rounds, 3);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      '{"a": 42}',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+for (const reason of ["length", "max_tokens", "max_output_tokens"] as const) {
+  test(`deferred output preserves verbatim continuation fragments (reason=${reason})`, async () => {
+    const fixture = await server((_body, response, count) => {
+      if (count === 1) {
+        frame(response, { content: "def f():\n" }, reason);
+        response.end("data: [DONE]\n\n");
+        return;
+      }
+      answer(response, "    return 1\n");
+    });
+    const events: EngineEvent[] = [];
+    try {
+      const config = input(fixture.endpoint);
+      config.deferOutput = true;
+      const output = await runNative(
+        config,
+        async (operation, args) => {
+          if (operation === "event") {
+            events.push(args.event as EngineEvent);
+            return null;
+          }
+          if (operation === "checkpoint") return null;
+          throw new Error(`Unexpected Python port ${operation}`);
+        },
+        new AbortController().signal,
+      );
+      assert.equal(output.response, "def f():\n    return 1\n");
+      assert.equal(output.completed, true);
+      assert.equal(
+        events
+          .filter((e) => e.type === "content")
+          .map((e) => e.content)
+          .join(""),
+        "def f():\n    return 1\n",
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+}
+
+test("non-continuation tool rounds and post-tool answers preserve formatting boundaries", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, {
+        content: "Checking the reference.",
+        tool_calls: [
+          {
+            index: 0,
+            id: "lookup-1",
+            function: { name: "lookup_fixture", arguments: "{}" },
+          },
+        ],
+      }, "tool_calls");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "  Final answer after tool.  ");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const config = input(fixture.endpoint);
+    config.tools = [
+      {
+        schema: {
+          type: "function",
+          function: {
+            name: "lookup_fixture",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+        native: false,
+        sensitive: [],
+      },
+    ];
+    const output = await runNative(
+      config,
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        if (operation === "after_tools") return {};
+        assert.equal(operation, "legacy_tool");
+        return {
+          content: "lookup result",
+          success: true,
+          metadata: {},
+          sources: [],
+          pause: null,
+          terminate: false,
+          modelMessage: null,
+        };
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, "Final answer after tool.");
+    assert.equal(output.completed, true);
+    assert.deepEqual(
+      events.filter((e) => e.type === "content").map((e) => e.content),
+      ["Checking the reference.", "  Final answer after tool.  "],
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("tool calls and finish redirects separate distinct rounds from prior truncated blocks", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "pri" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 2) {
+      frame(response, {
+        tool_calls: [
+          {
+            index: 0,
+            id: "check-1",
+            function: { name: "check_fixture", arguments: "{}" },
+          },
+        ],
+      }, "tool_calls");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 3) {
+      answer(response, "After tool draft.");
+      return;
+    }
+    answer(response, "  Final corrected answer.  ");
+  });
+  let policyCalls = 0;
+  try {
+    const config = input(fixture.endpoint);
+    config.policyHooks = true;
+    config.tools = [
+      {
+        schema: {
+          type: "function",
+          function: {
+            name: "check_fixture",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+        native: false,
+        sensitive: [],
+      },
+    ];
+    const output = await runNative(
+      config,
+      async (operation, args) => {
+        if (operation === "event" || operation === "checkpoint") return null;
+        if (operation === "after_tools") return {};
+        if (operation === "policy") {
+          const tools = args.tools as string[];
+          if (tools.length) return { redirect: "", override: null, toolPolicy: "keep" };
+          policyCalls++;
+          return {
+            redirect: policyCalls === 1 ? "Revise once more." : "",
+            override: null,
+          };
+        }
+        assert.equal(operation, "legacy_tool");
+        return {
+          content: "checked",
+          success: true,
+          metadata: {},
+          sources: [],
+          pause: null,
+          terminate: false,
+          modelMessage: null,
+        };
+      },
+      new AbortController().signal,
+    );
+    assert.equal(
+      output.response,
+      "pri\n\nAfter tool draft.\n\nFinal corrected answer.",
+    );
+    assert.equal(output.completed, true);
   } finally {
     await fixture.close();
   }

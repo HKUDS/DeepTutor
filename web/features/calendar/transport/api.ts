@@ -50,6 +50,7 @@ export interface CalendarEvent extends Omit<EventFields, 'calendar_id'> {
   series_id: string | null
   recurrence_id: string | null
   source: EventOrigin
+  task_autostart: boolean
   created_at: string
   updated_at: string
 }
@@ -70,6 +71,8 @@ export interface Occurrence extends Omit<EventFields, 'calendar_id'> {
   recurring: boolean
   calendar_id: string
   source: EventOrigin
+  /** Move the linked card from To do to In progress when this timed instance starts. */
+  task_autostart: boolean
 }
 
 export interface ReviewDay {
@@ -206,6 +209,27 @@ export function deleteEvent(
     `/events/${encodeURIComponent(id)}${query({ scope: options.scope ?? 'all', occurrence: options.occurrence })}`,
     { method: 'DELETE' }
   )
+}
+/** Create a To do card in the current workspace and link this instance to it. */
+export function addEventTask(id: string, options: { occurrence: string | null; untitled: string }) {
+  return json<{ task_id: string; task_workspace_id: string; revision: number }>(
+    `/events/${encodeURIComponent(id)}/task`,
+    { method: 'POST', body: JSON.stringify(options) }
+  )
+}
+/** Unlink the instance's card (or the series' card from the whole series); the card stays. */
+export function removeEventTask(id: string, occurrence: string | null) {
+  return json<{ revision: number }>(
+    `/events/${encodeURIComponent(id)}/task${query({ occurrence })}`,
+    { method: 'DELETE' }
+  )
+}
+/** Turn "move to In progress at start" on or off on the same instances an unlink would clear. */
+export function setEventTaskAutostart(id: string, occurrence: string | null, enabled: boolean) {
+  return json<{ revision: number }>(`/events/${encodeURIComponent(id)}/task/autostart`, {
+    method: 'PUT',
+    body: JSON.stringify({ occurrence, enabled }),
+  })
 }
 export function searchEvents(q: string, signal?: AbortSignal) {
   return json<{ events: SearchHit[] }>(`/search${query({ q, limit: '50' })}`, { signal })

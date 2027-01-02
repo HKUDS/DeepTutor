@@ -21,8 +21,11 @@ from typing import Any
 
 from deeptutor.services.config import load_system_settings
 from deeptutor.services.keypool import KeyPool, primary_api_key
-from deeptutor.services.llm import get_token_limit_kwargs, supports_tools
-from deeptutor.services.llm.capabilities import catalog_capability_override
+from deeptutor.services.llm import get_token_limit_kwargs
+from deeptutor.services.llm.capabilities import (
+    catalog_capability_override,
+    effective_capabilities,
+)
 from deeptutor.services.llm.exceptions import (
     LLMProviderError,
     LLMProviderTransportError,
@@ -33,12 +36,14 @@ from deeptutor.services.llm.openai_http_client import (
 )
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    is_adaptive_minimax,
 )
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
     api_format_from_legacy,
     effective_backend,
     find_by_name,
+    is_openai_reasoning_model,
     model_overrides_for,
     normalize_api_format,
     wire_api_for_provider,
@@ -106,6 +111,12 @@ def _client_cache_key(
     serialized_key = json.dumps(config.api_key or "", ensure_ascii=False, separators=(",", ":"))
     secret = hashlib.sha256(serialized_key.encode("utf-8")).hexdigest()[:16]
     headers = json.dumps(config.extra_headers or {}, sort_keys=True, separators=(",", ":"))
+    owner_identity = ""
+    spec = find_by_name(config.binding)
+    if spec and spec.backend == "github_copilot":
+        from deeptutor.services.github_copilot_storage import get_github_copilot_storage
+
+        owner_identity = str(get_github_copilot_storage().credentials_path)
     return (
         loop,
         config.binding,
@@ -117,6 +128,7 @@ def _client_cache_key(
         config.wire_api,
         config.api_format,
         disable_ssl_verify,
+        owner_identity,
     )
 
 
@@ -213,6 +225,7 @@ def _sanitize_chat_client(client: Any) -> Any:
         )
 
         request = dict(kwargs)
+        request.pop("deeptutor_session_id", None)
         if "messages" in request:
             request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
         return await create(**request)
@@ -228,8 +241,10 @@ class _KeyRotatingCompletions:
 
     async def create(self, **kwargs: Any) -> Any:
         attempts = max(2, len(self._key_pool))
+        tried_keys: set[str] = set()
         for attempt in range(attempts):
-            api_key = self._key_pool.next()
+            api_key = self._key_pool.next(exclude=tried_keys)
+            tried_keys.add(api_key)
             try:
                 return await self._clients[api_key].chat.completions.create(**kwargs)
             except Exception as exc:
@@ -247,6 +262,9 @@ class _KeyRotatingCompletions:
 class _KeyRotatingClient:
     def __init__(self, key_pool: KeyPool, clients: dict[str, Any]) -> None:
         self._clients = clients
+        self._threads_session_id = any(
+            getattr(client, "_threads_session_id", False) for client in clients.values()
+        )
         self.chat = SimpleNamespace(completions=_KeyRotatingCompletions(key_pool, clients))
 
     async def close(self) -> None:
@@ -333,6 +351,32 @@ def reset_agentic_client_pool() -> None:
         _schedule_client_close(client, loop)
 
 
+def evict_agentic_clients_for_owner(owner_identity: str) -> None:
+    """Retire only cached agentic clients bound to ``owner_identity`` on their owning loop."""
+    if not owner_identity:
+        return
+    with _agentic_client_pool_lock:
+        matching_keys = [key for key in _agentic_client_pool if key and key[-1] == owner_identity]
+        evicted: list[tuple[asyncio.AbstractEventLoop, Any]] = [
+            (key[0], _agentic_client_pool.pop(key)) for key in matching_keys
+        ]
+    if not evicted:
+        return
+    try:
+        current_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    for owner_loop, client in evicted:
+        if owner_loop is current_loop and current_loop is not None:
+            _schedule_client_close(client, current_loop)
+        elif owner_loop.is_running() and not owner_loop.is_closed():
+            with contextlib.suppress(RuntimeError):
+                owner_loop.call_soon_threadsafe(_schedule_client_close, client, owner_loop)
+        elif current_loop is None:
+            with contextlib.suppress(Exception):
+                asyncio.run(_close_client(client))
+
+
 def agentic_client_pool_size() -> int:
     with _agentic_client_pool_lock:
         return len(_agentic_client_pool)
@@ -340,11 +384,12 @@ def agentic_client_pool_size() -> int:
 
 def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import AnthropicProvider
+    from deeptutor.services.llm.provider_core.anthropic_provider import DEFAULT_ANTHROPIC_MODEL
 
     anthropic_provider = AnthropicProvider(
         api_key=primary_api_key(config.api_key),
         api_base=config.base_url or spec.default_api_base_for(config.api_format) or None,
-        default_model=config.model or "claude-sonnet-4-20250514",
+        default_model=config.model or DEFAULT_ANTHROPIC_MODEL,
         extra_headers=config.extra_headers,
         supports_prompt_caching=spec.supports_prompt_caching,
         binding=spec.name,
@@ -423,7 +468,7 @@ def _build_native_provider_adapter(
         spec.name == "openai"
         and not config.api_version
         and "api.openai.com" in endpoint
-        and any(token in model for token in ("gpt-5", "o1", "o3", "o4"))
+        and is_openai_reasoning_model(model)
     ):
         # Reuse the services provider: it already converts messages, tools,
         # streaming events and token limits for the Responses API.
@@ -447,6 +492,7 @@ class _ProviderOpenAIAdapter:
 
     def __init__(self, provider: Any):
         self._provider = provider
+        self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def close(self) -> None:
@@ -455,6 +501,8 @@ class _ProviderOpenAIAdapter:
             await close()
 
     async def _create_completion(self, **kwargs: Any) -> Any:
+        if self._provider.__class__.__name__ == "AnthropicProvider":
+            kwargs["respect_output_ceiling"] = True
         stream = bool(kwargs.pop("stream", False))
         messages = kwargs.pop("messages", [])
         model = kwargs.pop("model", None)
@@ -465,9 +513,10 @@ class _ProviderOpenAIAdapter:
         if max_tokens is None:
             max_tokens = kwargs.pop("max_tokens", 4096)
         reasoning_effort = kwargs.pop("reasoning_effort", None)
-        if getattr(self._provider, "_binding", "") in {"minimax", "minimax_anthropic"} and (
-            model or self._provider.default_model
-        ).lower() in {"minimax-m3.1-flash", "minimax-m3"}:
+        if getattr(self._provider, "_binding", "") in {
+            "minimax",
+            "minimax_anthropic",
+        } and is_adaptive_minimax(model or self._provider.default_model):
             # Convert the facade's OpenAI-only controls back to intent before
             # the native Anthropic provider builds its protocol-specific body.
             extra_body = dict(kwargs.pop("extra_body", None) or {})
@@ -515,9 +564,7 @@ class _ProviderOpenAIAdapter:
                         thinking_blocks=response.thinking_blocks,
                         provider_specific_fields=response.provider_specific_fields,
                     ),
-                    finish_reason=(
-                        "tool_calls" if response.tool_calls else response.finish_reason or "stop"
-                    ),
+                    finish_reason=_adapted_finish_reason(response),
                 )
             ],
             usage=response.usage or None,
@@ -628,6 +675,9 @@ class _ProviderOpenAIStream:
             return
         message = str(getattr(response, "content", "") or "").strip()
         detail = message or "The model provider returned an error."
+        meta = getattr(response, "provider_specific_fields", None)
+        if isinstance(meta, dict) and meta.get("error_category") == "transport":
+            raise LLMProviderTransportError(detail, partial_response=self._emitted_content)
         # A provider may narrow the marker list; fall back to the shared one
         # rather than treating an unclassifiable failure as permanent, which
         # would skip a retry that the base policy would have granted.
@@ -710,9 +760,7 @@ class _ProviderOpenAIStream:
                 provider_fields["thinking_blocks"] = response.thinking_blocks
             await self._queue.put(
                 _openai_stream_chunk(
-                    finish_reason=(
-                        "tool_calls" if response.tool_calls else response.finish_reason or "stop"
-                    ),
+                    finish_reason=_adapted_finish_reason(response),
                     usage=response.usage or None,
                     provider_specific_fields=provider_fields,
                 )
@@ -725,6 +773,22 @@ class _ProviderOpenAIStream:
 
 _AnthropicOpenAIAdapter = _ProviderOpenAIAdapter
 _AnthropicOpenAIStream = _ProviderOpenAIStream
+
+
+def _adapted_finish_reason(response: Any) -> str:
+    """Normalize successful tool responses while preserving explicit provider finish reasons.
+
+    Responses endpoints may report ``stop`` alongside completed tool calls,
+    which Chat Completions callers expect as ``tool_calls``. Explicit
+    non-normal reasons (such as ``length``, ``max_tokens``, ``max_output_tokens``,
+    ``content_filter``, ``context_length_exceeded``, or non-streaming ``error``)
+    are preserved verbatim so downstream truncation guards can refuse tool
+    batches cut off by the output limit.
+    """
+    reason = response.finish_reason or "stop"
+    if response.tool_calls and reason == "stop":
+        return "tool_calls"
+    return reason
 
 
 def _openai_tool_call(tool_call: Any, *, index: int) -> Any:
@@ -778,11 +842,12 @@ def build_completion_kwargs(
     max_tokens: int,
     binding: str | None = None,
     reasoning_effort: str | None = None,
+    context_window: int | None = None,
 ) -> dict[str, Any]:
     """Compose temperature + per-model token-limit kwargs into one dict."""
     kwargs: dict[str, Any] = {"temperature": temperature}
     if model:
-        kwargs.update(get_token_limit_kwargs(model, max_tokens))
+        kwargs.update(get_token_limit_kwargs(model, max_tokens, context_window=context_window))
     kwargs.update(
         build_provider_extra_kwargs(
             binding=binding,
@@ -826,12 +891,22 @@ def build_provider_extra_kwargs(
 def can_use_native_tool_calling(
     *, binding: str, model: str | None, api_format: str = "auto"
 ) -> bool:
-    """Whether the current provider supports OpenAI-style function calling.
+    """Whether to call tools natively on this model.
+
+    A capability the user declared on the model in Settings wins outright —
+    that is the whole point of letting them declare it.
+    """
+    declared = catalog_capability_override(binding, model, "supports_tools")
+    if declared is not None:
+        return declared
+    return native_tools_by_default(binding=binding, model=model, api_format=api_format)
+
+
+def native_tools_by_default(*, binding: str, model: str | None, api_format: str = "auto") -> bool:
+    """What "Auto" means for tool calling, whatever the user declared.
 
     Resolution order:
 
-    0. A capability the user declared on the model in Settings wins outright —
-       that is the whole point of letting them declare it.
     1. Native provider adapters backed by Anthropic or OpenAI Codex support tools.
     2. Local OpenAI-compatible servers (Ollama, vLLM, LM Studio, llama.cpp,
        Lemonade, OVMS, …) and anything in ``_NATIVE_TOOL_BLOCKED_BINDINGS`` are
@@ -847,15 +922,12 @@ def can_use_native_tool_calling(
        To opt a cloud provider out, add its binding to
        ``_NATIVE_TOOL_BLOCKED_BINDINGS``.
     """
-    declared = catalog_capability_override(binding, model, "supports_tools")
-    if declared is not None:
-        return declared
     spec = find_by_name(binding)
     backend = effective_backend(spec, api_format)
     if spec and backend in _NATIVE_TOOL_BACKENDS:
         return True
     if binding in _NATIVE_TOOL_BLOCKED_BINDINGS or (spec and spec.is_local):
         return False
-    if supports_tools(binding, model):
+    if effective_capabilities(binding, model)["tools"]:
         return True
     return bool(spec and backend == "openai_compat")
