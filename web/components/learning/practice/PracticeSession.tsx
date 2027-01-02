@@ -3,7 +3,7 @@
 import Markdown from '@/components/common/MarkdownRenderer'
 import { practiceMarkdown } from '@/lib/practice-content'
 import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from '@/lib/practice-solve-handoff'
-import { questionBankAnswerKeys } from '@/lib/question-bank-answers'
+import { isLegacyMultiChoice, questionBankAnswerKeys } from '@/lib/question-bank-answers'
 import { randomUuid } from '@/lib/random-uuid'
 import { activeWorkspaceId, scopedUrl } from '@/lib/workspace-scope'
 import { useEffect, useRef, useState } from 'react'
@@ -32,12 +32,14 @@ export function PracticeSession({
   onClose,
   backLabel,
   questionBank = false,
+  inferLegacyMultiChoice = false,
 }: {
   ids?: number[]
   questions?: PracticeRef[]
   onClose: () => void
   backLabel?: string
   questionBank?: boolean
+  inferLegacyMultiChoice?: boolean
 }) {
   const [queue, setQueue] = useState<PracticeRef[]>(
     () => questions ?? (ids ?? []).map(id => ({ id }))
@@ -106,6 +108,7 @@ export function PracticeSession({
           id={queue[index].id}
           workspaceId={queue[index].content_workspace_id}
           questionBank={questionBank}
+          inferLegacyMultiChoice={inferLegacyMultiChoice}
           onBusy={setSaving}
           onSaved={(due, rating) => {
             if (rating === 'again') setQueue(current => [...current, current[index]])
@@ -133,6 +136,7 @@ function PracticeTurn({
   id,
   workspaceId,
   questionBank,
+  inferLegacyMultiChoice,
   onSaved,
   onSkip,
   onBusy,
@@ -140,6 +144,7 @@ function PracticeTurn({
   id: number
   workspaceId?: string
   questionBank: boolean
+  inferLegacyMultiChoice: boolean
   onSaved: (due: number | null, rating: PracticeRating) => void
   onSkip: () => void
   onBusy: (busy: boolean) => void
@@ -154,7 +159,9 @@ function PracticeTurn({
   const [solveError, setSolveError] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [reload, setReload] = useState(0)
-  const bankScope: [questionBank?: true] = questionBank ? [true] : []
+  const entry = question?.entry
+  const legacyMulti = inferLegacyMultiChoice && !!entry && isLegacyMultiChoice(entry)
+  const bankScope: [questionBank?: true] = questionBank || legacyMulti ? [true] : []
   const pending = useRef(false)
   const submission = useRef<{
     request_id: string
@@ -231,10 +238,10 @@ function PracticeTurn({
     submission.current = null
     setReload(value => value + 1)
   }
-  const entry = question?.entry
   const multi =
     entry?.question_type === 'multi_choice' ||
     entry?.question_type === 'multiple_select' ||
+    legacyMulti ||
     (questionBank && !!entry && questionBankAnswerKeys(entry.correct_answer, entry.options, 'infer').length > 1)
   const choices = Object.entries(entry?.options || {})
   function solveWithAi() {

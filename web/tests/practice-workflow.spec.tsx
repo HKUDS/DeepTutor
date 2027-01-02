@@ -121,6 +121,28 @@ it.each([
   }
 });
 
+it("uses the bank check and review for inferred legacy multi-select opened from Practice", async () => {
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...practiceQuestion,
+    entry: {
+      ...practiceQuestion.entry,
+      question_type: "choice",
+      options: { A: "Pacific", B: "A,C", C: "Atlantic" },
+      correct_answer: "A、C",
+    },
+  });
+  render(<PracticeSession ids={[8]} onClose={vi.fn()} inferLegacyMultiChoice />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "A Pacific" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "C Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mastered · Next question" }));
+  expect(await screen.findByText("Practice complete")).toBeInTheDocument();
+  expect(api.checkPracticeAnswer).toHaveBeenCalledWith(8, "A,C", undefined, true);
+  expect(api.savePracticeReview).toHaveBeenCalledWith(
+    8, expect.objectContaining({ answer: "A,C", rating: "good" }), undefined, true,
+  );
+});
+
 it("hides reference answers, waits for the server, and only counts saved reviews", async () => {
   let finish!: (value: Awaited<ReturnType<typeof api.savePracticeReview>>) => void;
   vi.mocked(api.savePracticeReview).mockImplementation(

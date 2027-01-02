@@ -83,3 +83,12 @@ export function questionBankAnswerKeys(
 
   return sequence.length > 1 ? sequence : [];
 }
+
+export function isLegacyMultiChoice(entry: {
+  question_type: string;
+  correct_answer: string;
+  options: Record<string, string>;
+}): boolean {
+  return entry.question_type === "choice" &&
+    questionBankAnswerKeys(entry.correct_answer, entry.options, "infer").length > 1;
+}
