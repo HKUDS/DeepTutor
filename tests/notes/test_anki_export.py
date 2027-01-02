@@ -217,6 +217,13 @@ def test_latex_becomes_anki_mathjax_and_markdown_inline_is_html():
     assert "<i>this</i>" in italic
 
 
+def test_multiline_inline_code_keeps_words_separate_in_one_anki_row():
+    card = {"front": "Run `SELECT\r\nname FROM students WHERE age < 18`", "back": "SQL"}
+    [row] = _rows(render_anki_export([card]))
+    assert len(row) == 5
+    assert row[0] == "<p>Run <code>SELECT name FROM students WHERE age &lt; 18</code></p>"
+
+
 def test_multiline_display_math_keeps_commands_separate_in_one_anki_row():
     card = {"front": "$$\r\n\\sin\r\nx + \\cos\ny\n$$", "back": "Sum"}
     [row] = _rows(render_anki_export([card]))
