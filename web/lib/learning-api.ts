@@ -558,6 +558,7 @@ export interface MasteryTopic extends LearningOrigin {
   folder_name?: string;
   sources: TopicSource[];
   path_revision: number;
+  study_selections?: Record<string, string>;
   prerequisite_check?: PrerequisiteCheck | null;
   next: NextStep;
   map: MasteryMap;
@@ -723,6 +724,27 @@ export class MasteryRequestError extends Error {
     this.name = "MasteryRequestError";
     this.status = status;
   }
+}
+
+export function selectStudyPoint(
+  pathId: string,
+  sessionId: string,
+  pointId: string,
+  revision: number,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/study-point`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        knowledge_point_id: pointId,
+        expected_revision: revision,
+      }),
+    },
+    "select a knowledge point",
+  );
 }
 
 export async function masteryJson<T>(
