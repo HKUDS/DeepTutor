@@ -4978,6 +4978,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/study-point": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Update Study Point
+     * @description Select a study waypoint in this session without changing the learner's grades.
+     */
+    readonly put: operations["update_study_point_api_mastery_paths_topics__path_id__study_point_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/draft": {
     readonly parameters: {
       readonly query?: never;
@@ -19664,6 +19684,15 @@ export interface components {
        */
       readonly todo: string;
     };
+    /** StudyPointRequest */
+    readonly StudyPointRequest: {
+      /** Expected Revision */
+      readonly expected_revision: number;
+      /** Knowledge Point Id */
+      readonly knowledge_point_id: string;
+      /** Session Id */
+      readonly session_id: string;
+    };
     /** SubagentMessageRequest */
     readonly SubagentMessageRequest: {
       /**
@@ -22164,6 +22193,8 @@ export type SchemaSourceSyncResponse =
   components["schemas"]["SourceSyncResponse"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
+export type SchemaStudyPointRequest =
+  components["schemas"]["StudyPointRequest"];
 export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
 export type SchemaSubagentSettingsPayload =
@@ -32952,6 +32983,45 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["EditTopicSourcesRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_study_point_api_mastery_paths_topics__path_id__study_point_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["StudyPointRequest"];
       };
     };
     readonly responses: {

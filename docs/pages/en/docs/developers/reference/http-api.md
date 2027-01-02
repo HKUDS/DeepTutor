@@ -624,6 +624,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/mastery-paths/topics` |
 | `GET` | `/api/mastery-paths/topics/{path_id}` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/prerequisite-candidates` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/study-point` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/prerequisite-check` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sources` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/archive` |

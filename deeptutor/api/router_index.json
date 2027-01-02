@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "69b0b2b65dd0ea60b4a1941821aa953312fb6d8f91fb3303c2041edfcabda81c"
+      "sha256": "f3a93f5e3da8bcb4e9267ab3ff65ae8434c1dd5a5400e44048de595fa6acbf80"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -1527,6 +1527,14 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/study-point",
+        "name": "update_study_point",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
