@@ -87,6 +87,8 @@ Open Practice and choose **Start today's review** when questions are due. Try to
 
 **Again** returns the question in the same round. A saved rating updates the next due date. A skipped question stays due. At the end, the page reports how many reviews were saved and the next review date. Today's queue puts overdue questions first and works in sets of up to 20. A new mistake comes back the next day.
 
+**Mastered** and **Easy** count the days since your last rating when setting the next interval, and a correct rating never shortens it; reviews close to the due date keep the usual schedule. **Hard** grows less when you review early and the usual amount on or after the due date. Intervals already stretched by earlier reviews stay as they are.
+
 ## Organize and diagnose
 
 In Question Bank, you can read the question, the answer you recorded, the correct answer, and the explanation. Use categories, source, and the mistakes filter to narrow a set, then start practice from the questions you selected. Practice analytics shows the pattern of your reviews. A rating you record is that review. It is separate from an assessed skill.

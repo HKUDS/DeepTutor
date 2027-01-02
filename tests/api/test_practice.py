@@ -606,6 +606,71 @@ def test_daily_scheduler_and_dst():
     )
 
 
+@pytest.mark.parametrize("rating", ["hard", "good", "easy"])
+def test_same_day_reviews_do_not_grow_the_interval(rating):
+    state = first = schedule({}, "good", 0)
+    for minute in (5, 10, 15, 20):
+        state = schedule(state, rating, minute * 60)
+    assert state["interval_days"] == first["interval_days"]
+
+
+@pytest.mark.parametrize("rating, days", [("hard", 10), ("good", 20), ("easy", 26)])
+def test_an_early_review_counts_the_days_since_the_last_answer(rating, days):
+    state = {"interval_days": 10, "review_count": 2, "last_review_at": 0, "due_at": 10 * DAY}
+    assert schedule(state, rating, 8 * DAY)["interval_days"] == days
+    assert schedule(state, rating, 2 * DAY)["interval_days"] == 10
+
+
+def test_the_due_day_counts_as_on_time_even_when_it_has_26_hours():
+    noon = datetime(2026, 10, 25, 12, tzinfo=timezone.utc).timestamp()
+    start, end = day_bounds("Antarctica/Troll", noon)
+    assert end - start == 26 * 3600
+    state = schedule({}, "good", end - 1800 - 3 * DAY)
+    assert schedule(state, "good", start)["interval_days"] == 7.5
+    assert schedule(state, "good", state["due_at"] - 26 * 3600)["interval_days"] < 7.5
+
+
+@pytest.mark.parametrize("rating, days", [("hard", 3.6), ("good", 150), ("easy", 195)])
+def test_a_late_review_counts_the_days_since_the_last_answer(rating, days):
+    late = schedule(schedule({}, "good", 0), rating, 60 * DAY)
+    assert late["interval_days"] == days
+    assert late["due_at"] == (60 + days) * DAY
+
+
+@pytest.mark.parametrize("hours", [-6, 0, 8])
+def test_reviews_on_the_due_day_keep_the_daily_schedule(hours):
+    state = schedule({}, "good", 0)
+    for days in (7.5, 18.75, 46.875, 117.188):
+        state = schedule(state, "good", state["due_at"] + hours * 3600)
+        assert state["interval_days"] == days
+
+
+@pytest.mark.parametrize(
+    "rating, days", [("again", 0.007), ("hard", 12), ("good", 25), ("easy", 32.5)]
+)
+@pytest.mark.parametrize(
+    "timestamps",
+    [
+        {"due_at": 10 * DAY, "last_review_at": None},
+        {"due_at": 10 * DAY},
+        {"last_review_at": 0},
+        {},
+    ],
+)
+def test_reviews_without_timestamps_keep_the_interval_schedule(rating, days, timestamps):
+    state = {
+        "entry_id": 1,
+        "version": 2,
+        "interval_days": 10,
+        "ease": 2.5,
+        "streak": 0,
+        "lapses": 0,
+        "review_count": 2,
+        **timestamps,
+    }
+    assert schedule(state, rating, 60 * DAY)["interval_days"] == days
+
+
 @pytest.mark.parametrize(
     ("filename", "data", "expected"),
     [
