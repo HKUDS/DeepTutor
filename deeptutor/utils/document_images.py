@@ -970,16 +970,18 @@ def _contains_math(node: Any) -> bool:
     return any(_namespace(item.tag) == MATH_NS for item in node.iter())
 
 
-def _render_pptx_paragraph(node: Any) -> str:
+def render_pptx_paragraph(node: Any) -> str:
     """Render one DrawingML paragraph, keeping native equations (``a14:m``)."""
     if _namespace(node.tag) == MATH_NS:
         return _render_omml(node)
     name = _local_name(node.tag)
     if name == "t":
         return node.text or ""
-    if name == "br":
+    if name == "tab":
+        return "\t"
+    if name in {"br", "cr"}:
         return "\n"
-    return "".join(_render_pptx_paragraph(child) for child in node)
+    return "".join(render_pptx_paragraph(child) for child in node)
 
 
 def _pptx_text(node: Any, plain_text: str) -> str:
@@ -993,7 +995,7 @@ def _pptx_text(node: Any, plain_text: str) -> str:
 
 def _pptx_paragraphs_text(node: Any) -> str:
     return "\n".join(
-        _render_pptx_paragraph(item).strip() for item in node.iter() if _local_name(item.tag) == "p"
+        render_pptx_paragraph(item).strip() for item in node.iter() if _local_name(item.tag) == "p"
     )
 
 
@@ -1047,18 +1049,10 @@ def _extract_pptx_rich_ooxml(data: bytes, *, budget: ImageBudget | None = None) 
                     continue
                 if _local_name(node.tag) != "p":
                     continue
-                text_parts: list[str] = []
                 markers: list[str] = []
                 seen_rids: set[str] = set()
                 for child in node.iter():
-                    name = _local_name(child.tag)
-                    if name == "t" and child.text:
-                        text_parts.append(child.text)
-                    elif name == "tab":
-                        text_parts.append("\t")
-                    elif name in {"br", "cr"}:
-                        text_parts.append("\n")
-                    elif name == "blip":
+                    if _local_name(child.tag) == "blip":
                         handled_blips.add(child)
                         rid = _blip_embed_rid(child)
                         if not rid or rid in seen_rids:
@@ -1069,7 +1063,7 @@ def _extract_pptx_rich_ooxml(data: bytes, *, budget: ImageBudget | None = None) 
                         )
                         if image is not None:
                             markers.append(build_marker(image))
-                paragraph = "".join(text_parts).strip()
+                paragraph = render_pptx_paragraph(node).strip()
                 if markers:
                     paragraph = (paragraph + "\n" if paragraph else "") + "\n".join(markers)
                 if paragraph:
