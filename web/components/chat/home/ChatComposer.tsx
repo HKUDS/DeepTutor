@@ -1588,6 +1588,27 @@ export default memo(function ChatComposer({
       />
     </div>
   ) : trayEnd;
+
+  // The classic layout keeps the tray under the box; the modern and focus
+  // layouts move it above the box wherever the composer is pinned to the
+  // bottom (a conversation, including one whose messages are still loading,
+  // or a docked pane) so the input stays on the bottom edge and the tray does
+  // not switch sides.
+  const trayAbove = (conversationLayout || docked) && arrangement.modeInTray;
+
+  const composerTray =
+    trayMode || trayCreate || answerMode || trayEnd || modelSelectorInTray ? (
+      <ComposerTray
+        controls={controls}
+        placement={conversationLayout || docked ? "up" : "down"}
+        position={trayAbove ? "above" : "below"}
+        mode={trayMode}
+        create={trayCreate}
+        answer={answerMode}
+        end={trayEndContent}
+      />
+    ) : null;
+
   const composerAnswers = attachments.flatMap((file, index) => {
     const payload = readAnswerAttachment(file);
     return payload ? [{ payload, index }] : [];
@@ -1596,7 +1617,7 @@ export default memo(function ChatComposer({
   return (
     <div
       ref={composerRef}
-      className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
+      className={`relative ${trayAbove ? "flex flex-col" : ""} ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
         docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
@@ -1605,6 +1626,8 @@ export default memo(function ChatComposer({
       {hasMessages && !docked && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-transparent to-[var(--background)]/72" />
       )}
+
+      {trayAbove ? composerTray : null}
 
       <div className="relative">
         <div
@@ -2025,16 +2048,7 @@ export default memo(function ChatComposer({
             </div>
           </div>
         </div>
-        {trayMode || trayCreate || answerMode || trayEnd || modelSelectorInTray ? (
-          <ComposerTray
-            controls={controls}
-            placement={conversationLayout || docked ? "up" : "down"}
-            mode={trayMode}
-            create={trayCreate}
-            answer={answerMode}
-            end={trayEndContent}
-          />
-        ) : null}
+        {trayAbove ? null : composerTray}
       </div>
     </div>
   );

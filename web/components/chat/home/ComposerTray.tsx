@@ -25,10 +25,11 @@ export interface TrayCreate {
 }
 
 /**
- * The layer under the composer: how this turn works, what it
- * creates, and who answers in what
- * voice. What it draws on — skills, connectors, materials, partners — is
- * picked from the + button or with an @, and shows in the message itself.
+ * The layer beside the composer (under the box on the empty home composer,
+ * above it in a conversation): how this turn works, what it creates, and who
+ * answers in what voice. What it draws on — skills, connectors, materials,
+ * partners — is picked from the + button or with an @, and shows in the
+ * message itself.
  *
  * Picking no mode is plain conversation, so the control names itself until
  * one is chosen and then folds to two marks — its own and the mode's — while
@@ -37,6 +38,7 @@ export interface TrayCreate {
 export function ComposerTray({
   controls,
   placement,
+  position = "below",
   mode,
   create,
   answer,
@@ -44,6 +46,8 @@ export function ComposerTray({
 }: {
   /** Lists open toward the page's free space: below on the home screen, above in a conversation. */
   placement: TrayPlacement;
+  /** Which side of the composer box the sheet sits on. Defaults to its original place below. */
+  position?: "above" | "below";
   controls?: ComposerControls;
   mode?: TrayMode;
   create?: TrayCreate;
@@ -52,7 +56,7 @@ export function ComposerTray({
   end?: ReactNode;
 }) {
   return (
-    <div className="dt-composer-tray" data-placement={placement}>
+    <div className="dt-composer-tray" data-placement={placement} data-position={position}>
       <div className="dt-tray-bar">
         {mode && <ModeMenu {...mode} placement={placement} />}
         {create && controls?.create !== false && <CreateMenu {...create} placement={placement} />}
