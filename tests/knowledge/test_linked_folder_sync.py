@@ -291,3 +291,19 @@ def test_link_and_rescan_follow_the_published_parser_over_the_global_one(
     assert manager.detect_folder_changes("kb", folder_id)["new_files"] == [str(doc)]
     manager.unlink_folder("kb", folder_id)
     assert manager.link_folder("kb", str(doc.parent))["file_count"] == 1
+
+
+def test_restored_file_with_older_mtime_needs_sync(tmp_path: Path) -> None:
+    manager, _, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    manager.update_folder_sync_state("kb", folder_id, [str(doc)])
+    older = doc.stat().st_mtime - 86400
+    doc.write_text("restored from backup", encoding="utf-8")
+    os.utime(doc, (older, older))
+
+    reloaded = KnowledgeBaseManager(base_dir=str(manager.base_dir))
+    changes = reloaded.detect_folder_changes("kb", folder_id)
+    assert changes["modified_files"] == [str(doc)]
+    assert changes["new_files"] == []
+
+    reloaded.update_folder_sync_state("kb", folder_id, [str(doc)])
+    assert not reloaded.detect_folder_changes("kb", folder_id)["has_changes"]
