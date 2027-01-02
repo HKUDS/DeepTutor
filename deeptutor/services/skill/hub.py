@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import shlex
@@ -572,6 +573,10 @@ class CommandProvider:
                 cwd=str(tmp),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                # A CLI written in Python uses the ANSI code page otherwise.
+                env={**os.environ, "PYTHONUTF8": "1"},
                 timeout=_FETCH_CMD_TIMEOUT,
                 check=False,
                 **no_window_kwargs(),
