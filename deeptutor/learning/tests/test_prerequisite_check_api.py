@@ -176,3 +176,43 @@ def test_prerequisite_api_retries_conflicts_and_session_ownership(app, client, m
     assert cancelled.json()["prerequisite_check"] is None
     assert len(store.load("path").quiz_attempts) == 1
     cancel.assert_not_awaited()
+
+
+def test_study_selection_keeps_grades_and_is_local_to_session(app, client, monkeypatch):  # noqa: F811
+    from deeptutor.learning.prerequisite_check import lesson_objective_id
+
+    store = LearningStore(root=app.state.learning_root)
+    points = [
+        KnowledgePoint(id=kp, name=kp.upper(), type="memory", module_id="m") for kp in ("a", "b")
+    ]
+    store.save(
+        LearningProgress(
+            book_id="path",
+            modules=[LearningModule(id="m", name="Module", order=0, knowledge_points=points)],
+        )
+    )
+    sessions = SQLiteSessionStore(app.state.learning_root / "sessions.db")
+    monkeypatch.setattr("deeptutor.services.session.get_session_store", lambda: sessions)
+    for sid in ("first", "second", "review"):
+        store.bind_session("path", sid)
+        asyncio.run(sessions.create_session(session_id=sid))
+        mode = "review" if sid == "review" else "study"
+        asyncio.run(sessions.update_session_preferences(sid, {"mastery_session_mode": mode}))
+    before = store.load("path")
+    url = "/api/mastery-paths/topics/path/study-point"
+    data = {"session_id": "first", "expected_revision": before.version, "knowledge_point_id": "b"}
+    for sid, status in [("foreign", 404), ("review", 409)]:
+        assert client.put(url, json={**data, "session_id": sid}).status_code == status
+    assert client.put(url, json={**data, "knowledge_point_id": "unknown"}).status_code == 409
+    store.acquire_path_lease("path", "second", "active-turn", bind_session=False)
+    assert client.put(url, json=data).status_code == 409
+    store.release_path_lease("path", turn_id="active-turn")
+    response = client.put(url, json=data)
+    assert response.status_code == 200, response.text
+    assert response.json()["study_selections"] == {"first": "b"}
+    after = store.load("path")
+    assert after.modules == before.modules
+    assert lesson_objective_id(after, "study", "first") == "b"
+    assert lesson_objective_id(after, "study", "second") == "a"
+    assert lesson_objective_id(after, "review", "first") == "a"
+    assert client.put(url, json={**data, "knowledge_point_id": "a"}).status_code == 409

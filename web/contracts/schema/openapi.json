@@ -1506,7 +1506,8 @@
             "default": "bank",
             "enum": [
               "bank",
-              "mistakes"
+              "mistakes",
+              "restore"
             ],
             "title": "Target",
             "type": "string"
@@ -14136,6 +14137,34 @@
           }
         },
         "title": "StatusColors",
+        "type": "object"
+      },
+      "StudyPointRequest": {
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "knowledge_point_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Knowledge Point Id",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "knowledge_point_id",
+          "expected_revision"
+        ],
+        "title": "StudyPointRequest",
         "type": "object"
       },
       "SubagentMessageRequest": {
@@ -40818,6 +40847,89 @@
           }
         },
         "summary": "Edit Topic Sources",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/study-point": {
+      "put": {
+        "description": "Select a study waypoint in this session without changing the learner's grades.",
+        "operationId": "update_study_point_api_mastery_paths_topics__path_id__study_point_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyPointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Study Point",
         "tags": [
           "mastery-path"
         ]

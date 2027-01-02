@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -6,6 +6,10 @@ import {
   ChatStateAdapterProvider,
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
+import { ChatMessageList } from "@/features/chat/messages";
+import { initI18n } from "@/i18n/init";
+
+initI18n("en");
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -54,7 +58,7 @@ const session = {
   ],
 };
 
-function Harness() {
+function Harness({ deleteId = 1 }: { deleteId?: number }) {
   const chat = useChatStateAdapter();
   const [detached, setDetached] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string | null>(null);
@@ -70,7 +74,7 @@ function Harness() {
       <button
         type="button"
         onClick={async () => {
-          const result = await chat.deleteTurn(1);
+          const result = await chat.deleteTurn(deleteId);
           setDetached(result.detachedThreadIds.join(","));
           setDeletedIds(result.deletedMessageIds.join(","));
         }}
@@ -82,6 +86,15 @@ function Harness() {
       )}</output>
       <output data-testid="detached">{detached ?? "none"}</output>
       <output data-testid="deleted-ids">{deletedIds ?? "none"}</output>
+      <ChatMessageList
+        messages={chat.state.messages}
+        selectedBranches={chat.state.selectedBranches}
+        isStreaming={false}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+        onRetryTurn={vi.fn()}
+        onDeleteTurn={chat.deleteTurn}
+      />
     </div>
   );
 }
@@ -131,4 +144,30 @@ it("uses the server's deletion receipt when the paired rows are not adjacent", a
   await waitFor(() => expect(screen.getByTestId("remaining").textContent).toContain("[4,3]"));
   await act(async () => { screen.getByRole("button", { name: "Delete turn" }).click(); });
   expect(JSON.parse(screen.getByTestId("remaining").textContent!)).toEqual([[2, null], [4, null]]);
+});
+
+it("guards A2 deletion after API hydration prunes an older blank reply to its question", async () => {
+  const apiMessage = (id: number, role: "user" | "assistant", content: string, parent: number | null) => ({
+    id, session_id: session.id, role, content, parent_message_id: parent, events: [],
+  });
+  mocks.getSession.mockResolvedValue({
+    ...session,
+    preferences: { ...session.preferences, selected_branches: { 3: 5 } },
+    messages: [
+      apiMessage(1, "user", "Q1", null),
+      apiMessage(2, "assistant", "A1", 1),
+      apiMessage(3, "user", "", 2),
+      apiMessage(4, "assistant", "", 3),
+      apiMessage(5, "assistant", "A2", 3),
+    ],
+  });
+  const { container } = render(<ChatStateAdapterProvider><Harness deleteId={3} /></ChatStateAdapterProvider>);
+  await screen.findByText("A2");
+  expect(JSON.parse(screen.getByTestId("remaining").textContent!)).toEqual([[1, null], [2, 1], [3, 2], [5, 3]]);
+  const reply = within(container.querySelector('[data-chat-message-id="5"]') as HTMLElement);
+  expect(reply.queryByRole("button", { name: "Delete" })).toBeNull();
+  expect(reply.queryByRole("button", { name: "Retry" })).toBeNull();
+  await act(async () => { screen.getByRole("button", { name: "Delete turn" }).click(); });
+  expect(mocks.deleteMessage).not.toHaveBeenCalled();
+  expect(JSON.parse(screen.getByTestId("remaining").textContent!)).toEqual([[1, null], [2, 1], [3, 2], [5, 3]]);
 });

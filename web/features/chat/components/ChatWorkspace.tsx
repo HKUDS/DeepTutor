@@ -2,7 +2,7 @@
 
 import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
 import { isPageCovered } from "@/lib/page-cover";
-import { buildVisiblePath, type MessageId, tipMessageId } from "@/lib/message-branches";
+import { buildVisiblePath, isTranscriptMessage, type MessageId, tipMessageId } from "@/lib/message-branches";
 import { isPersistedMessageId } from "@/lib/optimistic-id";
 import { consumePracticeSolve, PRACTICE_SOLVE_PARAM } from "@/lib/practice-solve-handoff";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
@@ -1215,7 +1215,8 @@ export default function ChatWorkspace() {
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
     async (messageId: number | string) => {
-      const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
+      const result = await deleteTurn(messageId);
+      const { detachedThreadIds, deletedMessageIds } = result;
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget
         // a tab still filed under one of those rows: a learner may already
@@ -1227,6 +1228,7 @@ export default function ChatWorkspace() {
           );
         }
       }
+      return result;
     },
     [deleteTurn],
   );
@@ -3186,7 +3188,7 @@ export default function ChatWorkspace() {
     if (!screenMessages.length) return;
     const title =
       screenMessages
-        .find((msg) => msg.role === "user")
+        .find((msg) => msg.role === "user" && isTranscriptMessage(msg))
         ?.content.trim()
         .slice(0, 80) || "Chat Session";
     downloadChatMarkdown(screenMessages, { title });

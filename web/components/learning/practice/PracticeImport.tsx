@@ -20,7 +20,7 @@ export function PracticeImport({
   initialTarget: "bank" | "mistakes";
 }) {
   const { t } = useTranslation();
-  const [target, setTarget] = useState(initialTarget);
+  const [target, setTarget] = useState<typeof initialTarget | "restore">(initialTarget);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [filename, setFilename] = useState("");
   const [skipInvalid, setSkipInvalid] = useState(false);
@@ -105,6 +105,7 @@ export function PracticeImport({
           >
             <option value="bank">{t("Question Bank")}</option>
             <option value="mistakes">{t("Mistakes")}</option>
+            <option value="restore">{t("bankImport.restoreResults")}</option>
           </select>
         </label>
         {(["xlsx", "csv"] as const).map(format => (
@@ -121,12 +122,15 @@ export function PracticeImport({
           </button>
         ))}
       </div>
+      {target === "restore" && (
+        <p className="mt-3 text-sm text-muted-foreground">{t("bankImport.restoreHint")}</p>
+      )}
       <label className="mt-4 block rounded-xl border border-dashed border-border bg-muted/20 p-5 text-sm">
         <span className="mb-2 block font-medium">{t("Choose a question file")}</span>
         <input
           key={target}
           type="file"
-          accept=".xlsx,.csv,.tsv,.json,.pdf,.docx,.md,.markdown"
+          accept={target === "restore" ? ".xlsx,.csv,.json" : ".xlsx,.csv,.tsv,.json,.pdf,.docx,.md,.markdown"}
           disabled={busy}
           onChange={event => {
             void select(event.target.files?.[0]);

@@ -1572,3 +1572,24 @@ def test_llm_standardcompute_base_url_detection_preserves_openai_binding_compati
     assert resolved.provider_name == "standardcompute"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://api.stdcmpt.com/v1"
+
+
+def test_opencode_gateway_profiles_pick_distinct_endpoints() -> None:
+    for name, endpoint in (
+        ("opencode_go", "https://opencode.ai/inference/go/openai/v1"),
+        ("opencode_zen", "https://opencode.ai/inference/openai/v1"),
+    ):
+        catalog = _build_catalog(
+            llm_profile={
+                "id": "llm-p",
+                "name": name,
+                "binding": name,
+                "base_url": "",
+                "api_key": "test-key",
+                "models": [{"id": "llm-m", "name": "Qwen", "model": "qwen"}],
+            }
+        )
+        config = resolve_llm_runtime_config(catalog=catalog)
+        assert config.provider_name == config.binding == name
+        assert config.effective_url == endpoint
+        assert config.provider_mode == "gateway"

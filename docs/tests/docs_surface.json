@@ -378,6 +378,7 @@
     "/api/mastery-paths/topics/{path_id}/sessions",
     "/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode",
     "/api/mastery-paths/topics/{path_id}/sources",
+    "/api/mastery-paths/topics/{path_id}/study-point",
     "/api/mastery-paths/topics/{path_id}/withdraw-answer",
     "/api/mastery-paths/withdrawals",
     "/api/memory/backup",

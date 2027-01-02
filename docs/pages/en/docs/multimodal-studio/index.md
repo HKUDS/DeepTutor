@@ -66,7 +66,17 @@ The machine running DeepTutor needs working `latex` and `ffmpeg` binaries on `PA
 
 1. Open [Chat](/docs/learning-workspace/chat/) and choose **Video Lesson** in the **Mode** menu.
 2. Specify one concept, target audience, and duration—for example: `"A three-minute lesson on the sampling theorem for a first-year class. Captions on. Include one worked numeric example."`
-3. Watch the lesson inside the thread player and verify captions match the visuals. If you want spoken audio and the lesson rendered silent, configure a Voice (TTS) provider in [Model setup](/docs/get-started/models/) and generate again.
+3. Play the lesson and check the captions and volume.
+
+**Captions but no sound?** A lesson can finish with estimated scene timings when speech synthesis fails. Check the player’s mute setting and verify your [speech provider](/docs/get-started/models/). If the saved lesson includes its narration script, use the controls in the player.
+
+- **Generate narration** adds audio to a silent lesson.
+- **Retry missing narration** keeps the audio that already works and retries only the missing scenes.
+- **Re-record narration** uses your current speech settings for every scene. Choose this after changing voices.
+
+These actions reuse the script and animation. Your speech provider may charge for synthesized audio. Older lessons saved without a script cannot use these controls.
+
+**Why can a short follow-up use so many tokens?** The model receives context with your question, including earlier messages and tool results. Open **Context window** beside the chat composer to inspect the estimate. For an unrelated support question, start a new Chat and paste only the error and the details needed to reproduce it. You can compare model usage in **Settings → Personal → Usage statistics**.
 
 If a layout repair times out or loses its connection after the lesson has compiled, DeepTutor keeps the last playable version. Some elements may still overlap.
 

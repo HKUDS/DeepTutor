@@ -759,11 +759,11 @@ def _review_scope_refusal(
 
 
 def _prerequisite_scope_refusal(kwargs, progress, kp_id):
-    from deeptutor.learning.prerequisite_check import study_focus_id
+    from deeptutor.learning.prerequisite_check import prerequisite_focus_id
 
     if normalize_mode(kwargs.get("_mastery_session_mode")) != "study":
         return None
-    focus = study_focus_id(progress, _resolve_session_id(kwargs))
+    focus = prerequisite_focus_id(progress, _resolve_session_id(kwargs))
     if focus and kp_id != focus:
         return ToolResult(
             content="The learner selected a prerequisite check. Assess its current study focus, or wait for them to return or cancel using the study controls.",

@@ -30,7 +30,7 @@ from deeptutor.services.llm.capabilities import (
     is_reasoning_params_disabled_at_runtime,
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
-from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
+from deeptutor.services.llm.openai_http_client import apply_session_header, openai_sdk_client_kwargs
 from deeptutor.services.llm.provider_core.base import (
     LLMProvider,
     LLMResponse,
@@ -1432,6 +1432,7 @@ class OpenAICompatProvider(LLMProvider):
         **extra_kwargs: Any,
     ) -> LLMResponse:
         session_id = str(extra_kwargs.pop("deeptutor_session_id", "") or "").strip() or None
+        apply_session_header(extra_kwargs, getattr(self._spec, "session_header", ""), session_id)
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1525,6 +1526,7 @@ class OpenAICompatProvider(LLMProvider):
         **extra_kwargs: Any,
     ) -> LLMResponse:
         session_id = str(extra_kwargs.pop("deeptutor_session_id", "") or "").strip() or None
+        apply_session_header(extra_kwargs, getattr(self._spec, "session_header", ""), session_id)
         request_kwargs = self._build_kwargs(
             messages,
             tools,
