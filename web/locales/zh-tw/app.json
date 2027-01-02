@@ -898,6 +898,7 @@
   "default": "預設",
   "Try": "試試",
   "No conversations yet": "暫無對話",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "地圖、證據和複習計畫將永久刪除，此操作無法撤銷。關聯對話將保留。",
   "New conversation": "新對話",
   "Add files & context": "新增檔案和上下文",
   "Select persona": "選擇 Persona",

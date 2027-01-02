@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "34ac2dc8622809d193f5684ce591b2c662447d58aed9c63434cb6517eb193e5d"
+      "sha256": "90dba3ff0e002cf3637a525ad8b67c6097486cb271ffc254026586a9b75ed99c"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -112,7 +112,7 @@
       "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
-      "sha256": "79572f2e1092989c8d3be55bf1b825ba6ca20ff220688f48681439d5226c25b2"
+      "sha256": "103d54962a92cd7acff20f6a8cffed7696514e2da845574470def8ec3c5f1b82"
     },
     "settings.py": {
       "sha256": "b169b0d24b414f5c3428f23d58ddf22109852b6bf49f4d9b259be4c36df26abc"

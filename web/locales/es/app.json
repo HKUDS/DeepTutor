@@ -898,6 +898,7 @@
   "Code Execution": "Ejecución de código",
   "default": "por defecto",
   "Try": "Intentar",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "El mapa, las evidencias y el calendario de repaso se eliminarán de forma permanente. Esta acción no se puede deshacer. Las conversaciones vinculadas se conservarán.",
   "No conversations yet": "Aún no hay conversaciones",
   "New conversation": "Nueva conversación",
   "Add files & context": "Añadir archivos y contexto",

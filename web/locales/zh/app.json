@@ -898,6 +898,7 @@
   "Essay": "论述题",
   "types": "种类型",
   "Type Mix": "题型分配",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "地图、证据和复习计划将被永久删除，此操作无法撤销。关联对话将保留。",
   "Enter a whole number from {{min}} to {{max}}.": "请输入 {{min}} 到 {{max}} 之间的整数。",
   "{{types}} types selected. Enter at least {{min}} so each type gets a question.": "已选 {{types}} 种题型，至少输入 {{min}}，让每种题型至少有一道题。",
   "Mimic Paper needs a source. Upload a PDF, enter the server folder of a parsed paper, or attach a document to your message.": "仿真试卷需要来源：上传 PDF、填写服务器上已解析试卷的目录，或在消息中附上文档。",

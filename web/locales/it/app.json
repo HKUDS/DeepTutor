@@ -898,6 +898,7 @@
   "Conversation deleted": "Conversazione eliminata",
   "Session not found": "Sessione non trovata",
   "Conversations:": "Conversazioni:",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "La mappa, le evidenze e il programma di ripasso saranno eliminati definitivamente. Questa operazione non può essere annullata. Le conversazioni collegate verranno conservate.",
   "Nothing to branch yet.": "Niente da ramificare ancora.",
   "Branched — the original is archived as {{id}}": "Ramificato: l'originale viene archiviato come {{id}}",
   "Usage: /resume <session ID>": "Utilizzo: /resume <ID sessione>",

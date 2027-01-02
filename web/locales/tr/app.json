@@ -899,6 +899,7 @@
   "Invalid SVG: does not start with <svg": "Geçersiz SVG: <svg ile başlamıyor",
   "Failed to render diagram": "Diyagram görüntülenemedi",
   "image": "görsel",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Harita, kanıtlar ve tekrar planı kalıcı olarak silinecek. Bu işlem geri alınamaz. Bağlı sohbetler saklanacak.",
   "calls": "çağrı",
   "Quality": "Kalite",
   "Style Hint": "Stil ipucu",

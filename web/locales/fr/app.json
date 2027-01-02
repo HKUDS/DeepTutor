@@ -898,6 +898,7 @@
   "settingsTour.knowledge.title": "Base de connaissances",
   "settingsTour.knowledge.desc": "Choisissez le moteur d'analyse documentaire qui convertit vos imports en texte.",
   "settingsTour.chat.title": "Conversation",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "La carte, les preuves et le planning de révision seront définitivement supprimés. Cette action est irréversible. Les conversations associées seront conservées.",
   "settingsTour.llm.title": "LLM",
   "settingsTour.llm.desc": "Gérez les profils LLM — fournisseur, point d'accès et modèle. Le modèle actif alimente les conversations et l'essentiel du raisonnement des agents.",
   "settingsTour.embedding.title": "Embedding",

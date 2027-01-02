@@ -1066,6 +1066,7 @@
   "DEEPTUTOR_FETCH_BACKEND is overriding the saved choice for this deployment.": "DEEPTUTOR_FETCH_BACKEND가 이 배포의 저장된 선택을 재정의합니다.",
   "Failed to load web fetch settings.": "웹 페치 설정을 불러오지 못했습니다.",
   "Loading web fetch settings...": "웹 페치 설정을 불러오는 중...",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "지도, 근거 및 복습 일정이 영구 삭제됩니다. 이 작업은 되돌릴 수 없습니다. 연결된 대화는 유지됩니다.",
   "Failed to save web fetch settings.": "웹 페치 설정을 저장하지 못했습니다.",
   "Which service fetches and extracts pages for web_fetch calls.": "web_fetch 호출 시 페이지를 가져와 추출하는 서비스.",
   "Fit": "맞춤",

@@ -898,6 +898,7 @@
   "image": "画像",
   "calls": "回の呼び出し",
   "Quality": "品質",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "マップ、学習の記録、復習スケジュールは完全に削除されます。この操作は元に戻せません。関連する会話は保持されます。",
   "Style Hint": "スタイルのヒント",
   "Paper": "論文",
   "Parsed Dir": "解析済みディレクトリ",
