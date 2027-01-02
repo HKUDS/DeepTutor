@@ -103,6 +103,12 @@ class AsyncTaskVideogenAdapter(BaseVideogenAdapter):
     ) -> tuple[bytes, str]:
         task_id = await self.submit_task(prompt, config)
         await self._notify(progress, f"Submitted {self._noun()} task; rendering… (id={task_id})")
+        return await self._collect(config, task_id, progress)
+
+    async def _collect(
+        self, config: VideogenConfig, task_id: str, progress: ProgressFn | None
+    ) -> tuple[bytes, str]:
+        """Wait for an accepted task and fetch its video."""
         with provider_errors(f"{self.label} generation", config.request_timeout):
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
                 result = await self._poll(client, config, task_id, progress)

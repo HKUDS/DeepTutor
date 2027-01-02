@@ -202,7 +202,7 @@ def _row(entry: Any, listing: Listing) -> dict[str, Any] | None:
 
 
 def _is_offered(row: dict[str, Any]) -> bool:
-    if str(row.get("status") or "").lower() in _GONE:
+    if str(row.get("status") or "").lower() in _GONE or row.get("available") is False:
         return False
     # DeepTutor also lists models it cannot serve right now.
     info = row.get("deeptutor")

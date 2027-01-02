@@ -13,6 +13,7 @@ from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAda
 from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAdapter
 from deeptutor.services.videogen.adapters.dashscope import DashScopeVideogenAdapter
 from deeptutor.services.videogen.adapters.gemini import GeminiVideogenAdapter
+from deeptutor.services.videogen.adapters.loopling import LooplingVideogenAdapter
 from deeptutor.services.videogen.adapters.minimax import MiniMaxVideogenAdapter
 from deeptutor.services.videogen.adapters.modelflare import ModelflareVideogenAdapter
 from deeptutor.services.videogen.adapters.openrouter import OpenRouterVideogenAdapter
@@ -28,6 +29,7 @@ VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
     "atlascloud": AtlasCloudVideogenAdapter(),
     "dashscope": DashScopeVideogenAdapter(),
     "gemini": GeminiVideogenAdapter(),
+    "loopling": LooplingVideogenAdapter(),
     "minimax": MiniMaxVideogenAdapter(),
     "modelflare": ModelflareVideogenAdapter(),
     "openrouter": OpenRouterVideogenAdapter(),

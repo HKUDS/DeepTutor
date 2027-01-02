@@ -156,6 +156,27 @@ CASES: list[tuple[str, str, dict[str, Any], str, dict[str, Any], dict, str, dict
         "/v1/wand/hunyuan-video/tasks/t1",
         {"status": "succeeded", "videos": [{"url": LINK}]},
     ),
+    (
+        "loopling",
+        "seedance-2.0-mini",
+        {**ASK, "duration": "8"},
+        "/v1/video/generations",
+        {**FLAT, "duration": 8, "aspect_ratio": "16:9", "resolution": "720p"}
+        | {"metadata": {"client": "DeepTutor"}},
+        {"id": "t1", "status": "queued"},
+        "/v1/video/generations/t1",
+        {"status": "succeeded", "video_url": LINK},
+    ),
+    (
+        "loopling",
+        "happywan",
+        {},
+        "/v1/video/generations",
+        {**FLAT, "metadata": {"client": "DeepTutor"}},
+        {"id": "t1", "status": "queued"},
+        "/v1/video/generations/t1",
+        {"status": "succeeded", "video_url": LINK},
+    ),
 ]
 
 
@@ -348,6 +369,8 @@ async def test_a_connection_test_asks_for_the_shortest_video(
         ("minimax", "MiniMax-Hailuo-2.3", {"duration": "10", "resolution": "1080p"}, "768P only"),
         ("tencent_tokenhub", "hy-video-v1.5", {"duration": "10"}, "5 seconds, not 10"),
         ("gemini", "gemini-omni-1.2-flash", {"aspect_ratio": "1:1"}, "16:9, 9:16"),
+        ("loopling", "m", {"base_url": "https://relay.invalid/v1"}, "loopling.ai/v1 only"),
+        ("loopling", "m", {"base_url": "http://loopling.ai/v1"}, "loopling.ai/v1 only"),
     ],
 )
 async def test_impossible_requests_are_refused_before_anything_is_billed(
@@ -415,6 +438,13 @@ async def test_impossible_requests_are_refused_before_anything_is_billed(
             {"output": {"task_id": "t1"}},
             {"output": {"task_status": "UNKNOWN"}},
             "unknown",
+        ),
+        (
+            "loopling",
+            "m",
+            {"id": "t1"},
+            {"status": "failed", "error": {"message": "a reason"}},
+            r"failed: a reason\. .* https://loopling.ai/developers/usage\?request=t1 ",
         ),
     ],
 )
