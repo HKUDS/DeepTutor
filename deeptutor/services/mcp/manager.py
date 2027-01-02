@@ -353,6 +353,13 @@ class MCPConnectionManager:
             self._locks[owner] = lock
         return lock
 
+    def _inflight_counts(self) -> dict[str, int]:
+        counts: dict[str, int] | None = getattr(self, "_inflight_calls", None)
+        if counts is None:
+            counts = {}
+            self._inflight_calls = counts
+        return counts
+
     # ── public lifecycle ───────────────────────────────────────────────
 
     async def ensure_started(self) -> None:
@@ -442,6 +449,7 @@ class MCPConnectionManager:
         reasoned about across the app's lifespan for no extra benefit.
         """
         now = asyncio.get_running_loop().time()
+        inflight = self._inflight_counts()
         candidates = sorted(
             ((owner, used) for owner, used in self._scope_used.items() if owner != keep),
             key=lambda item: item[1],
@@ -450,7 +458,7 @@ class MCPConnectionManager:
             is_idle_snapshot = now - last_used > _SCOPE_IDLE_TTL_S
             if not is_idle_snapshot and len(self._scope_used) <= _MAX_OWNER_SCOPES:
                 break
-            if self._scope_used.get(owner) != last_used or self._inflight_calls.get(owner, 0) > 0:
+            if self._scope_used.get(owner) != last_used or inflight.get(owner, 0) > 0:
                 continue
             async with self._lock_for(owner):
                 # Re-check under the lock: a turn, reload, concurrent eviction,
@@ -458,7 +466,7 @@ class MCPConnectionManager:
                 current_used = self._scope_used.get(owner)
                 if current_used is None or current_used != last_used:
                     continue
-                if self._inflight_calls.get(owner, 0) > 0:
+                if inflight.get(owner, 0) > 0:
                     continue
                 check_now = asyncio.get_running_loop().time()
                 is_idle = check_now - current_used > _SCOPE_IDLE_TTL_S
@@ -592,7 +600,8 @@ class MCPConnectionManager:
                     content="(Private-network MCP origin approval was revoked; no tool was invoked)",
                     success=False,
                 )
-        self._inflight_calls[owner] = self._inflight_calls.get(owner, 0) + 1
+        inflight = self._inflight_counts()
+        inflight[owner] = inflight.get(owner, 0) + 1
         try:
             return _coerce_call_outcome(
                 await self._call_watching_connection(
@@ -660,11 +669,11 @@ class MCPConnectionManager:
                 success=False,
             )
         finally:
-            remaining = self._inflight_calls.get(owner, 0) - 1
+            remaining = inflight.get(owner, 0) - 1
             if remaining > 0:
-                self._inflight_calls[owner] = remaining
+                inflight[owner] = remaining
             else:
-                self._inflight_calls.pop(owner, None)
+                inflight.pop(owner, None)
 
     async def _call_watching_connection(
         self,
