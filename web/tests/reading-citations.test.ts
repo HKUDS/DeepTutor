@@ -443,6 +443,12 @@ test("a marker with no nearby phrase still renders as a marker", () => {
   );
 });
 
+test("leaves locator citations inside math and URLs literal", () => {
+  for (const input of ["$[p.12]$", "https://x/[p.12]"]) {
+    assert.equal(linkifyLocatorCitations(input), input);
+  }
+});
+
 test("absorption is still idempotent", () => {
   const once = linkifyLocatorCitations(
     "It is on page 3 of the document [p.3].",
@@ -457,4 +463,33 @@ test("discarded list entries cannot reappear as links to unverified pages", () =
       "[p.3](#dt-locator-3)",
     );
   }
+});
+
+test("keeps citations between currency amounts linkable", () => {
+  const text = "The quote is $5 ([p.12]) or $10 for two.";
+  assert.equal(findLocatorCitations(text).length, 1);
+  assert.equal(
+    linkifyLocatorCitations(text),
+    `The quote is $5 ([p.12](${LOCATOR_HREF_PREFIX}12)) or $10 for two.`,
+  );
+});
+
+test("still masks citations inside maths spans", () => {
+  assert.equal(
+    linkifyLocatorCitations("Formula $x + [p.12]$ and [p.3]."),
+    `Formula $x + [p.12]$ and [p.3](${LOCATOR_HREF_PREFIX}3).`,
+  );
+  assert.equal(
+    linkifyLocatorCitations("Display $$[p.12]$$ and \\([p.13]\\) and [p.3]."),
+    `Display $$[p.12]$$ and \\([p.13]\\) and [p.3](${LOCATOR_HREF_PREFIX}3).`,
+  );
+});
+
+test("keeps citations between math delimiters written as separate code spans linkable", () => {
+  const text = "Write `\\(` before [p.12] and `\\)` after.";
+  assert.equal(findLocatorCitations(text).length, 1);
+  assert.equal(
+    linkifyLocatorCitations(text),
+    `Write \`\\(\` before [p.12](${LOCATOR_HREF_PREFIX}12) and \`\\)\` after.`,
+  );
 });

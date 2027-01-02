@@ -9,6 +9,7 @@ import {
   extractReaderHeadings,
   filterReaderHeadings,
   filterOutlineNodes,
+  readerHeadingLine,
   readerLinesWithHeadings,
 } from "../lib/reading-outline";
 
@@ -49,6 +50,15 @@ test("keeps an ancestor when only its child matches a filter", () => {
   assert.equal(filtered[0].row.title, "Installation");
   assert.equal(filtered[0].children.length, 1);
   assert.equal(filtered[0].children[0].row.title, "Docker");
+});
+
+test("keeps a trailing hash that belongs to the heading title", () => {
+  assert.equal(readerHeadingLine("# C#")?.title, "C#");
+  assert.equal(readerHeadingLine("## F#")?.title, "F#");
+  assert.equal(readerHeadingLine("# A##")?.title, "A##");
+  // A whitespace-separated run is still CommonMark closing syntax.
+  assert.equal(readerHeadingLine("# Title #")?.title, "Title");
+  assert.equal(readerHeadingLine("## Section ##")?.title, "Section");
 });
 
 test("extracts Markdown headings and skips fenced code", () => {

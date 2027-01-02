@@ -1,6 +1,7 @@
 "use client";
 
 import { mapMarkdownProse } from "./markdown-fences";
+import { MATH_SPAN_REGEX } from "./math-spans";
 
 const INVISIBLE_CONTROL_REGEX =
   /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
@@ -140,12 +141,6 @@ const ALLOWED_HTML_TAGS = new Set<string>([
 
 const HTML_LIKE_TAG_REGEX = /<\/?([A-Za-z][A-Za-z0-9_-]*)\b[^<>]*?\/?>/g;
 const INLINE_CODE_SPAN_REGEX = /`[^`\n]*`/g;
-// Display math (\[…\], \(…\), $$…$$) plus single-dollar inline math ($…$).
-// The inline form mirrors remark-math's "tight" rule — no space just inside the
-// delimiters — so prose currency like "$5 and $10" is not swallowed, while real
-// inline math ($x = [1, 5, 9]$) is protected from citation linkification.
-const MATH_SPAN_REGEX =
-  /\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|\$(?!\s)(?:\\.|[^$\n])*?(?<!\s)\$/g;
 // ``**Label: **value`` — a label whose closing marker has whitespace just
 // inside it, which CommonMark does not read as strong emphasis, so the raw
 // asterisks stay on screen. Deliberately narrow: the capture must start at a

@@ -27,12 +27,15 @@ export function headingAnchor(locator: number, index: number): string {
   return `dt-reader-heading-${locator}-${index + 1}`;
 }
 
-const HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*$/;
+// Closing hashes are heading syntax only when whitespace separates them from
+// the title. Without that guard, "# C#" lost the language's "#" and became
+// "C" in the outline.
+const HEADING_PATTERN = /^(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/;
 
 export function readerHeadingLine(line: string): ReaderHeading | null {
   const match = HEADING_PATTERN.exec(line.trim());
   if (!match) return null;
-  const title = match[2].replace(/\s+#+$/, "").trim();
+  const title = match[2].trim();
   if (!title) return null;
   return { id: "", title, level: match[1].length };
 }

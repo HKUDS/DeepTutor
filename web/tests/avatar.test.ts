@@ -91,6 +91,8 @@ test("parseAvatarMarker degrades everything else to the fallback", () => {
     "icon:leaf:teal:extra",
     "../etc/passwd",
     "javascript:alert(1)",
+    "img:",
+    "img:   ",
   ];
   for (const input of fallbackInputs) {
     assert.deepEqual(
