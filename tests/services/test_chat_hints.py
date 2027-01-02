@@ -166,3 +166,37 @@ def test_sanitize_strips_list_markers_but_keeps_leading_text() -> None:
     assert chat_hints._sanitize("-3 squared is 9, right?", "en") == "-3 squared is 9, right?"
     assert chat_hints._sanitize("*args or **kwargs here?", "en") == "*args or **kwargs here?"
     assert chat_hints._sanitize("#include fails to compile", "en") == "#include fails to compile"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["regenerate", "language"])
+async def test_hint_refreshes_without_an_extra_message(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    material = _material()
+    language = "en"
+
+    async def collect(_session_id: str) -> chat_hints._Material:
+        return material
+
+    async def call_llm(current: chat_hints._Material, lang: str) -> str:
+        if lang == "zh":
+            return "为什么要重试？"
+        if "disabled" in current.transcript[-1][1]:
+            return "How can I enable retries?"
+        return "Why three attempts?"
+
+    monkeypatch.setattr(chat_hints, "_collect", collect)
+    monkeypatch.setattr(chat_hints, "_call_llm", call_llm)
+    monkeypatch.setattr(chat_hints, "_response_language", lambda: language)
+
+    first = await chat_hints.get_ask_hint("session-1")
+    assert first["hint"] == "Why three attempts?"
+    if change == "regenerate":
+        material.transcript[-1] = ("assistant", "Retries are disabled.")
+    else:
+        language = "zh"
+    second = await chat_hints.get_ask_hint("session-1")
+    assert second["hint"] == (
+        "How can I enable retries?" if change == "regenerate" else "为什么要重试？"
+    )

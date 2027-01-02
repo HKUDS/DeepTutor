@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import hashlib
+import json
 import logging
 import re
 import time
@@ -77,8 +79,11 @@ _cache = _hint_cache.values
 _inflight = _hint_cache.inflight
 
 
-def _cache_key(session_id: str, transcript_length: int) -> str:
-    return f"{session_id}\0{transcript_length}"
+def _cache_key(session_id: str, material: _Material, language: str) -> str:
+    # Regenerating an answer can change the prompt without adding a turn.
+    # Keep the bounded transcript itself out of the cache keys.
+    context = json.dumps([session_id, material.transcript_length, material.transcript, language])
+    return hashlib.sha256(context.encode()).hexdigest()
 
 
 # -- Material -----------------------------------------------------------------
@@ -268,12 +273,11 @@ async def _call_llm(material: _Material, language: str) -> str:
         )
 
 
-async def _generate(session_id: str, material: _Material) -> AskHint:
+async def _generate(session_id: str, material: _Material, language: str) -> AskHint:
     empty = AskHint(hint="", session_id=session_id, generated_at=time.time())
     if not material:
         return empty
 
-    language = _response_language()
     try:
         raw = await _call_llm(material, language)
     except asyncio.TimeoutError:
@@ -312,11 +316,12 @@ async def get_ask_hint(session_id: str) -> dict[str, Any]:
     if not material:
         return AskHint(hint="", session_id=session_id, generated_at=time.time()).to_dict()
 
-    key = _cache_key(session_id, material.transcript_length)
+    language = _response_language()
+    key = _cache_key(session_id, material, language)
     try:
         value = await _hint_cache.get_or_create(
             key,
-            lambda: _generate(session_id, material),
+            lambda: _generate(session_id, material, language),
             cache_when=lambda item: bool(item.hint),
         )
     except Exception:
