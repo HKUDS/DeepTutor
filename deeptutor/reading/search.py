@@ -145,7 +145,10 @@ def locate_quote(text: str, quote: str) -> int:
     direct = text.lower().find(quote.lower())
     if direct >= 0:
         return direct
-    return normalise(text).find(normalise(quote))
+    # A punctuation-only quote can match literally, but an empty normalised
+    # string would otherwise verify at the start of every page.
+    target = normalise(quote)
+    return normalise(text).find(target) if target else -1
 
 
 def _literal_hits(
