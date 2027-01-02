@@ -112,7 +112,8 @@ def markdown_to_anki_html(text: str) -> str:
             body = html.escape(code.strip("\n")).replace("\n", "<br>")
             return stash(f"<pre><code>{body}</code></pre>")
         if match.lastgroup == "code":
-            return stash(f"<code>{html.escape(raw[1:-1])}</code>")
+            code = raw[1:-1].replace("\n", " ")
+            return stash(f"<code>{html.escape(code)}</code>")
         if match.lastgroup == "block_math":
             # Keep TeX commands separate from the next line when flattening the field.
             math = raw[2:-2].strip().replace("\n", " ")
