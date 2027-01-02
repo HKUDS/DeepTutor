@@ -44,8 +44,11 @@ _CONTENT_XPATHS = [
     "//*[@role='main']",
     "//main",
     "//*[@id='main-content']",
-    "//div[contains(@class, 'content')]",
 ]
+# Also matches layout classes (``justify-content-center``) and small boxes in the
+# article (AsciiDoc puts a ``content`` div in every block), so a match only counts
+# as the root when it holds most of the page's text.
+_LOOSE_CONTENT_XPATH = "//div[contains(@class, 'content')]"
 
 # Exact class/id components that normally identify navigation or page chrome.
 # Splitting names on punctuation is deliberate: a raw substring check for
@@ -85,6 +88,9 @@ _CHROME_NAME_PARTS = frozenset(
         "toolbar",
     }
 )
+# Documentation generators give these elements an id made from their title, so
+# ``id="search-parameters"`` names a topic and not a search box.
+_ANCHOR_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6", "section", "dt", "a", "span"})
 _CHROME_ROLES = frozenset({"banner", "complementary", "contentinfo", "navigation", "search"})
 
 # Classes highlighters put on the line numbers they print beside the code:
@@ -100,6 +106,11 @@ _LINE_NUMBER_CLASSES = frozenset(
         "lnt",
         "rouge-gutter",
     }
+)
+
+# Elements whose text is not joined to its neighbours inside a table cell.
+_CELL_BREAK_TAGS = frozenset(
+    {"br", "p", "div", "li", "ul", "ol", "dt", "dd", "pre", "blockquote", "table", "tr"}
 )
 
 
@@ -296,19 +307,26 @@ def _content_score(el) -> tuple[int, int, int]:
 
 def _select_content_element(tree):
     """Choose the strongest semantic/content candidate from the document."""
-    candidates = []
-    seen: set[int] = set()
-    for xpath in _CONTENT_XPATHS:
-        for el in tree.xpath(xpath):
-            identity = id(el)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            candidates.append(el)
-    if candidates:
-        return max(candidates, key=_content_score)
+    semantic = [el for xpath in _CONTENT_XPATHS for el in tree.xpath(xpath)]
+    best = max([*semantic, *tree.xpath(_LOOSE_CONTENT_XPATH)], key=_content_score, default=None)
+    if best is not None and best in semantic:
+        return best
     body = tree.xpath("//body")
-    return body[0] if body else tree
+    root = body[0] if body else tree
+    if best is not None and _readable_length(best) * 2 >= _readable_length(root):
+        return best
+    return root
+
+
+def _readable_length(el) -> int:
+    """Length of the text left after dropping stripped tags and page chrome."""
+    total = len((el.text or "").strip())
+    for child in el:
+        tag = _tag_name(child)
+        if tag and tag not in _STRIP_TAGS and not _looks_like_chrome(child):
+            total += _readable_length(child)
+        total += len((child.tail or "").strip())
+    return total
 
 
 def _looks_like_chrome(el) -> bool:
@@ -316,7 +334,10 @@ def _looks_like_chrome(el) -> bool:
     role = str(el.get("role") or "").strip().lower()
     if role in _CHROME_ROLES:
         return True
-    names = f"{el.get('class') or ''} {el.get('id') or ''}".lower()
+    names = (el.get("class") or "").lower()
+    # Older Sphinx releases write <div class="section" id="...">.
+    if _tag_name(el) not in _ANCHOR_TAGS and "section" not in names.split():
+        names = f"{names} {(el.get('id') or '').lower()}"
     parts = set(re.findall(r"[a-z0-9]+", names))
     # Keep both components (``sidebar`` in ``docs-sidebar``) and collapsed CSS
     # names (``backtotop`` in ``back-to-top``).  Exact matching at both levels
@@ -643,19 +664,28 @@ def _code_table_to_markdown(el, base_url: str) -> str | None:
     return _element_to_markdown(el, base_url=base_url)
 
 
+def _cell_text(node) -> str:
+    """Text of a table cell, with a space where a line or block ends."""
+    text = (node.text or "") if _tag_name(node) else ""
+    text += "".join(_cell_text(child) + (child.tail or "") for child in node)
+    return f" {text} " if _tag_name(node) in _CELL_BREAK_TAGS else text
+
+
 def _table_to_markdown(el) -> str:
     """Best-effort conversion of a <table> to markdown table."""
     rows = []
+    header_cols = 0
     for tr in el.xpath(".//tr"):
         cells = []
         for cell in tr.xpath(".//td | .//th"):
-            cells.append(cell.text_content().strip().replace("|", "\\|"))
+            # A Markdown table row cannot span lines.
+            cells.append(" ".join(_cell_text(cell).split()).replace("|", "\\|"))
         if cells:
+            header_cols = header_cols or len(cells)
             rows.append("| " + " | ".join(cells) + " |")
     if not rows:
         return ""
     # Add header separator after first row
-    header_cols = rows[0].count("|") - 1
     separator = "| " + " | ".join(["---"] * header_cols) + " |"
     rows.insert(1, separator)
     return "\n".join(rows)

@@ -99,7 +99,14 @@ def saved_window_fields(model: dict[str, Any]) -> dict[str, Any]:
     return {"context_window": value, "context_window_source": source} if value else {}
 
 
-def window_option(model: dict[str, Any], output_target: int, global_window: int) -> dict[str, Any]:
+def window_option(
+    model: dict[str, Any],
+    output_target: int,
+    global_window: int,
+    *,
+    binding: str | None = None,
+    base_url: str | None = None,
+) -> dict[str, Any]:
     """Preserve the raw option field for old clients and report the actual agent limit."""
     from deeptutor.services.llm.context_window import (
         configured_model_window,
@@ -111,11 +118,17 @@ def window_option(model: dict[str, Any], output_target: int, global_window: int)
     name = str(model.get("model") or "").strip()
     configured, source = configured_model_window(model)
     effective, source = resolve_chat_window(
-        model=name, global_window=global_window, context_window=configured, source=source
+        model=name,
+        global_window=global_window,
+        context_window=configured,
+        source=source,
+        binding=binding,
+        base_url=base_url,
     )
     limit = known_output_limit(name)
     return {
-        "context_window": configured or default_context_window_for_model(model=name),
+        "context_window": configured
+        or default_context_window_for_model(model=name, binding=binding, base_url=base_url),
         "context_window_source": source,
         "effective_context_window": effective,
         "output_target": cap_output_tokens(output_target, model=name, context_window=effective),
@@ -195,7 +208,9 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
                     profile_id == active_profile_id and model_id == active_model_id
                 ),
             }
-            option.update(window_option(model, output_target, global_window))
+            option.update(
+                window_option(model, output_target, global_window, binding=model_provider)
+            )
             reasoning_effort = str(model.get("reasoning_effort") or "").strip().lower()
             if reasoning_effort:
                 option["reasoning_effort"] = reasoning_effort

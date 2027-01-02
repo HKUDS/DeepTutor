@@ -66,6 +66,18 @@
     </td>
     <td valign="middle">ModelGo est une plateforme d'API IA qui offre un accès unifié aux principaux modèles, notamment Claude, GPT, Gemini et DeepSeek (40 % de réduction sur v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Inscrivez-vous</a> et recevez jusqu'à 25 $ de bonus lors de votre recharge.</td>
   </tr>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelflare-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelflare.svg">
+          <img src="../../assets/figs/partners/modelflare.svg" alt="Modelflare" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">Modelflare propose plus de 200 modèles de texte, d'image et de vidéo à bas coût, jusqu'à 85 % de succès de cache garantis sur GPT et un remboursement sans justification sous 24 heures. <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">Inscrivez-vous</a> et recevez 0,25 $ ; une recharge de 20 $ donne accès aux tarifs GPT ×0,015, et de 50 $ aux tarifs Claude ×0,1.</td>
+  </tr>
 </table>
 
 #### Partenaires

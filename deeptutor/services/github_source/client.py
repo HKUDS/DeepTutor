@@ -8,6 +8,8 @@ is optional but recommended — it lifts the unauthenticated rate limit from
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import logging
@@ -24,6 +26,7 @@ GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_S = 30.0
 MAX_FILE_BYTES = 2 * 1024 * 1024  # Default per-file download cap (2 MB)
 COMPARE_FILES_LIMIT = 300  # GitHub REST compare API caps `files` at 300 entries
+_MAX_ERROR_BODY_BYTES = 4096  # Cap error response body buffered on non-2xx streams
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,17 @@ def _headers() -> dict[str, str]:
     return h
 
 
+def _quote_path(value: str) -> str:
+    """Percent-encode a repo, ref or tree path for use inside a request URL.
+
+    The tree/compare APIs return raw, unencoded names (e.g. ``pages.zh/common/%.md``),
+    and branch names may hold the same characters, so interpolating them as-is
+    yields malformed URLs: a bare ``%`` is rejected by GitHub with 400, ``#``
+    and ``?`` truncate the path.  ``safe="/"`` keeps the segment separators.
+    """
+    return quote(value, safe="/")
+
+
 _REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/(?!\.{1,2}\Z)[A-Za-z0-9._-]+")
 
 
@@ -123,7 +137,13 @@ _match_glob = match_glob
 
 
 class GitHubClient:
-    """Thin async wrapper around the handful of REST endpoints we need."""
+    """Thin async wrapper around the handful of REST endpoints we need.
+
+    Supports ``async with GitHubClient(...) as client:`` to reuse a single
+    underlying ``httpx.AsyncClient`` across requests in a sync session.
+    An open session is intended for a single sync flow and should not be
+    entered or exited concurrently across unrelated tasks.
+    """
 
     def __init__(
         self,
@@ -133,12 +153,64 @@ class GitHubClient:
     ) -> None:
         self._timeout_s = timeout_s
         self._client_factory = client_factory
+        self._shared_cm: Any = None
+        self._shared_client: Any = None
+        self._session_depth: int = 0
         self.last_tree_truncated = False
         self.last_compare_truncated = False
 
+    def _make_client_cm(self) -> Any:
+        if self._client_factory is not None:
+            return self._client_factory()
+        return httpx.AsyncClient(timeout=self._timeout_s)
+
+    async def __aenter__(self) -> GitHubClient:
+        if self._session_depth == 0:
+            cm = self._make_client_cm()
+            entered = await cm.__aenter__()
+            self._shared_cm = cm
+            self._shared_client = entered
+        self._session_depth += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if self._session_depth <= 0:
+            return False
+        self._session_depth -= 1
+        if self._session_depth == 0:
+            cm = self._shared_cm
+            self._shared_cm = None
+            self._shared_client = None
+            if cm is not None:
+                await cm.__aexit__(exc_type, exc_val, exc_tb)
+        return False
+
+    @asynccontextmanager
+    async def _acquire_http_client(self) -> AsyncIterator[Any]:
+        if self._shared_client is not None:
+            yield self._shared_client
+            return
+        async with self._make_client_cm() as client:
+            yield client
+
+    @staticmethod
+    async def _read_error_snippet(resp: Any, *, max_bytes: int = _MAX_ERROR_BODY_BYTES) -> str:
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in resp.aiter_bytes():
+            if not chunk:
+                continue
+            remaining = max_bytes - total
+            if remaining <= 0:
+                break
+            chunks.append(chunk[:remaining])
+            total += min(len(chunk), remaining)
+            if total >= max_bytes:
+                break
+        return b"".join(chunks).decode("utf-8", errors="replace")[:500]
+
     async def _request_json(self, method: str, url: str, **kw: Any) -> Any:
-        factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
-        async with factory() as client:
+        async with self._acquire_http_client() as client:
             resp = await client.request(method, url, headers=_headers(), **kw)
         if resp.status_code >= 400:
             try:
@@ -152,14 +224,12 @@ class GitHubClient:
     async def _request_bytes(
         self, url: str, *, path: str = "", max_bytes: int | None = None, **kw: Any
     ) -> bytes:
-        factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
-        async with factory() as client:
+        async with self._acquire_http_client() as client:
             async with client.stream("GET", url, headers=_headers(), **kw) as resp:
                 if resp.status_code >= 400:
-                    body = await resp.aread()
                     raise GitHubAPIError(
                         resp.status_code,
-                        body.decode("utf-8", errors="replace")[:500],
+                        await self._read_error_snippet(resp),
                     )
                 if max_bytes is not None:
                     content_length = resp.headers.get("content-length")
@@ -181,11 +251,14 @@ class GitHubClient:
                 return b"".join(chunks)
 
     async def get_default_branch(self, repo: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}")
+        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}")
         return data.get("default_branch", "main")
 
     async def get_latest_commit_sha(self, repo: str, branch: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}/commits/{branch}")
+        data = await self._request_json(
+            "GET",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/commits/{_quote_path(branch)}",
+        )
         return data["sha"]
 
     async def get_tree(
@@ -198,7 +271,7 @@ class GitHubClient:
     ) -> list[TreeEntry]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{branch}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/git/trees/{_quote_path(branch)}",
             params={"recursive": "1"},
         )
         self.last_tree_truncated = bool(data.get("truncated"))
@@ -226,7 +299,8 @@ class GitHubClient:
     async def compare_commits(self, repo: str, base: str, head: str) -> list[FileChange]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/compare/{base}...{head}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/compare/"
+            f"{_quote_path(base)}...{_quote_path(head)}",
         )
         files = data.get("files", [])
         current_paths = {item.get("filename", "") for item in files}
@@ -261,5 +335,5 @@ class GitHubClient:
         max_bytes: int | None = MAX_FILE_BYTES,
     ) -> bytes:
         encoded_path = quote(path.lstrip("/"), safe="/")
-        url = f"https://raw.githubusercontent.com/{repo}/{ref}/{encoded_path}"
+        url = f"https://raw.githubusercontent.com/{_quote_path(repo)}/{_quote_path(ref)}/{encoded_path}"
         return await self._request_bytes(url, path=path, max_bytes=max_bytes)

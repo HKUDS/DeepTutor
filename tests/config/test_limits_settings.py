@@ -94,3 +94,41 @@ def test_the_excerpt_clip_equal_to_the_budget_is_allowed(
     settings = _with_env(monkeypatch, max_source_excerpt=24_000, max_source_total=24_000)
 
     assert settings.topic_generation.max_source_excerpt == 24_000
+
+
+def test_tutoring_and_book_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = LimitsSettings()
+    assert settings.topic_materials.model_dump() == {
+        "max_chapter_chars": 24_000,
+        "max_notebook_chars": 120_000,
+        "max_book_chars": None,
+        "max_total_chars": 600_000,
+        "max_chapters_per_book": 40,
+    }
+    assert settings.book_inputs.model_dump() == {"max_source_refs": 32, "max_source_chars": 80_000}
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_INPUTS__MAX_SOURCE_REFS", "64")
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__TOPIC_MATERIALS__MAX_BOOK_CHARS", "320000")
+    assert LimitsSettings().book_inputs.max_source_refs == 64
+    assert LimitsSettings().topic_materials.max_book_chars == 320000
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_INPUTS__MAX_SOURCE_CHARS", "0")
+    with pytest.raises(ValidationError):
+        LimitsSettings()
+
+
+def test_book_evidence_defaults_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert LimitsSettings().book_evidence.model_dump() == {
+        "record_chunk_chars": 3000,
+        "max_report_chunks": 96,
+        "kb_chunk_chars": 1200,
+        "summary_chunks": 24,
+        "summary_chunk_chars": 320,
+        "spine_chunks": 18,
+        "spine_chunk_chars": 280,
+        "section_outline_chars": 1800,
+        "section_chunks": 8,
+        "subsection_chunks": 3,
+        "subsection_chunk_chars": 320,
+    }
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_EVIDENCE__RECORD_CHUNK_CHARS", "0")
+    with pytest.raises(ValidationError):
+        LimitsSettings()

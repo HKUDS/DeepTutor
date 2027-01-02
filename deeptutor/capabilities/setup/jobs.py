@@ -162,21 +162,22 @@ def _start_model_download(engine: str) -> tuple[bool, str, Any]:
 
 
 def _start_mineru_download() -> tuple[bool, str, Any]:
-    from deeptutor.services.config.runtime_settings import get_runtime_settings_service
+    from deeptutor.services.config.mineru_backends import mineru_model_download_type
+    from deeptutor.services.parsing.engines.mineru.config import resolve_mineru_config
+    from deeptutor.services.parsing.engines.mineru.formats import MINERU_INSTALL_COMMAND
     from deeptutor.services.parsing.engines.mineru.models import (
         get_model_download_manager,
         resolve_models_downloader,
     )
 
-    settings = get_runtime_settings_service().load_document_parsing()
-    engine_settings = (settings.get("engines") or {}).get("mineru") or {}
-    resolved = resolve_models_downloader(str(engine_settings.get("local_cli_path") or ""))
+    config = resolve_mineru_config()
+    resolved = resolve_models_downloader(config.local_cli_path)
     if not resolved.get("found"):
         return (
             False,
             (
                 "The MinerU model downloader was not found. Install current MinerU first "
-                "(`pip install -U 'mineru[all]>=3.4.5'`); legacy magic-pdf has no "
+                f"(`{MINERU_INSTALL_COMMAND}`); legacy magic-pdf has no "
                 "one-step download."
             ),
             None,
@@ -184,9 +185,9 @@ def _start_mineru_download() -> tuple[bool, str, Any]:
     manager = get_model_download_manager()
     started = manager.start(
         downloader=str(resolved.get("path") or ""),
-        model_type=str(engine_settings.get("model_version") or "pipeline"),
-        source=str(engine_settings.get("model_download_source") or "huggingface"),
-        endpoint=str(engine_settings.get("model_download_endpoint") or ""),
+        model_type=mineru_model_download_type(config.model_version),
+        source=config.model_download_source,
+        endpoint=config.model_download_endpoint,
     )
     return bool(started.get("ok")), str(started.get("message") or ""), manager
 

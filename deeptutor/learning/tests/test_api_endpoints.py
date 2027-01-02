@@ -57,6 +57,128 @@ def _module_payload(module_id: str = "m1", kp_id: str = "kp1") -> dict:
     }
 
 
+def test_archive_suspends_reviews_and_preserves_explicit_pause(client, tmp_path):
+    from deeptutor.capabilities.mastery.tools import MasteryStatusTool
+    from deeptutor.learning.policy import due_reviews
+
+    store = LearningStore(root=tmp_path)
+    folder = store.create_topic_folder("Math")
+    topic = client.post(
+        "/api/mastery-paths/topics",
+        json={
+            "name": "Vectors",
+            "goal": "Master vectors",
+            "folder_id": folder.folder_id,
+            "modules": [_module_payload(f"m{i}", f"kp{i}") for i in range(3)],
+        },
+    ).json()
+    path_id = topic["path_id"]
+    url = f"/api/mastery-paths/topics/{path_id}"
+    store.bind_session(path_id, "conversation")
+    scheduler = SpacedRepetitionScheduler()
+    progress = store.load(path_id)
+    for module in progress.modules:
+        kp = module.knowledge_points[0]
+        progress.qualitative_mastery[kp.id] = True
+        state = scheduler.get_initial_state(kp.type, now=time.time() - 30 * 86400)
+        progress.repetition_states[kp.id] = state
+    progress.review_queue = scheduler.build_review_queue(progress)
+    store.save(progress)
+    original = store.load(path_id)
+
+    def check(archived, paused):
+        # Reload through each consumer, including a fresh store after every change.
+        fresh = LearningStore(root=tmp_path)
+        loaded = fresh.load(path_id)
+        assert loaded.repetition_states == original.repetition_states
+        assert loaded.review_queue == original.review_queue
+        assert loaded.review_strategy == original.review_strategy
+        assert loaded.modules == original.modules
+        assert fresh.list_session_ids(path_id) == ["conversation"]
+        assert bool(fresh.list_topic_snapshots()) is not archived
+        rows = client.get("/api/mastery-paths/topics?include_archived=true").json()["topics"]
+        [row] = rows
+        assert row["path_id"] == path_id
+        assert client.get(url).json()["map"]["due_reviews"] == row["map"]["due_reviews"]
+        assert row["metadata"]["status"] == ("archived" if archived else "active")
+        assert row["metadata"]["folder_id"] == folder.folder_id
+        assert row["map"]["complete"]
+        suspended = archived or paused
+        assert row["review_settings"]["paused"] is suspended
+        expected = 0 if suspended else 3
+        assert row["map"]["due_reviews"] == len(row["reviews"]) == expected
+        assert (row["next"]["action"] == "review") is not suspended
+        assert len(scheduler.get_due_tasks(loaded)) == len(due_reviews(loaded)) == expected
+        brief = MasteryStatusTool._working_brief(
+            {**row, "learning_stages": {}, "visual_requirements": {}}, loaded
+        )
+        assert len(set(brief["due_review_ids"])) == expected
+
+    check(False, False)
+    store.acquire_path_lease(path_id, "conversation", "active-turn")
+    for setting, body, archived, paused in (
+        ("archive", {"archived": True}, True, False),
+        ("archive", {"archived": False}, False, False),
+        ("review-settings", {"paused": True}, False, True),
+        ("archive", {"archived": True}, True, True),
+        ("archive", {"archived": False}, False, True),
+        ("review-settings", {"paused": False}, False, False),
+    ):
+        result = client.put(f"{url}/{setting}", json=body)
+        assert result.status_code == 200
+        check(archived, paused)
+        assert store.get_path_lease(path_id).turn_id == "active-turn"
+        # Repeating the same request should not create a new revision.
+        repeated = client.put(f"{url}/{setting}", json=body)
+        assert repeated.json()["path_revision"] == result.json()["path_revision"]
+
+
+def test_archive_and_pause_require_an_existing_path_and_boolean_values(client):
+    base = "/api/mastery-paths/topics/missing"
+    for setting, field in (("archive", "archived"), ("review-settings", "paused")):
+        assert client.put(f"{base}/{setting}", json={field: True}).status_code == 404
+        assert client.put(f"{base}/{setting}", json={field: "false"}).status_code == 422
+        assert client.put(f"{base}/{setting}", json={}).status_code == 422
+
+
+def test_review_advice_is_a_read_only_projection(client, tmp_path):
+    store = LearningStore(root=tmp_path)
+    progress = LearningProgress(
+        book_id="advice",
+        name="Review advice",
+        modules=[
+            LearningModule(
+                id="m",
+                name="Module",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="point", name="Point", type=KnowledgeType.MEMORY, module_id="m"
+                    )
+                ],
+            )
+        ],
+        mastery_levels={"point": 1.0},
+        quiz_attempts=[
+            QuizAttempt(question_id="first", knowledge_point_id="point", is_correct=False),
+            QuizAttempt(question_id="second", knowledge_point_id="point", is_correct=False),
+        ],
+    )
+    state = SpacedRepetitionScheduler().get_initial_state(
+        KnowledgeType.MEMORY, now=time.time() - 86400 * 10
+    )
+    progress.repetition_states["point"] = state
+    progress.knowledge_types["point"] = KnowledgeType.MEMORY
+    store.save(progress)
+    before = store.load("advice").model_dump()
+    reviews = client.get("/api/mastery-paths/topics/advice").json()["reviews"]
+    assert reviews[0]["repeated_independent_failures"] == 2
+    assert reviews[0]["recommended_rank"] == 0
+    report = client.get("/api/mastery-paths/progress/advice/objectives/point").json()["objective"]
+    assert report["repeated_failure_candidate"] == {"count": 2, "question_ids": ["first", "second"]}
+    assert store.load("advice").model_dump() == before
+
+
 def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path):
     store = LearningStore(root=tmp_path)
     progress = LearningProgress(book_id="srs-path", name="SRS path")
@@ -76,6 +198,7 @@ def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path
     assert response.status_code == 200
     assert response.json()["review_settings"] == {
         "desired_retention": 0.97,
+        "paused": False,
         "scope": "path",
         "strategy": None,
     }
@@ -86,6 +209,7 @@ def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path
     assert reloaded.repetition_states["kp1"].next_review_at < old_due
     assert client.get("/api/mastery-paths/topics/srs-path/review-settings").json() == {
         "desired_retention": 0.97,
+        "paused": False,
         "scope": "path",
         "strategy": None,
     }
@@ -1569,6 +1693,7 @@ class TestManualObjectiveActions:
         assert progress.learning_evidence == []
         assert progress.learner_mastery_overrides == {}
         assert progress.deferred_objectives["kp1"].note == "The question is missing"
+        assert response.json()["deferred_at"] == progress.deferred_objectives["kp1"].created_at
         summary = response.json()["map"]
         assert summary["counts"]["mastered"] == 0
         assert summary["complete"] is False
@@ -1639,7 +1764,9 @@ class TestResumeDeferredObjective:
         store = TestManualObjectiveActions()._path(client, app)
         response = client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": note})
         assert response.status_code == 200, response.text
-        return store, client.get(self.REPORT).json()["objective"]["deferred_at"]
+        report_deferred_at = client.get(self.REPORT).json()["objective"]["deferred_at"]
+        assert response.json()["deferred_at"] == report_deferred_at
+        return store, response.json()["deferred_at"]
 
     def _resume(self, client, deferred_at, kp_id="kp1"):
         return client.post(

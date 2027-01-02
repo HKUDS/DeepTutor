@@ -19,7 +19,7 @@ from typing import Any, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,13 @@ from deeptutor.services.config import (
     restore_catalog_secrets,
 )
 from deeptutor.services.config.image_description import ImageDescriptionModelSelection
+from deeptutor.services.config.mineru_backends import (
+    MINERU_CLOUD_BACKENDS,
+    MINERU_LOCAL_BACKENDS,
+    MINERU_UNSUPPORTED_LOCAL_BACKENDS,
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from deeptutor.services.config.origins import normalize_origins
 from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
@@ -68,6 +75,7 @@ from deeptutor.services.github_copilot_auth import get_github_copilot_auth_servi
 from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
+from deeptutor.services.persona import visible_persona_exists
 from deeptutor.services.session.usage_statistics import UsageStatistics
 from deeptutor.services.settings.chat_consult import ChatConsultSettings
 from deeptutor.services.settings.interface_settings import (
@@ -76,6 +84,8 @@ from deeptutor.services.settings.interface_settings import (
 from deeptutor.services.settings.interface_settings import (
     UiLanguage,
     atomic_update,
+    get_mastery_question_bank_sync,
+    normalize_default_persona,
     resolve_display_settings,
     resolve_languages,
     sanitize_enabled_tools,
@@ -259,8 +269,18 @@ class VoiceAutoplayUpdate(BaseModel):
     voice_autoplay: bool
 
 
+class MasteryQuestionBankSettings(BaseModel):
+    mastery_question_bank_sync: StrictBool = True
+
+
 class VoiceMathSpeakUpdate(BaseModel):
     voice_math_speak: bool
+
+
+class DefaultPersonaUpdate(BaseModel):
+    # "" clears back to Default (no persona); a name must resolve to a
+    # visible persona at write time (checked in the endpoint).
+    default_persona: str = Field(default="", max_length=64)
 
 
 class ChatResponseTimeoutUpdate(BaseModel):
@@ -398,6 +418,16 @@ class ModelCapabilitiesQuery(BaseModel):
     model: str = ""
 
 
+class ModelCatalogStatusResponse(BaseModel):
+    source: Literal["bundled", "remote"]
+    url: str
+    snapshot_date: str
+    fetched_at: str | None = None
+    provider_count: int
+    model_count: int
+    last_error: str | None = None
+
+
 class ProviderProbePayload(BaseModel):
     binding: str = "openai"
     base_url: str = ""
@@ -478,6 +508,9 @@ class HarnessSettingsUpdate(BaseModel):
     llm_stream_idle_timeout_seconds: Optional[int] = _harness_limit_field(
         "llm_stream_idle_timeout_seconds"
     )
+    llm_connect_timeout_seconds: Optional[int] = _harness_limit_field("llm_connect_timeout_seconds")
+    llm_write_timeout_seconds: Optional[int] = _harness_limit_field("llm_write_timeout_seconds")
+    llm_pool_timeout_seconds: Optional[int] = _harness_limit_field("llm_pool_timeout_seconds")
     llm_chat_max_retries: Optional[int] = _harness_limit_field("llm_chat_max_retries")
     llm_task_max_retries: Optional[int] = _harness_limit_field("llm_task_max_retries")
     imagegen_timeout_seconds: Optional[int] = _harness_limit_field("imagegen_timeout_seconds")
@@ -511,7 +544,7 @@ class MinerUSettingsUpdate(BaseModel):
     local_cli_path: str = ""
     model_download_source: Literal["huggingface", "modelscope"] = "huggingface"
     model_download_endpoint: str = ""
-    model_version: Literal["pipeline", "vlm"] = "pipeline"
+    model_version: str = ""
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -519,6 +552,17 @@ class MinerUSettingsUpdate(BaseModel):
     # Off by default → a local parse fails fast rather than silently pulling
     # multi-GB model weights on first run.
     allow_local_model_download: bool = False
+
+    @model_validator(mode="after")
+    def validate_model_version(self) -> MinerUSettingsUpdate:
+        # Assigning a default here would mark an omitted field as explicitly
+        # supplied and overwrite the saved backend on unrelated partial PUTs.
+        if "mode" in self.model_fields_set and self.model_version:
+            self.resolve_backend(self.mode)
+        return self
+
+    def resolve_backend(self, mode: str) -> str:
+        return canonical_mineru_backend(mode, self.model_version or default_mineru_backend(mode))
 
 
 class MinerUModelDownloadPayload(BaseModel):
@@ -646,6 +690,10 @@ def load_ui_settings() -> dict[str, Any]:
                     **saved,
                     **resolve_languages(saved),
                     **resolve_display_settings(saved),
+                    # Same normalization the turn path reads through, so a
+                    # hand-edited junk value cannot mean one thing here and
+                    # another there.
+                    "default_persona": normalize_default_persona(saved.get("default_persona")),
                 }
                 # Filter persisted enabled_optional_tools to current
                 # toggleable set so retired tool names can't leak into
@@ -745,41 +793,44 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
         TTS_PROVIDERS,
         VIDEOGEN_PROVIDERS,
     )
+    from deeptutor.services.llm.models_dev_catalog import recommended_models_for_binding
     from deeptutor.services.provider_registry import PROVIDERS
 
-    llm = sorted(
-        [
-            {
-                "value": s.name,
-                "label": (
-                    "Custom (OpenAI API)"
-                    if s.name == "custom"
-                    else "Custom (Anthropic API)"
-                    if s.name == "custom_anthropic"
-                    else s.label
-                ),
-                "base_url": s.default_api_base,
-                "auth_mode": s.auth_mode,
-                "requires_api_key": _requires_api_key(s),
-                "supports_wire_api_selection": s.supports_wire_api_selection,
-                # Which protocols a profile on this vendor may pick, and the
-                # vendor endpoint each one lives at when that differs.
-                "api_formats": list(s.api_formats),
-                "default_api_format": s.default_api_format,
-                "base_urls": {
-                    api_format: s.default_api_base_for(api_format)
-                    for api_format in s.api_formats
-                    if s.default_api_base_for(api_format)
-                },
-                # Legacy entries stay resolvable for stored catalogs but are
-                # not offered for new profiles; the same thing is expressed
-                # today as a provider plus an API format.
-                "status": "legacy" if s.is_legacy else "supported",
-            }
-            for s in PROVIDERS
-        ],
-        key=lambda p: p["label"].lower(),
-    )
+    llm_entries: list[dict[str, Any]] = []
+    for s in PROVIDERS:
+        row: dict[str, Any] = {
+            "value": s.name,
+            "label": (
+                "Custom (OpenAI API)"
+                if s.name == "custom"
+                else "Custom (Anthropic API)"
+                if s.name == "custom_anthropic"
+                else s.label
+            ),
+            "base_url": s.default_api_base,
+            "auth_mode": s.auth_mode,
+            "requires_api_key": _requires_api_key(s),
+            "supports_wire_api_selection": s.supports_wire_api_selection,
+            # Which protocols a profile on this vendor may pick, and the
+            # vendor endpoint each one lives at when that differs.
+            "api_formats": list(s.api_formats),
+            "default_api_format": s.default_api_format,
+            "base_urls": {
+                api_format: s.default_api_base_for(api_format)
+                for api_format in s.api_formats
+                if s.default_api_base_for(api_format)
+            },
+            # Legacy entries stay resolvable for stored catalogs but are
+            # not offered for new profiles; the same thing is expressed
+            # today as a provider plus an API format.
+            "status": "legacy" if s.is_legacy else "supported",
+        }
+        if not s.is_oauth:
+            if recommended := recommended_models_for_binding(s.name):
+                row["recommended_models"] = recommended
+        llm_entries.append(row)
+
+    llm = sorted(llm_entries, key=lambda p: p["label"].lower())
     embedding = sorted(
         [
             {
@@ -1565,6 +1616,11 @@ def _mineru_settings_payload() -> dict[str, Any]:
         "settings": public,
         "api_token_set": bool(settings.get("api_token")),
         "local_cli": local_cli_probe(str(settings.get("local_cli_path") or "")),
+        "backend_options": {
+            "local": list(MINERU_LOCAL_BACKENDS),
+            "cloud": list(MINERU_CLOUD_BACKENDS),
+            "unsupported_local": list(MINERU_UNSUPPORTED_LOCAL_BACKENDS),
+        },
     }
 
 
@@ -1638,10 +1694,26 @@ async def get_mineru_settings():
 
 @router.put("/mineru")
 async def update_mineru_settings(payload: MinerUSettingsUpdate):
+    """Merge explicitly provided fields into stored MinerU settings.
+
+    Uses ``model_fields_set`` semantics like ``PUT /settings/ui``: omitted
+    fields keep their stored values instead of being reset to schema defaults.
+    """
     _require_settings_admin()
     service = get_runtime_settings_service()
     current = service.load_mineru(include_process_overrides=False)
-    # Tri-state token: None keeps the stored value, anything else replaces it.
+    merged = dict(current)
+    for name in payload.model_fields_set:
+        if name == "api_token" or not hasattr(payload, name):
+            continue
+        merged[name] = getattr(payload, name)
+    if "model_version" in payload.model_fields_set:
+        try:
+            merged["model_version"] = payload.resolve_backend(merged["mode"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Tri-state token: omitted or None keeps the stored value, "" clears it,
+    # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
     if payload.api_token is not None:
         token = (
@@ -1649,31 +1721,15 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
             if isinstance(payload.api_token, list)
             else payload.api_token.strip()
         )
-    service.save_mineru(
-        {
-            "mode": payload.mode,
-            "api_base_url": payload.api_base_url,
-            "api_token": token,
-            "local_cli_path": payload.local_cli_path,
-            "model_download_source": payload.model_download_source,
-            "model_download_endpoint": payload.model_download_endpoint,
-            "model_version": payload.model_version,
-            "language": payload.language,
-            "enable_formula": payload.enable_formula,
-            "enable_table": payload.enable_table,
-            "is_ocr": payload.is_ocr,
-            "max_pages_per_part": current.get("max_pages_per_part", 180),
-            "normalize_tiny_scans": current.get("normalize_tiny_scans", False),
-            "allow_local_model_download": payload.allow_local_model_download,
-        }
-    )
+    merged["api_token"] = token
+    service.save_mineru(merged)
     return _mineru_settings_payload()
 
 
 @router.get("/document-parsing")
 async def get_document_parsing_settings():
     _require_settings_admin()
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.get("/readiness")
@@ -1716,6 +1772,19 @@ async def get_settings_presets():
     }
 
 
+def _merge_draft(proposed: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Resolve an incoming draft's masked credentials; refuse one built on defaults.
+
+    A draft holds the whole catalog, and Apply promotes it as it is. While the
+    live catalog is unreadable the page shows the defaults, so a draft of that
+    page would delete every provider once the file is repaired and Apply runs.
+    """
+    service = get_model_catalog_service()
+    if proposed.get("catalog") is not None:
+        service.require_readable()
+    return merge_draft_secrets(proposed, stored, service.load())
+
+
 async def _stage_settings_preset(
     preset_id: str,
     payload: SettingsPresetDraftRequest,
@@ -1736,11 +1805,7 @@ async def _stage_settings_preset(
     extensions.update(deepcopy(incoming.get("extensions") or {}))
     incoming["extensions"] = extensions
 
-    merged = merge_draft_secrets(
-        incoming,
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(incoming, stored)
     preset_draft = preset.draft_extensions()
     tools = preset_draft["tools"]["enabled_tools"]
     preset_draft["tools"]["enabled_tools"] = sanitize_enabled_tools(tools)
@@ -1809,7 +1874,7 @@ async def update_document_parsing_settings(payload: DocumentParsingUpdate):
             "engines": engines,
         }
     )
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.post("/document-parsing/test")
@@ -1827,7 +1892,7 @@ async def test_document_parsing(payload: DocumentParsingTest):
     try:
         parser = get_parser(engine)
         config = parser.resolve_config()
-        report = parser.is_ready(config)
+        report = await asyncio.to_thread(parser.is_ready, config)
         # Remote engines get a live connectivity check (e.g. Docling Serve
         # /health) rather than a config-only readiness gate.
         verify = getattr(parser, "verify", None)
@@ -1962,6 +2027,10 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
     endpoint. Only one download runs at a time (process-wide singleton).
     """
     _require_settings_admin()
+    from deeptutor.services.parsing.engines.mineru.formats import (
+        MINERU_INSTALL_COMMAND,
+        MINERU_VERSION_RANGE,
+    )
     from deeptutor.services.parsing.engines.mineru.models import (
         get_model_download_manager,
         resolve_models_downloader,
@@ -1973,13 +2042,12 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
             message = (
                 f"mineru-models-download not found next to the configured CLI "
                 f"(expected {resolved['path']}). The configured install may be "
-                "legacy magic-pdf — upgrade to MinerU >= 3.4.5 for one-click downloads."
+                f"legacy magic-pdf — install MinerU {MINERU_VERSION_RANGE} for one-click downloads."
             )
         else:
             message = (
                 "mineru-models-download not found on the server PATH. Install "
-                'current MinerU first (uv pip install -U "mineru[all]>=3.4.5") or set '
-                "the CLI path."
+                f"a supported MinerU version (`{MINERU_INSTALL_COMMAND}`) or set the CLI path."
             )
         return {"ok": False, "message": message}
 
@@ -2018,14 +2086,18 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     from deeptutor.services.parsing.engines.mineru.cloud import verify_credentials
     from deeptutor.services.parsing.engines.mineru.config import MinerUConfig, MinerUError
 
+    try:
+        model_version = payload.resolve_backend(payload.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.mode == "local":
         from deeptutor.services.parsing.engines.mineru.backend import (
+            _local_parse_options,
+            local_cli_compatibility,
             local_cli_probe,
-            local_cli_version,
         )
         from deeptutor.services.parsing.engines.mineru.formats import (
-            MIN_MINERU_VERSION,
-            mineru_version_is_current,
+            MINERU_INSTALL_COMMAND,
         )
 
         probe = local_cli_probe(payload.local_cli_path)
@@ -2037,34 +2109,49 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                         f"Configured CLI path is not an executable file: {probe['path']}. "
                         "Fix the path or clear it to auto-detect from PATH."
                     ),
+                    "supported_backends": [],
                 }
             return {
                 "ok": False,
                 "message": (
                     "MinerU CLI not found on the server PATH. Install it "
-                    '(uv pip install -U "mineru[all]>=3.4.5"), set an explicit CLI path, '
+                    f"(`{MINERU_INSTALL_COMMAND}`), set an explicit CLI path, "
                     "or switch to cloud mode."
                 ),
+                "supported_backends": [],
             }
-        # For a configured path, run --version against the path itself (the
-        # bare command name may not be on this process's PATH).
-        version_target = (
-            probe["path"] if probe.get("source") == "configured" else str(probe["command"])
+        # Use the resolved executable for the same compatibility decision as
+        # readiness and parsing, including isolated installs.
+        version_target = str(probe["path"])
+        version, supported, warning = await asyncio.to_thread(
+            local_cli_compatibility, version_target
         )
-        version = await asyncio.to_thread(local_cli_version, version_target)
-        if not mineru_version_is_current(version):
-            detail = version or "an unknown version"
+        try:
+            await asyncio.to_thread(
+                _local_parse_options,
+                version_target,
+                MinerUConfig(
+                    mode="local",
+                    model_version=model_version,
+                    language=payload.language,
+                    enable_formula=payload.enable_formula,
+                    enable_table=payload.enable_table,
+                    is_ocr=payload.is_ocr,
+                ),
+            )
+        except MinerUError as exc:
             return {
                 "ok": False,
-                "message": (
-                    f"Local MinerU CLI reported {detail}. DeepTutor needs MinerU >= "
-                    f"{MIN_MINERU_VERSION}; upgrade with "
-                    f"`pip install -U 'mineru[all]>={MIN_MINERU_VERSION}'`."
-                ),
+                "message": str(exc),
+                "supported_backends": list(supported),
+                "version": version,
             }
         return {
             "ok": True,
-            "message": f"Local MinerU CLI detected: {probe['command']} ({version})",
+            "message": f"Local MinerU CLI detected: {probe['command']} ({version or 'unknown'})."
+            + (f" {warning}" if warning else ""),
+            "supported_backends": list(supported),
+            "version": version,
         }
 
     service = get_runtime_settings_service()
@@ -2080,7 +2167,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
         mode="cloud",
         api_base_url=(payload.api_base_url or "").strip().rstrip("/") or "https://mineru.net",
         api_token=token,
-        model_version=payload.model_version,
+        model_version=model_version,
         language=payload.language or "auto",
         enable_formula=payload.enable_formula,
         enable_table=payload.enable_table,
@@ -2089,11 +2176,19 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     try:
         await asyncio.to_thread(verify_credentials, config)
     except MinerUError as exc:
-        return {"ok": False, "message": str(exc)}
+        return {"ok": False, "message": str(exc), "supported_backends": list(MINERU_CLOUD_BACKENDS)}
     except Exception as exc:  # noqa: BLE001 — report any provider error to the UI
         logger.exception("MinerU connectivity test failed")
-        return {"ok": False, "message": f"Unexpected error: {exc}"}
-    return {"ok": True, "message": "MinerU API token is valid."}
+        return {
+            "ok": False,
+            "message": f"Unexpected error: {exc}",
+            "supported_backends": list(MINERU_CLOUD_BACKENDS),
+        }
+    return {
+        "ok": True,
+        "message": "MinerU API token is valid.",
+        "supported_backends": list(MINERU_CLOUD_BACKENDS),
+    }
 
 
 @router.get("/llm-options")
@@ -2306,11 +2401,7 @@ async def update_settings_draft(payload: SettingsDraftPayload):
         _require_settings_admin()
     service = get_settings_draft_service()
     stored = service.load()
-    merged = merge_draft_secrets(
-        payload.model_dump(),
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(payload.model_dump(), stored)
     if is_empty_draft(merged):
         service.clear()
         return {"draft": None}
@@ -2510,6 +2601,34 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     }
 
 
+@router.get("/model-catalog/status", response_model=ModelCatalogStatusResponse)
+async def get_model_catalog_status() -> ModelCatalogStatusResponse:
+    """Report metadata for the active offline/online models.dev registry."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+    return ModelCatalogStatusResponse.model_validate(get_models_dev_catalog_status())
+
+
+@router.post("/model-catalog/refresh", response_model=ModelCatalogStatusResponse)
+async def refresh_model_catalog_online() -> ModelCatalogStatusResponse:
+    """Fetch the latest models.dev catalog online into memory for this process."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import (
+        ModelsDevRefreshError,
+        refresh_models_dev_catalog,
+    )
+
+    try:
+        updated = await refresh_models_dev_catalog()
+    except ModelsDevRefreshError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    return ModelCatalogStatusResponse.model_validate(updated)
+
+
 @router.put("/theme")
 async def update_theme(update: ThemeUpdate):
     patch_ui_settings(theme=update.theme)
@@ -2543,6 +2662,25 @@ async def update_voice_math_speak(update: VoiceMathSpeakUpdate):
     """
     patch_ui_settings(voice_math_speak=update.voice_math_speak)
     return {"voice_math_speak": update.voice_math_speak}
+
+
+@router.put("/default-persona")
+async def update_default_persona(update: DefaultPersonaUpdate):
+    """Persist the persona new chats start with (#3623).
+
+    A personal UI preference (any authenticated user); each conversation
+    can still override or clear it, and existing conversations keep the
+    persona they already recorded. A name that does not resolve to a
+    visible persona is rejected rather than persisted as a dangling
+    default; "" clears back to Default.
+    """
+    name = normalize_default_persona(update.default_persona)
+    if update.default_persona.strip() and not name:
+        raise HTTPException(status_code=400, detail="Invalid persona name.")
+    if name and not visible_persona_exists(name):
+        raise HTTPException(status_code=404, detail=f"Persona '{name}' not found.")
+    patch_ui_settings(default_persona=name)
+    return {"default_persona": name}
 
 
 @router.put("/chat-response-timeout")
@@ -2615,6 +2753,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+@router.get("/mastery", response_model=MasteryQuestionBankSettings)
+async def get_mastery_settings() -> MasteryQuestionBankSettings:
+    return MasteryQuestionBankSettings(mastery_question_bank_sync=get_mastery_question_bank_sync())
+
+
+@router.put("/mastery", response_model=MasteryQuestionBankSettings)
+async def update_mastery_settings(
+    update: MasteryQuestionBankSettings,
+) -> MasteryQuestionBankSettings:
+    patch_ui_settings(**update.model_dump(exclude_unset=True))
+    return await get_mastery_settings()
 
 
 # Private: a name and bio must never enter the public /ui payload.

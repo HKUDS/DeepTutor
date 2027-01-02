@@ -684,3 +684,48 @@ async def test_module_check_and_prerequisite_check_keep_separate_cards_and_resul
     )
     assert progress.learning_evidence[-1].prerequisite_check_id == check_id
     assert project_check(progress, progress.module_checks[0])["checked"] == 1
+
+
+@pytest.mark.asyncio
+async def test_selected_waypoint_drives_tutor_and_cannot_discard_card(store, monkeypatch):
+    from deeptutor.learning.prerequisite_check import select_study_point
+
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(store))
+
+    def choose(point):
+        select_study_point(
+            store,
+            "path",
+            session_id="study1",
+            knowledge_point_id=point,
+            expected_revision=store.load("path").version,
+        )
+
+    choose("b")
+    kwargs = {"_mastery_path_id": "path", "_mastery_session_mode": "study", "_session_id": "study1"}
+    result = await tools.MasteryStatusTool().execute(**kwargs, _working_brief=True)
+    payload = json.loads(result.content)
+    assert payload["study_focus"]["knowledge_point_id"] == "b"
+    assert payload["next"]["knowledge_point_id"] == "origin"
+    quiz = await tools.MasteryQuizTool().execute(
+        **kwargs, knowledge_point_id="b", question="Study B?", expected_answer="yes"
+    )
+    assert quiz.success, quiz.content
+    with pytest.raises(ValueError, match="pending question"):
+        choose("origin")
+    assert store.get_active_interaction("path").question.knowledge_point_id == "b"
+
+
+def test_study_selection_cannot_replace_prerequisite_check(store):
+    from deeptutor.learning.prerequisite_check import select_study_point
+
+    progress = start(store)
+    with pytest.raises(ValueError, match="prerequisite check"):
+        select_study_point(
+            store,
+            "path",
+            session_id="study1",
+            knowledge_point_id="a",
+            expected_revision=progress.version,
+        )
+    assert study_focus_id(store.load("path"), "study1") == "b"

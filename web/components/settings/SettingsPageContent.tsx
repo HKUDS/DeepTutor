@@ -123,6 +123,10 @@ const VideoLearning = dynamic(
   () => import("@/features/settings/sections/VideoLearningSettingsSection"),
   { loading },
 );
+const Mastery = dynamic(
+  () => import("@/features/settings/sections/MasterySettingsSection"),
+  { loading },
+);
 const Tools = dynamic(
   () => import("@/features/settings/sections/ToolsSettingsSection"),
   {
@@ -191,6 +195,7 @@ const PAGES: Record<string, React.ComponentType> = {
   imagegen: Image,
   videogen: Video,
   "video-learning": VideoLearning,
+  mastery: Mastery,
   tools: Tools,
   starters: Starters,
   attachments: Attachments,
@@ -201,6 +206,7 @@ const AGENTS = {
   "agent-grok": "grok",
   "agent-antigravity": "antigravity",
   "agent-kimi": "kimi",
+  "agent-mcode": "mcode",
   "agent-opencode": "opencode",
   "agent-mimo": "mimo",
   "agent-hermes": "hermes",

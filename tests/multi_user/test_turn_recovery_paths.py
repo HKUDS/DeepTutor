@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -83,3 +83,29 @@ async def test_recovery_rechecks_backend_on_next_pass(make_user, monkeypatch):
     assert {
         store.store_scope.owner_id for store in session._pocketbase_store_instances.values()
     } == {"alice", "bob"}
+
+
+@pytest.mark.asyncio
+async def test_idle_recovery_skips_users_but_checks_expired_leases(monkeypatch):
+    from types import SimpleNamespace
+
+    container = ApplicationContainer.build()
+    expired = AsyncMock(return_value=[])
+    coordinator = SimpleNamespace(mode="memory", list_expired_turn_ids=expired)
+    monkeypatch.setattr(container, "coordinator", coordinator)
+    recover = AsyncMock()
+    monkeypatch.setattr(container, "recover_once", recover)
+
+    await container.recover_if_due()
+    await container.recover_if_due()
+    recover.assert_awaited_once()
+    expired.return_value = ["lost"]
+    await container.recover_if_due()
+    assert recover.await_count == 2
+    expired.return_value = []
+    container._next_idle_sweep = 0
+    await container.recover_if_due()
+    assert recover.await_count == 3
+    coordinator.mode = "redis"
+    await container.recover_if_due()
+    assert recover.await_count == 4

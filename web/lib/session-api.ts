@@ -105,6 +105,7 @@ export interface SessionPreferences {
   llm_selection?: LLMSelection | null;
   /** Persistent mastery state associated with this conversation. */
   mastery_path_id?: string;
+  former_mastery_path_id?: string;
   /** "outline" | "study" | "review" — what this mastery conversation is for. */
   mastery_session_mode?: string;
   /** Note page a notebook companion conversation is held beside. */
@@ -170,6 +171,7 @@ export interface SessionSummary {
   status?:
     "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
   active_turn_id?: string;
+  deleted_at?: number | null;
   preferences?: SessionPreferences;
 }
 
@@ -551,6 +553,7 @@ export async function deleteMessage(
     detached_thread_ids?: string[];
     deleted_message_ids?: Array<number | string>;
   }>(response);
+  if (payload.deleted === false) return { detachedThreadIds: [], deletedMessageIds: [] };
   // Older servers omit both lists. Keep the caller's own id as the only known
   // deleted row; never invent thread ids for a response that has none.
   return {

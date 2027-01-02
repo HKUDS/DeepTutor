@@ -6,6 +6,7 @@ import asyncio
 import types
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from deeptutor.agents.research.pipeline import (
@@ -20,6 +21,7 @@ from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.runtime.agentic import LABEL_UNKNOWN, LabeledStepResult
 import deeptutor.runtime.agentic.labeled_step as labeled_step_module
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.exceptions import LLMAPIError, LLMOperationPaused
 
 pytestmark = pytest.mark.asyncio
 
@@ -149,6 +151,82 @@ async def test_failed_report_section_names_unwritten_parts_without_provider_erro
     assert "provider secret detail" not in content
     assert "RuntimeError: provider secret detail" in errors
     assert isinstance(failure.value.__cause__, RuntimeError)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+async def test_report_rejection_stops_at_first_request_and_shows_only_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, status: int
+) -> None:
+    pipeline = _make_pipeline(monkeypatch)
+    pipeline._gen_report_outline = AsyncMock(return_value=ReportOutline("Title", ()))
+    stream = StreamBus()
+    detail = "1210: unsupported reasoning_effort; private request data"
+    rejection: Exception = LLMAPIError(detail, status_code=status)
+    if status == 422:
+        # HTTP clients can expose the status on the response only.
+        rejection = httpx.HTTPStatusError(
+            detail,
+            request=httpx.Request("POST", "https://example.org"),
+            response=httpx.Response(422),
+        )
+    client = AsyncMock()
+    client.chat.completions.create.side_effect = rejection
+
+    with pytest.raises(IncompleteReportError) as failure:
+        await pipeline._write_report(
+            topic="topic",
+            blocks=[],
+            citations=CitationManager("test-report", cache_dir=tmp_path),
+            stream=stream,
+            client=client,
+        )
+    await pipeline._emit_visible_failure(stream, failure.value)
+
+    client.chat.completions.create.assert_awaited_once()
+    assert failure.value.__cause__ is rejection
+    assert not any(event.metadata.get("report_retry") for event in stream._history)
+    content = "".join(event.content for event in stream._history if event.type.value == "content")
+    assert f"HTTP {status}" in content
+    assert "1. Introduction, 2. Conclusion" in content
+    assert detail not in content
+
+
+async def test_report_step_does_not_replace_a_paused_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline = _make_pipeline(monkeypatch)
+    pipeline._run_labeled_step = AsyncMock(side_effect=LLMOperationPaused("still running"))
+    with pytest.raises(LLMOperationPaused):
+        await pipeline._write_intro(
+            topic="topic", outline=ReportOutline("Title", ()), stream=StreamBus(), client=None
+        )
+    pipeline._run_labeled_step.assert_awaited_once()
+
+
+@pytest.mark.parametrize("status", [408, 409, 425, 429, 503, None])
+async def test_report_step_still_retries_transient_provider_failures(
+    monkeypatch: pytest.MonkeyPatch, status: int | None
+) -> None:
+    pipeline = _make_pipeline(monkeypatch)
+    body = _complete_section_body(2)
+    pipeline._run_labeled_step = AsyncMock(
+        side_effect=[
+            LLMAPIError("temporary failure", status_code=status),
+            LabeledStepResult(label=LABEL_SECTION, text=body, finish_reason="stop"),
+        ]
+    )
+    result = await pipeline._stream_report_step(
+        system_prompt="system",
+        user_prompt="user",
+        protocol=_PROTOCOL_REPORT_SECTION,
+        stream=StreamBus(),
+        client=None,
+        label="Write section",
+        call_id_root="test-transient-failure",
+        max_tokens=1000,
+    )
+    assert result == body
+    assert pipeline._run_labeled_step.await_count == 2
 
 
 async def test_report_step_retries_an_idle_truncated_response_before_streaming(

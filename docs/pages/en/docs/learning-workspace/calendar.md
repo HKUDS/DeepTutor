@@ -24,6 +24,8 @@ Open **Schedule** (the fourth fixed place in the Focus sidebar), which groups **
 | **Automations** | Scheduled `cron` chat instructions and their expected run times |
 | **Footprints** | Completed conversations, practice sessions, and recorded mastery evidence |
 
+In the same chat or note, ask to reschedule specific blocks or cancel individual events in a plan you previously added. Check the old and new times, reminders and removals, then choose **Apply calendar changes**. Unlisted events stay in place. If the calendar changed while the preview was open, request a fresh preview. Edit recurring and all-day events directly in Calendar.
+
 ## 2. Track concrete actions on the Task Board
 
 ![Workspace Task Board](/screenshots/dev/task-board.png)
@@ -40,5 +42,7 @@ A **deadline** (when work is due) is distinct from a **reserved study block** (w
 - Open any calendar event and choose **Add to Task Board** to create a linked card in the active workspace (inheriting the event's title, notes, location, and start day as due date).
 - For repeating events, adding a single occurrence links only that occurrence unless the entire series was reserved for one task.
 - Choosing **Unlink** removes the calendar association without deleting the task card; rescheduling an event preserves its link.
+
+A linked event with a start time also offers **Move to In progress at start**. When it is on and DeepTutor is open at the start time, or later while the event is still running, the card moves from To do to In progress. The browser checks only cards still in To do. With local storage and browser locks available, tabs in the same browser profile share a record of each start. Other devices and profiles act independently. Closing DeepTutor stops these checks. All-day events never move their card: it stays in To do until you start the work. For a series reserved for one task, the option applies to every occurrence of that task, and it turns off when you unlink the event or link it to another card.
 
 See also [Questions & Practice](/docs/learning-workspace/questions/) and [Workspaces](/docs/learning-workspace/workspaces/).

@@ -21,7 +21,25 @@ import { isPersistedMessageId } from './optimistic-id'
 export type MessageId = number | string
 export type BranchSelections = Record<string, MessageId>
 
-export interface BranchMessage {
+export interface TranscriptVisibility {
+  /** An unrendered saved row that connects its descendants to the tree. */
+  hiddenFromTranscript?: boolean
+}
+
+export function isTranscriptMessage(message: TranscriptVisibility): boolean {
+  return !message.hiddenFromTranscript
+}
+
+/** Find the last identified row in an already filtered transcript. */
+export function tipMessageId<Id extends MessageId>(visible: { id?: Id }[]): Id | null {
+  for (let index = visible.length - 1; index >= 0; index -= 1) {
+    const id = visible[index].id
+    if (id !== undefined) return id
+  }
+  return null
+}
+
+export interface BranchMessage extends TranscriptVisibility {
   id?: MessageId
   parentMessageId?: MessageId | null
 }
@@ -88,12 +106,18 @@ export interface SiblingInfo {
   parentId: MessageId | null
 }
 
+export interface BranchPoint extends SiblingInfo {
+  /** Position of the fork in the visible transcript, even if its child is hidden. */
+  visibleIndex: number
+}
+
 export interface VisiblePathResult<T extends BranchMessage> {
   /** The flat message list to render, in chronological order. */
   messages: T[]
-  /** Sibling info keyed by message id. Only present for messages whose
-   *  parent has more than one child (i.e. branching points). */
-  siblingsByMessageId: Map<MessageId, SiblingInfo>
+  /** Forks on the selected path, in walk order, with their original ids. */
+  branchPoints: BranchPoint[]
+  /** The last node on the selected path, including any unrendered node. */
+  tipId: MessageId | null
 }
 
 function downstreamDepth<T extends BranchMessage>(
@@ -158,10 +182,11 @@ export function buildVisiblePath<T extends BranchMessage>(
 
   const selection = selectedBranches ?? {}
   const visible: T[] = []
-  const siblingsByMessageId = new Map<MessageId, SiblingInfo>()
+  const branchPoints: BranchPoint[] = []
   const depthByParent = new Map<string, number>()
   const guard = new Set<string>()
   let currentParent = walkStartKey(allMessages, childrenByParent)
+  let tipId: MessageId | null = null
   // Bound the walk defensively against pathological data (loops).
   let safety = 10_000
   while (safety > 0) {
@@ -198,11 +223,10 @@ export function buildVisiblePath<T extends BranchMessage>(
         }
       }
     }
-    visible.push(chosen)
-
     if (children.length > 1 && chosen.id !== undefined) {
       const idx = children.findIndex(c => c.id === chosen.id)
-      siblingsByMessageId.set(chosen.id, {
+      branchPoints.push({
+        visibleIndex: visible.length,
         total: children.length,
         index: idx + 1,
         siblingIds: children.map(c => c.id!).filter(id => id !== undefined),
@@ -210,11 +234,13 @@ export function buildVisiblePath<T extends BranchMessage>(
       })
     }
 
+    if (isTranscriptMessage(chosen)) visible.push(chosen)
     if (chosen.id === undefined) break
+    tipId = chosen.id
     currentParent = String(chosen.id)
   }
 
-  return { messages: visible, siblingsByMessageId }
+  return { messages: visible, branchPoints, tipId }
 }
 
 /** Select the ancestors of a persisted message without mutating saved preferences. */
@@ -241,6 +267,18 @@ export function selectMessageBranch<T extends BranchMessage>(
   return buildVisiblePath(messages, selection).messages.some(row =>
     row.id !== undefined && String(row.id) === targetId
   ) ? selection : null
+}
+
+/** The conversation on screen, for downloading it. The flat list also
+ *  holds edited-away branches. Rows without any parent ids (legacy sessions)
+ *  form no tree to choose from, so all of them are kept, as resend does. */
+export function onScreenMessages<T extends BranchMessage>(
+  messages: T[],
+  selectedBranches: BranchSelections | undefined,
+): T[] {
+  return messages.every(message => message.parentMessageId == null)
+    ? messages
+    : buildVisiblePath(messages, selectedBranches).messages
 }
 
 /** Match the server's deletion receipt. Parent links, not ID order or row
@@ -324,18 +362,41 @@ export function latestChildId(
   return best
 }
 
-/**
- * Compute the parent id of the next message a user would send right now
- * given the currently-visible path. Returns the last visible message's
- * id (incl. optimistic in-flight rows whose ``id`` is a negative client
- * sentinel) so a follow-up message chains under the active branch even
- * when no server reload has reconciled real ids yet. ``null`` for an
- * empty session.
- */
-export function tipMessageId<Id extends MessageId>(visible: { id?: Id }[]): Id | null {
-  for (let i = visible.length - 1; i >= 0; i -= 1) {
-    const id = visible[i].id
-    if (id !== undefined) return id
+
+export function pruneHiddenLeaves<T extends BranchMessage & { role: string }>(rows: T[]): T[] {
+  // An interrupted reply can be empty and still link later questions to
+  // the root. Keep such ancestors for branch traversal, while dropping
+  // hidden rows that cannot lead to any content so empty sessions stay empty.
+  const hiddenById = new Map<string, T>();
+  for (const row of rows) {
+    if (!isTranscriptMessage(row) && row.id != null) {
+      hiddenById.set(String(row.id), row);
+    }
   }
-  return null
+  const ancestors = new Set<T>();
+  for (const row of rows) {
+    if (!isTranscriptMessage(row)) continue;
+    let parent = row.parentMessageId;
+    while (parent != null) {
+      const hidden = hiddenById.get(String(parent));
+      if (!hidden || ancestors.has(hidden)) break;
+      ancestors.add(hidden);
+      parent = hidden.parentMessageId;
+    }
+  }
+  const prunedReplyParents = new Set<string>();
+  const retained = rows.filter((row) => {
+    if (isTranscriptMessage(row) || ancestors.has(row)) return true;
+    if (row.role === "assistant" && row.parentMessageId != null) {
+      prunedReplyParents.add(String(row.parentMessageId));
+    }
+    return false;
+  });
+  // The delete endpoint still sees pruned replies when it pairs a user row
+  // with its first direct assistant child.
+  return retained.map((row) =>
+    row.role === "user" && row.id != null && prunedReplyParents.has(String(row.id))
+      ? { ...row, hasPrunedAssistantReply: true }
+      : row,
+  );
 }

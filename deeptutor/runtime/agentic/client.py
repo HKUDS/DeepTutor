@@ -31,6 +31,7 @@ from deeptutor.services.llm.exceptions import (
     LLMProviderTransportError,
 )
 from deeptutor.services.llm.openai_http_client import (
+    apply_session_header,
     openai_sdk_client_kwargs,
     sanitize_invalid_ssl_env,
 )
@@ -206,10 +207,12 @@ def _build_openai_client(
                 **sdk_kwargs,
             )
         )
-    return _sanitize_chat_client(AsyncOpenAI(**sdk_kwargs))
+    return _sanitize_chat_client(
+        AsyncOpenAI(**sdk_kwargs), session_header=spec.session_header if spec else ""
+    )
 
 
-def _sanitize_chat_client(client: Any) -> Any:
+def _sanitize_chat_client(client: Any, *, session_header: str = "") -> Any:
     """Project internal replay state before a raw SDK request crosses the wire.
 
     Agent loops call the SDK directly, bypassing the services provider's
@@ -225,7 +228,8 @@ def _sanitize_chat_client(client: Any) -> Any:
         )
 
         request = dict(kwargs)
-        request.pop("deeptutor_session_id", None)
+        session_id = request.pop("deeptutor_session_id", None)
+        apply_session_header(request, session_header, session_id)
         if "messages" in request:
             request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
         return await create(**request)
@@ -241,8 +245,10 @@ class _KeyRotatingCompletions:
 
     async def create(self, **kwargs: Any) -> Any:
         attempts = max(2, len(self._key_pool))
+        tried_keys: set[str] = set()
         for attempt in range(attempts):
-            api_key = self._key_pool.next()
+            api_key = self._key_pool.next(exclude=tried_keys)
+            tried_keys.add(api_key)
             try:
                 return await self._clients[api_key].chat.completions.create(**kwargs)
             except Exception as exc:
@@ -673,6 +679,9 @@ class _ProviderOpenAIStream:
             return
         message = str(getattr(response, "content", "") or "").strip()
         detail = message or "The model provider returned an error."
+        meta = getattr(response, "provider_specific_fields", None)
+        if isinstance(meta, dict) and meta.get("error_category") == "transport":
+            raise LLMProviderTransportError(detail, partial_response=self._emitted_content)
         # A provider may narrow the marker list; fall back to the shared one
         # rather than treating an unclassifiable failure as permanent, which
         # would skip a retry that the base policy would have granted.

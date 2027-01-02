@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 
 from ...base import ReadinessReport
+from .config import MinerUConfig, MinerUError
+from .formats import MINERU_INSTALL_COMMAND
 
 # MinerU's ModelScope/Hugging Face repositories are published by OpenDataLab.
 # A populated OpenDataLab namespace alone can contain unrelated models.
@@ -82,7 +84,7 @@ def mineru_models_ready(_source: str = "huggingface") -> bool:
     return False
 
 
-def mineru_readiness(config) -> ReadinessReport:
+def mineru_readiness(config: MinerUConfig) -> ReadinessReport:
     """Whether a MinerU parse can run now under ``config``."""
     if config.is_cloud:
         if not config.api_keys:
@@ -97,21 +99,31 @@ def mineru_readiness(config) -> ReadinessReport:
         return ReadinessReport(ready=True)
 
     # Local mode.
-    from .backend import local_cli_probe
+    from .backend import _local_parse_options, local_cli_compatibility, local_cli_probe
 
-    if not local_cli_probe(config.local_cli_path).get("found"):
+    cli = local_cli_probe(config.local_cli_path)
+    if not cli["found"]:
         return ReadinessReport(
             ready=False,
             reason="cli_missing",
             message=(
-                "MinerU CLI not found. Install it (`pip install -U 'mineru[all]>=3.4.5'`), set its "
+                f"MinerU CLI not found. Install it (`{MINERU_INSTALL_COMMAND}`), set its "
                 "path in Settings → Document Parsing, or switch to text-only / "
                 "cloud / markitdown."
             ),
         )
 
+    try:
+        _local_parse_options(cli["path"], config)
+    except MinerUError as exc:
+        return ReadinessReport(
+            ready=False, reason=exc.code or "unsupported_backend", message=str(exc)
+        )
+
+    _version, _backends, warning = local_cli_compatibility(cli["path"])
+
     if config.allow_local_model_download or mineru_models_ready(config.model_download_source):
-        return ReadinessReport(ready=True)
+        return ReadinessReport(ready=True, message=warning)
 
     return ReadinessReport(
         ready=False,

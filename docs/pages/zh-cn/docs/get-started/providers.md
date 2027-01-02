@@ -13,7 +13,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 
 日常配置请用 **设置 → 模型与服务**；它会写入 `data/user/settings/model_catalog.json` 并 apply 变更。`deeptutor init` 只覆盖首次启动的 LLM、embedding 与 search 设置。
 
-**快速配置（`/settings/quick-setup`）。** 按 **供应商 → 连接 → 模型** 三步完成接入，首页按服务逐行展示状态（LLM、嵌入、搜索、TTS、STT、文生图、文生视频）及已保存的供应商连接。同一个 key 会自动复用于该供应商支持的全部服务，各服务页也可单独保存连接。**DeepTutor** 与 **ModelGo**、**SiliconFlow** 列在最前；OAuth 登录支持 **OpenAI Codex**（浏览器登录）、**GitHub Copilot**（设备登录）与 **CodeBuddy / WorkBuddy**，凭据按用户私有保存。
+**快速配置（`/settings/quick-setup`）。** 按 **供应商 → 连接 → 模型** 三步完成接入，首页按服务逐行展示状态（LLM、嵌入、搜索、TTS、STT、文生图、文生视频）及已保存的供应商连接。同一个 key 会自动复用于该供应商支持的全部服务，各服务页也可单独保存连接。**DeepTutor** 与 **ModelGo**、**Modelflare**、**SiliconFlow** 列在最前；OAuth 登录支持 **OpenAI Codex**（浏览器登录）、**GitHub Copilot**（设备登录）与 **CodeBuddy / WorkBuddy**，凭据按用户私有保存。
 
 **模型配置（`/settings/model-config`）。** 统一指定各项服务的默认模型，配置后台任务模型（默认**跟随对话模型**，或单独选型并展开覆写 10 项后台任务），并管理 **备用模型（Fallback models）**（最多 4 个按序排列的备用语言模型，主模型在输出前失败时自动切换）。**全局上下文窗口**（默认 `131,072` tokens）、温度、最大轮次以及 **运行上限（Harness limits）**（重试次数、流式空闲超时、每次搜索结果数、图像/视频超时）均在此统一设置，对所有供应商生效。
 
@@ -45,6 +45,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | <img src="/provider-icons/minimax-color.svg" alt="" width="16" height="16" /> MiniMax | `minimax` | `https://api.minimax.io/v1`                              |
 | <img src="/provider-icons/mistral-color.svg" alt="" width="16" height="16" /> Mistral | `mistral` | `https://api.mistral.ai/v1`                              |
 | ModelGo                 | `modelgo`             | `https://api.modelgo.ai/v1`                              |
+| Modelflare              | `modelflare`          | `https://modelflare.dev/v1`                              |
 | <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | `https://api.moonshot.cn/v1`                             |
 | Novita AI               | `novita`              | `https://api.novita.ai/openai`                           |
 | <img src="/provider-icons/ollama.svg" alt="" width="16" height="16" /> Ollama | `ollama` | `http://localhost:11434/v1`                              |
@@ -59,6 +60,8 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | Requesty                | `requesty`            | `https://router.requesty.ai/v1`                           |
 | <img src="/provider-icons/siliconcloud-color.svg" alt="" width="16" height="16" /> SiliconFlow | `siliconflow` | `https://api.siliconflow.cn/v1`                          |
 | <img src="/provider-icons/stepfun-color.svg" alt="" width="16" height="16" /> Step Fun | `stepfun` | `https://api.stepfun.com/v1`                             |
+| OpenCode Zen | `opencode_zen` | `https://opencode.ai/inference/openai/v1` |
+| OpenCode Go | `opencode_go` | `https://opencode.ai/inference/go/openai/v1` |
 | Standard Compute | `standardcompute` | `https://api.stdcmpt.com/v1` |
 | Unifically              | `unifically`          | `https://api.unifically.com/v1`                          |
 | <img src="/provider-icons/vllm-color.svg" alt="" width="16" height="16" /> vLLM | `vllm` | —（需显式配置）                                          |
@@ -68,6 +71,8 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | xAI (Grok)              | `xai`                 | `https://api.x.ai/v1`                                    |
 | Y-API                   | `y_api`               | `https://api.y-api.bestvirtualgoods.com/v1`               |
 | <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu AI (GLM) | `zhipu` | `https://open.bigmodel.cn/api/paas/v4`                   |
+
+常规学习请求可使用 [OpenCode Zen](https://opencode.ai/docs/console/models/)。[OpenCode Go](https://opencode.ai/docs/console/go/) 面向编程智能体。处理此类任务时请选择对应的服务商，DeepTutor 会发送客户端标识，并为每段对话使用独立的路由标识。
 
 ### 配置
 
@@ -182,10 +187,10 @@ API key: your-api-key
 
 | 服务 | 提供商 | 解锁什么 |
 | :--- | :----- | :------- |
-| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepseek`、`zhipu`、`stepfun`、`edge`、`vllm`、`custom` | 助手回复和阅读材料的朗读。 |
-| **语音识别（STT）** | `openai`、`azure_openai`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`vllm`、`custom` | 输入框上的麦克风。 |
-| **文生图** | `openai`、`azure_openai`、`gemini`、`xai`、`volcengine`（Seedream）、`dashscope`（Qwen-Image、Wan）、`minimax`、`zhipu`、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
-| **文生视频** | `volcengine`（Seedance）、`dashscope`（Wan、HappyHorse）、`gemini`、`xai`、`minimax`（Hailuo）、`zhipu`（CogVideoX）、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`custom` | `videogen` 聊天工具。 |
+| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepseek`、`zhipu`、`stepfun`、`deepgram`、`edge`、`vllm`、`custom` | 助手回复和阅读材料的朗读。 |
+| **语音识别（STT）** | `openai`、`azure_openai`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`deepgram`、`vllm`、`custom` | 输入框上的麦克风。 |
+| **文生图** | `openai`、`azure_openai`、`gemini`、`xai`、`volcengine`（Seedream）、`dashscope`（Qwen-Image、Wan）、`minimax`、`zhipu`、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`modelflare`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
+| **文生视频** | `volcengine`（Seedance）、`dashscope`（Wan、HappyHorse）、`gemini`、`xai`、`minimax`（Hailuo）、`zhipu`（CogVideoX）、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`modelflare`、`custom` | `videogen` 聊天工具。 |
 
 图像与视频生成是**工具，不是模式**：配好模型之后，用自然语言要一张图，智能体就会调用工具，并把结果内联预览、附上可下载的文件。视频生成以异步任务运行，所以这一轮会报告进度，而不是干等着。
 

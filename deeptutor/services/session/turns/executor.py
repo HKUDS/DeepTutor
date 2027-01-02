@@ -14,6 +14,7 @@ from deeptutor.services.session.artifact_attachments import (
     artifact_attachments,
     fill_preview_text,
 )
+from deeptutor.services.session.message_branches import choose_branch
 from deeptutor.services.session.model_history import SOURCE_MESSAGE_METADATA_KEY
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
@@ -57,6 +58,7 @@ from .._turn_runtime_shared import (
 )
 from ..answer_attachments import answer_block, is_answer, read_answers, with_answers
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
+from ..source_inventory import records_parents
 from .inbox import TurnInbox
 
 if TYPE_CHECKING:
@@ -154,6 +156,7 @@ class TurnExecutor:
             *,
             failure_code: str = "",
             retryable: bool = False,
+            branch_choices: dict[str, int | str] | None = None,
         ) -> bool: ...
 
         async def _maybe_generate_session_title(
@@ -195,6 +198,8 @@ class TurnExecutor:
         seen_artifact_urls: set[str] = set()
         stream_done_sent = False
         assistant_write: asyncio.Task[int | str] | None = None
+        # Where the answer attaches, also when the turn is stopped halfway.
+        parent: dict[str, Any] = {}
         llm_scope_token: Token[LLMConfig | None] | None = None
         reset_active_llm_selection: Callable[[Token[LLMConfig | None] | None], None] | None = None
         # One queue per turn for ``ask_user`` style pause-resume.
@@ -289,12 +294,11 @@ class TurnExecutor:
             from deeptutor.core.source_context import SourceContext
             from deeptutor.modules.catalog import require_module
             from deeptutor.services.learning_journal import get_learning_journal_store
-            from deeptutor.services.model_selection.runtime import (
-                activate_llm_selection,
-            )
+            from deeptutor.services.llm.config import set_scoped_llm_config
             from deeptutor.services.model_selection.runtime import (
                 reset_llm_selection as reset_active_llm_selection,
             )
+            from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
             from deeptutor.services.workspace import get_content_workspace_service
 
             request_config = dict(payload.get("config", {}) or {})
@@ -331,7 +335,11 @@ class TurnExecutor:
                 )
             else:
                 branch_parent_id = None
-            new_root = branch_parent_explicit and branch_parent_id is None
+            new_root = (
+                branch_parent_explicit
+                and branch_parent_id is None
+                and await records_parents(self.store, session_id)
+            )
             if not branch_parent_explicit and branch_parent_id is None:
                 # Legacy clients append to the newest row. Resolve that tip once
                 # for both history and sources instead of reading all siblings.
@@ -366,6 +374,10 @@ class TurnExecutor:
             import uuid as _uuid
 
             from deeptutor.services.storage import get_attachment_store
+            from deeptutor.utils.image_normalization import (
+                is_heif_attachment,
+                normalize_attachment_record_for_vision,
+            )
 
             replay_texts = payload.get("_replay_document_texts", {})
             for index, item in enumerate(payload.get("attachments", [])):
@@ -377,8 +389,13 @@ class TurnExecutor:
                     "mime_type": item.get("mime_type", ""),
                     "id": item.get("id", "") or _uuid.uuid4().hex[:12],
                 }
+                if is_heif_attachment(record):
+                    record = await asyncio.to_thread(
+                        normalize_attachment_record_for_vision,
+                        record,
+                    )
                 if index in replay_texts:
-                    record["_replay_text"] = replay_texts[index]
+                    record["_replay_text"], record["_replay_limits"] = replay_texts[index]
                 attachment_records.append(record)
 
             # Persist original bytes to the attachment store before extraction
@@ -643,7 +660,11 @@ class TurnExecutor:
                     )
                     new_root = False
 
-            llm_config, llm_scope_token = activate_llm_selection(payload.get("llm_selection"))
+            llm_config = await asyncio.to_thread(
+                resolve_llm_config_for_selection, payload.get("llm_selection")
+            )
+            # Keep the scope token in the turn task that consumes and resets it.
+            llm_scope_token = set_scoped_llm_config(llm_config)
             builder = (
                 self._create_context_builder(tutoring=True)
                 if workspace_mode == WORKSPACE_MODE_MASTERY
@@ -757,8 +778,7 @@ class TurnExecutor:
                     prior_user_messages=prior_user_messages,
                     fresh_attachment_records=attachment_records,
                     fresh_notebook_records=resolved_notebook_records,
-                    fresh_book_context_text=book_context,
-                    fresh_book_references=book_references,
+                    fresh_book_sections=book_context_result.sections,
                     fresh_history_session_ids=history_references,
                     fresh_question_entry_ids=question_notebook_references,
                     fresh_partner_group_references=partner_group_references,
@@ -1046,6 +1066,22 @@ class TurnExecutor:
                     **parent_kwargs,
                 )
 
+            # Assistant continues the same branch as the user message it
+            # answers. If we just persisted a new user row we chain off
+            # that; if we did not (regenerate path) and the caller pinned a
+            # parent, we use it; otherwise we let the store auto-append
+            # (legacy behavior).
+            if new_user_message_id is not None:
+                parent["parent_message_id"] = new_user_message_id
+            elif branch_parent_explicit:
+                parent["parent_message_id"] = branch_parent_id
+            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
+                # Regenerate reuses the saved user row. PocketBase ids are
+                # strings, so they cannot travel through the SQLite-only
+                # parent_message_id request field, but the assistant still
+                # needs an explicit link to hide an older failed attempt.
+                parent["parent_message_id"] = payload["regenerated_from_message_id"]
+
             # The main chat surface is the learner's primary source of
             # questions. Record it as an L1 trace so the memory backlog and
             # ``recall.recent_queries`` see ordinary conversation, not only KB
@@ -1087,6 +1123,27 @@ class TurnExecutor:
                     session_id,
                 )
                 source_manifest_text += task_context
+
+            # A regenerated reply gets a new execution ID but answers an existing
+            # learner submission. Trust only the original user row in this session.
+            mastery_answer_turn_id = ""
+            if (
+                workspace_mode == WORKSPACE_MODE_MASTERY
+                and is_regenerate
+                and not persist_user_message
+                and payload.get("regenerated_from_message_id") is not None
+            ):
+                original_id = str(payload["regenerated_from_message_id"])
+                original = next(
+                    (
+                        row
+                        for row in reversed(await self.store.get_messages(session_id))
+                        if str(row["id"]) == original_id and row.get("role") == "user"
+                    ),
+                    None,
+                )
+                if original and original.get("content") == raw_user_content:
+                    mastery_answer_turn_id = (original.get("metadata") or {}).get("turn_id") or ""
 
             context = UnifiedContext(
                 session_id=session_id,
@@ -1146,6 +1203,7 @@ class TurnExecutor:
                     "user_profile_prompt": user_profile_prompt(),
                     "mastery_path_id": _mastery_path_id(payload.get("mastery_path_id")),
                     "mastery_mode": workspace_mode == WORKSPACE_MODE_MASTERY,
+                    "mastery_answer_turn_id": mastery_answer_turn_id,
                     # What this conversation is doing. It picks the tutor's
                     # prompt block and decides which tools will run, so it has
                     # to reach the turn context, not just the payload. Raw:
@@ -1311,23 +1369,6 @@ class TurnExecutor:
                 str(payload.get("language", "en") or "en"),
             )
 
-            # Assistant continues the same branch as the user message it
-            # answers. If we just persisted a new user row we chain off
-            # that; if we did not (regenerate path) and the caller pinned a
-            # parent, we use it; otherwise we let the store auto-append
-            # (legacy behavior).
-            parent: dict[str, Any] = {}
-            if new_user_message_id is not None:
-                parent["parent_message_id"] = new_user_message_id
-            elif branch_parent_explicit:
-                parent["parent_message_id"] = branch_parent_id
-            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
-                # Regenerate reuses the saved user row. PocketBase ids are
-                # strings, so they cannot travel through the SQLite-only
-                # parent_message_id request field, but the assistant still
-                # needs an explicit link to hide an older failed attempt.
-                parent["parent_message_id"] = payload["regenerated_from_message_id"]
-
             replacement = execution.replace_assistant_message_id
             turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
             if replacement is not None:
@@ -1426,12 +1467,20 @@ class TurnExecutor:
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
+            selections = (
+                choose_branch(await self.store.get_messages(session_id), accepted_user_message_id)
+                if turn_status == "completed"
+                and payload.get("select_branch_on_success")
+                and accepted_user_message_id is not None
+                else None
+            )
             transitioned = await self._transition_execution(
                 execution,
                 turn_status,
                 turn_error,
                 failure_code=failure_code,
                 retryable=retryable,
+                branch_choices=selections,
             )
             if not transitioned:
                 execution.lease_lost = True
@@ -1525,6 +1574,7 @@ class TurnExecutor:
                         self.store.add_message(
                             session_id=session_id,
                             role="assistant",
+                            **parent,
                             content=partial_content,
                             capability=capability_name,
                             events=[],

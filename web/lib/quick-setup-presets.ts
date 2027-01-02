@@ -40,7 +40,11 @@ export const QUICK_PROVIDERS: QuickProviderPreset[] = [
     id: "siliconflow",
     taglineKey: "quickSetup.vendor.siliconflow.tagline",
     keyUrl: "https://cloud.siliconflow.cn/account/ak",
-    recommendedModels: ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3", "Qwen/Qwen3.5-9B"],
+    recommendedModels: [
+      "deepseek-ai/DeepSeek-V4.1-Flash",
+      "zai-org/GLM-5.3-Flash",
+      "Qwen/Qwen3.8-27B",
+    ],
     // The .cn and .com platforms are separate accounts; a key from one is
     // rejected by the other, so the console link and endpoint move together.
     regions: [
@@ -68,7 +72,7 @@ export const QUICK_PROVIDERS: QuickProviderPreset[] = [
     id: "moonshot",
     taglineKey: "quickSetup.vendor.moonshot.tagline",
     keyUrl: "https://platform.moonshot.cn/console/api-keys",
-    recommendedModels: ["kimi-k3.1-pro"],
+    recommendedModels: ["kimi-k3.2-flash", "kimi-k3.1-pro", "kimi-k3"],
   },
   {
     id: "volcengine",

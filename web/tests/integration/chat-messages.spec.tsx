@@ -64,7 +64,97 @@ describe('chat message feature', () => {
     expect(retry).toHaveBeenCalledWith(expect.objectContaining({ id: 7, content: 'Explain DFT' }))
   })
 
-  it('retries the nearest user on the visible branch across grounding and consecutive assistant rows', async () => {
+  it('deletes the hidden question for A2 and hides Retry when its prompt is empty', async () => {
+    const user = userEvent.setup()
+    const deleteTurn = vi.fn(async () => ({ detachedThreadIds: [], deletedMessageIds: [3, 4] }))
+    const retry = vi.fn()
+    const { container } = render(
+      <ChatMessageList
+        messages={[
+          { id: 1, role: 'user', content: 'Q1', parentMessageId: null },
+          { id: 2, role: 'assistant', content: 'A1', parentMessageId: 1 },
+          { id: 3, role: 'user', content: '', parentMessageId: 2, hiddenFromTranscript: true },
+          { id: 4, role: 'assistant', content: 'A2', parentMessageId: 3 },
+        ]}
+        isStreaming={false}
+        onDeleteTurn={deleteTurn}
+        onRetryTurn={retry}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector('[data-chat-message-id="3"]')).toBeNull()
+    const reply = within(screen.getByText('A2').closest('[data-chat-message-id="4"]') as HTMLElement)
+    await user.click(reply.getByRole('button', { name: 'Delete' }))
+    await user.click(reply.getByRole('button', { name: 'Delete' }))
+    expect(deleteTurn).toHaveBeenCalledExactlyOnceWith(3)
+    expect(reply.queryByRole('button', { name: /^(Retry|Regenerate|Resend)$/ })).toBeNull()
+    expect(retry).not.toHaveBeenCalled()
+  })
+
+  it('keeps a failed delete confirmation focused and allows one retry', async () => {
+    const user = userEvent.setup()
+    const empty = { detachedThreadIds: [], deletedMessageIds: [] }
+    let finish!: (result: typeof empty) => void
+    const deleteTurn = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ detachedThreadIds: [], deletedMessageIds: [1, 2] })
+    render(<ChatMessageList
+      messages={[
+        { id: 1, role: 'user', content: 'Question', parentMessageId: null },
+        { id: 2, role: 'assistant', content: 'Answer', parentMessageId: 1 },
+      ]}
+      isStreaming={false}
+      onDeleteTurn={deleteTurn}
+      onCopyAssistantMessage={vi.fn()}
+      onRegenerateMessage={vi.fn()}
+    />)
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    await user.dblClick(confirm)
+    expect(deleteTurn).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveFocus()
+    await act(async () => finish(empty))
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    expect(retry).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't confirm the deletion")
+    expect(screen.getByText('Answer')).toBeVisible()
+    await user.click(retry)
+    expect(deleteTurn).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['the reply parent id resolves to multiple rows',
+      { id: '3', role: 'user', content: 'Duplicate question', parentMessageId: 2 }],
+    ['the hidden question has multiple replies',
+      { id: 5, role: 'assistant', content: 'Alternative A2', parentMessageId: 3 }],
+  ] as const)('hides turn actions when %s', (_reason, extraMessage) => {
+    const { container } = render(
+      <ChatMessageList
+        messages={[
+          { id: 1, role: 'user', content: 'Q1', parentMessageId: null },
+          { id: 2, role: 'assistant', content: 'A1', parentMessageId: 1 },
+          { id: 3, role: 'user', content: '', parentMessageId: 2, hiddenFromTranscript: true },
+          extraMessage,
+          { id: 4, role: 'assistant', content: 'A2', parentMessageId: 3 },
+        ]}
+        selectedBranches={{ '3': 4 }}
+        isStreaming={false}
+        onDeleteTurn={vi.fn()}
+        onRetryTurn={vi.fn()}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+
+    const reply = within(container.querySelector('[data-chat-message-id="4"]') as HTMLElement)
+    expect(reply.getByText('A2')).toBeVisible()
+    expect(reply.queryByRole('button', { name: /^(Delete|Retry|Regenerate|Resend)$/ })).toBeNull()
+  })
+
+  it('retries the nearest user on the selected branch across grounding and consecutive assistant rows', async () => {
     const retry = vi.fn()
     const chosen = { id: 3, role: 'user' as const, content: 'Chosen question', parentMessageId: 2 }
     render(
@@ -74,7 +164,7 @@ describe('chat message feature', () => {
           { id: 2, role: 'assistant', content: 'Earlier answer', parentMessageId: 1 },
           chosen,
           { id: 4, role: 'user', content: 'Sibling question', parentMessageId: 2 },
-          { id: 5, role: 'system', content: 'Grounding', parentMessageId: 3 },
+          { id: 5, role: 'system', content: 'Grounding', parentMessageId: 3, hiddenFromTranscript: true },
           { id: 6, role: 'assistant', content: 'First answer', parentMessageId: 5 },
           { id: 7, role: 'assistant', content: 'Continued answer', parentMessageId: 6 },
         ]}
@@ -351,7 +441,7 @@ describe('empty reply outcomes', () => {
       isStreaming={false}
       onCopyAssistantMessage={async () => undefined}
       onRegenerateMessage={() => undefined}
-      onDeleteTurn={() => undefined}
+      onDeleteTurn={async () => ({ detachedThreadIds: [], deletedMessageIds: [] })}
     />);
     expect(screen.getByText(expected)).toBeVisible();
     if (status === 'cancelled') expect(screen.queryByRole('alert')).toBeNull();

@@ -66,6 +66,16 @@ const choiceQuestion: QuizQuestion = {
   difficulty: "easy",
 };
 
+const multipleSelectQuestion: QuizQuestion = {
+  question_id: "q_ms",
+  question: "Which of these are prime numbers?",
+  question_type: "multiple_select",
+  options: { A: "2", B: "4", C: "5", D: "9" },
+  correct_answer: "A,C",
+  explanation: "2 and 5 are prime.",
+  difficulty: "easy",
+};
+
 const conceptQuestion: QuizQuestion = {
   question_id: "q_2",
   question: "The Earth is perfectly flat.",
@@ -110,6 +120,7 @@ beforeEach(() => {
     id: 11,
     bookmarked: false,
     user_answer_images: [],
+    quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
   });
   mocks.listCategories.mockResolvedValue([]);
   mocks.addEntryToCategory.mockResolvedValue(undefined);
@@ -182,6 +193,67 @@ describe("QuizViewer smoke", () => {
       screen.getByRole("button", { name: /AI Judge/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Check Answer/ })).toBeNull();
+  });
+
+  it("exposes independent pressed states for multiple-select options", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    const first = screen.getByRole("button", { name: /2/ });
+    const third = screen.getByRole("button", { name: /5/ });
+
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    await user.click(first);
+    await user.click(third);
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    await user.click(first);
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(third).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("grades multiple_select by exact set match (order-free)", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    expect(screen.getByText("Select all that apply.")).toBeInTheDocument();
+    // Pick C then A — order must not matter.
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
+  it("marks a partial multiple_select answer incorrect", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    // Both correct options highlight green after submission.
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
+  });
+
+  it("paints a wrong multiple_select pick red, unlike an unselected option", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    // A,B,C against correct A,C: B is a wrong pick, D merely unselected.
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /4/ }));
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /4/ }).className).toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /9/ }).className).not.toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /2/ }).className).toContain(
+      "border-green-500",
+    );
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
   });
 
   it("marks a wrong choice selection as incorrect and highlights both options", async () => {
@@ -419,6 +491,7 @@ describe("QuizViewer smoke", () => {
 
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Well reasoned.",
         ai_verdict: verdict,
         is_correct: true,
@@ -463,6 +536,7 @@ describe("QuizViewer smoke", () => {
     });
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenLastCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.",
         ai_verdict: judged,
         is_correct: true,
@@ -486,6 +560,7 @@ describe("QuizViewer smoke", () => {
     });
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenLastCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Hard to tell.",
         ai_verdict: unsure,
       });
@@ -543,6 +618,7 @@ describe("QuizViewer smoke", () => {
       });
       await waitFor(() => {
         expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+          quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
           ai_judgment: "Right.",
           ai_verdict: verdict,
           is_correct: false,
@@ -570,6 +646,7 @@ describe("QuizViewer smoke", () => {
         mocks.judgeHandlers!.onDone("Right.");
       });
       await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.", ai_verdict: verdict, is_correct: true, result: "correct",
       }));
     },
@@ -593,6 +670,7 @@ describe("QuizViewer smoke", () => {
     const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
     act(() => { mocks.judgeHandlers!.onVerdict!(verdict); mocks.judgeHandlers!.onDone("Right."); });
     await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
       ai_judgment: "Right.", ai_verdict: verdict, is_correct: false, result: "incorrect",
     }));
   });
@@ -608,6 +686,142 @@ describe("QuizViewer smoke", () => {
     expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: null }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("button", { name: "1" }).className).not.toContain("bg-red-100");
+  });
+
+  it("keeps an unresolved numeric binding neutral until retry or manual review", async () => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion,
+      question: "Find x and y.",
+      question_type: "fill_in_blank",
+      correct_answer: "x=3; y=4",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+
+    await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Not Graded");
+    expect(screen.getByRole("status")).toHaveTextContent("Review your answer and retry, or use AI Judge.");
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ is_correct: false, result: "ungraded" }),
+      );
+      expect(mocks.recordQuizResults).toHaveBeenCalledWith(
+        "session-1",
+        [expect.objectContaining({ is_correct: false, result: "ungraded" })],
+        "turn-1",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "AI Judge" }));
+    expect(mocks.startQuizJudge).toHaveBeenCalledTimes(1);
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!({
+        result: "incorrect", is_correct: false, final: true, confidence: 0.9, steps: [],
+      });
+      mocks.judgeHandlers!.onDone("Check the value of y.");
+    });
+    expect(screen.getByTestId("quiz-verdict")).toHaveTextContent("Incorrect");
+    expect(screen.queryByText("Not Graded")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByPlaceholderText("Type your answer...")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Check Answer" })).toBeDisabled();
+  });
+
+  it.each([
+    ["x=3; y=4", "y=3; x=4"],
+    ["Paris", "Berlin"],
+  ])("keeps a definite miss on %s as Incorrect", async (key, answer) => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: key,
+    }]);
+    await user.type(screen.getByPlaceholderText("Type your answer..."), answer);
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    expect(screen.queryByText("Not Graded")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [null, "ungraded", "ungraded", ""],
+    [false, "incorrect", "ungraded", "Previous judge feedback."],
+    [true, "incorrect", "incorrect", "Previous judge feedback."],
+  ] as const)(
+    "restores reviewed answers with verdict final=%s without adopting unbound prose",
+    async (final, storedResult, expectedResult, expectedProse) => {
+      const user = userEvent.setup();
+      mocks.lookupNotebookEntry.mockResolvedValue({
+        id: 11,
+        bookmarked: false,
+        user_answer: "x=3; 4",
+        result: storedResult,
+        ai_judgment: "Previous judge feedback.",
+        ai_verdict: final === null ? null : {
+          final, result: final ? "incorrect" : "ungraded", is_correct: false,
+        },
+      });
+      renderViewer([{
+        ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "x=3; y=4",
+      }], { sessionId: "session-1", turnId: "turn-1" });
+      await waitFor(() => expect(mocks.recordQuizResults).toHaveBeenCalledWith(
+        "session-1",
+        [expect.objectContaining({ is_correct: false, result: expectedResult })],
+        "turn-1",
+      ));
+      await user.click(screen.getByRole("button", { name: "Follow-up" }));
+      expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({
+        isCorrect: final ? false : null,
+        aiJudgment: expectedProse,
+      }));
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+      await user.click(screen.getByRole("button", { name: "Check Answer" }));
+      await user.click(screen.getByRole("button", { name: "Follow-up" }));
+      expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({
+        isCorrect: null, aiJudgment: "",
+      }));
+    },
+  );
+
+  it("restores ordinary text and an image without showing the binding hint", async () => {
+    mocks.lookupNotebookEntry.mockResolvedValue({
+      id: 11, bookmarked: false, user_answer: "Berlin",
+      user_answer_images: [{ id: "img", filename: "work.jpg", url: "/work.jpg" }],
+      ai_judgment: "Legacy image feedback.",
+    });
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "Paris",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+    expect(await screen.findByText("Legacy image feedback.")).toBeInTheDocument();
+    expect(screen.queryByText("Review your answer and retry, or use AI Judge.")).toBeNull();
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+  });
+
+  it("replaces the initial binding hint after a text-only manual judgment", async () => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "x=3; y=4",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+    await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Not Graded");
+    await user.click(screen.getByRole("button", { name: "AI Judge" }));
+    act(() => mocks.judgeHandlers!.onError("Connection error."));
+    expect(screen.getByText("Connection error.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Re-judge" }));
+    act(() => mocks.judgeHandlers!.onDone("Check the label on 3."));
+    expect(screen.getByText("Check the label on 3.")).toBeInTheDocument();
+    expect(screen.queryByText("Not Graded")).toBeNull();
+    expect(screen.queryByText("Review your answer and retry, or use AI Judge.")).toBeNull();
+    await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
+      ai_judgment: "Check the label on 3.",
+      ai_verdict: expect.objectContaining({ final: false, reason: "missing_verdict" }),
+    }));
   });
 
   it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
@@ -663,6 +877,7 @@ describe("QuizViewer smoke", () => {
     // Exact matching cannot read the key, so it must not overrule the judge.
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.",
         ai_verdict: verdict,
         is_correct: true,

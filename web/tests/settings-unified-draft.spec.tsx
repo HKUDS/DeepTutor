@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -19,6 +20,7 @@ import DocumentParsing from "@/features/settings/sections/DocumentParsingSetting
 import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings";
 import Capabilities from "@/features/settings/sections/CapabilitiesSettingsSection";
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
+import Mastery from "@/features/settings/sections/MasterySettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
 
@@ -82,6 +84,7 @@ beforeEach(() => {
       visualize: { temperature: 0.15, max_tokens: 32768 },
     },
     "video-learning": { provider: "youtube" },
+    mastery: { mastery_question_bank_sync: true },
   };
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -146,6 +149,8 @@ function App({ page = "workspace" }: { page?: string }) {
           <DocumentParsing />
         ) : page === "mineru" ? (
           <MinerUEngineSettings />
+        ) : page === "mastery" ? (
+          <Mastery />
         ) : page ? (
           <Editor key={page} name={page} />
         ) : null}
@@ -160,6 +165,34 @@ const writes = (endpoint: string) =>
   mocks.fetch.mock.calls.filter(
     ([url, init]) => url === endpoint && init?.method === "PUT",
   );
+
+it("saves and applies the Mastery Question Bank preference after leaving its page", async () => {
+  const view = render(<App page="mastery" />);
+  await ready();
+  const syncSwitch = () =>
+    screen.getByRole("switch", {
+      name: /Automatically add Mastery Path questions to the Question Bank/,
+    });
+  await waitFor(() => expect(syncSwitch()).toBeEnabled());
+  expect(syncSwitch()).toBeChecked();
+  fireEvent.click(syncSwitch());
+  expect(syncSwitch()).not.toBeChecked();
+  expect(writes("/api/settings/mastery")).toHaveLength(0);
+
+  fireEvent.click(screen.getByText("Save draft"));
+  await waitFor(() => expect(settings.draftState).toBe("saved"));
+  expect(stored.extensions.mastery).toEqual({ mastery_question_bank_sync: false });
+  expect(resources.mastery.mastery_question_bank_sync).toBe(true);
+
+  view.rerender(<App page="workspace" />);
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(settings.draftState).toBe("clean"));
+  expect(resources.mastery.mastery_question_bank_sync).toBe(false);
+
+  view.rerender(<App page="mastery" />);
+  await waitFor(() => expect(syncSwitch()).toBeEnabled());
+  expect(syncSwitch()).not.toBeChecked();
+});
 
 it("keeps edits across pages, saves a real draft, and applies every page from one toolbar", async () => {
   const view = render(<App />);
@@ -433,6 +466,62 @@ it("stages parser URL edits immediately and keeps them when changing parser pane
     "http://parser-draft",
   );
   expect(resources["document-parsing"].engines).not.toHaveProperty("mineru");
+});
+
+it("offers only the MinerU choices supported by the selected mode", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid" },
+    api_token_set: false,
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const local = await screen.findByRole("combobox", { name: "Model version" });
+  expect(within(local).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm-engine", "hybrid-engine", "vlm-http-client (Coming soon)", "hybrid-http-client (Coming soon)"]);
+  expect(local).toHaveValue("hybrid-engine");
+  expect(within(local).getByRole("option", { name: /vlm-http-client/ })).toBeDisabled();
+
+  await user.click(screen.getByRole("button", { name: "Cloud API" }));
+
+  const cloud = screen.getByRole("combobox", { name: "Model version" });
+  expect(within(cloud).getAllByRole("option").map(option => option.textContent))
+    .toEqual(["pipeline", "vlm"]);
+  expect(cloud).toHaveValue("pipeline");
+});
+
+it("disables backends that the checked MinerU CLI cannot use", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid-engine" },
+    api_token_set: false,
+  };
+  resources.test = {
+    ok: true,
+    message: "Legacy CLI detected; upgrade for all backends.",
+    supported_backends: ["hybrid-engine"],
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+  await user.click(await screen.findByRole("button", { name: "Check" }));
+  const select = screen.getByRole("combobox", { name: "Model version" });
+  await waitFor(() => expect(within(select).getByRole("option", { name: "vlm-engine" })).toBeDisabled());
+  expect(within(select).getByRole("option", { name: "hybrid-engine" })).not.toBeDisabled();
+});
+
+it("shows the MinerU CLI failure in its own row below Check", async () => {
+  const message = `Could not run /very/${"long-path-".repeat(20)}mineru`;
+  resources.mineru = { settings: { mode: "local" }, api_token_set: false };
+  resources.test = { ok: false, message };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+
+  const check = await screen.findByRole("button", { name: "Check" });
+  await user.click(check);
+
+  const result = await screen.findByText(message);
+  const resultRow = result.closest('[role="status"]');
+  expect(resultRow?.previousElementSibling).toContainElement(check);
+  expect(check).toBeEnabled();
 });
 
 it("stages MinerU credentials and restores them when revisiting the page", async () => {
@@ -763,8 +852,12 @@ it("preserves invalid input across pages and prevents applying it from another p
   view.rerender(<App page="capabilities" />);
   expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(3601);
   expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number between 1 and 3600 seconds for code repair.");
-  await act(() => settings.discardDraft());
+  // Use the toolbar so the remounted page registers its pending edit before discard.
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
   await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(180));
+  expect(settings.draftState).toBe("clean");
+  expect(settings.pendingExtensionPayload("capabilities")).toBeUndefined();
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
 });
 
 it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying from another page", async (value) => {

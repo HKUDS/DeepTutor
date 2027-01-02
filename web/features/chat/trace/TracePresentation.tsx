@@ -218,6 +218,8 @@ function describeToolCall(
       };
     case "eduhub_present":
       return { verb: t("Showing EduHub resources"), chip: null, mono: false };
+    case "propose_skill_install":
+      return { verb: t("Checking the skill file"), chip: null, mono: false };
     case "web_fetch":
       return {
         verb: t("Fetching page"),

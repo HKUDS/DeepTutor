@@ -32,8 +32,8 @@ import time
 
 import httpx
 
-from deeptutor.services.subagent.process import resolve_cli_command
-from deeptutor.utils.process import kill_process_tree
+from deeptutor.services.subagent.process import env_with_user_bins, resolve_cli_command
+from deeptutor.utils.process import kill_process_tree, no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -120,11 +120,13 @@ async def acquire_server(
 async def _spawn(cli_command: str, *, cwd: str, env_prefix: str, username: str) -> ServerHandle:
     port = _free_port()
     password = secrets.token_urlsafe(16)
-    env = {
-        **os.environ,
-        f"{env_prefix}_SERVER_PASSWORD": password,
-        f"{env_prefix}_SERVER_USERNAME": username,
-    }
+    env = env_with_user_bins(
+        {
+            **os.environ,
+            f"{env_prefix}_SERVER_PASSWORD": password,
+            f"{env_prefix}_SERVER_USERNAME": username,
+        }
+    )
     cli = resolve_cli_command([cli_command], path=env.get("PATH"))[0]
     process = await asyncio.create_subprocess_exec(
         cli,
@@ -138,6 +140,7 @@ async def _spawn(cli_command: str, *, cwd: str, env_prefix: str, username: str) 
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
+        **no_window_kwargs(),
     )
     handle = ServerHandle(
         base_url=f"http://127.0.0.1:{port}",

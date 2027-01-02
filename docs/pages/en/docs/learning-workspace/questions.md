@@ -60,9 +60,23 @@ Answer: 9
 
 ### Export questions
 
-Filter the bank by topic, source, or search text. **Export results** includes all matching pages. Check individual questions to **Export selected** instead. Choose CSV for a spreadsheet, JSON for structured data, or **Anki (.txt)** for flashcards.
+Filter the bank by topic, source, or search text. **Export results** includes all matching pages. Check individual questions to **Export selected** instead. Choose CSV or **Excel (.xlsx)** for a spreadsheet, JSON for structured data, **Markdown** to read, print, or share, or **Anki (.txt)** for flashcards.
+
+Markdown is meant for reading. It has the questions, options, answers, and explanations in the numbered exam layout shown above, without tags or your own answers. To import the questions again, export CSV, Excel, or JSON instead.
+
+Choose **Question Bank with results** before selecting a DeepTutor CSV, Excel or JSON export to restore answers, grading results, resolved status and original dates. Existing grades stay unchanged. Review intervals and individual attempts are not included.
 
 In Anki, use **File → Import** and select the downloaded UTF-8 text file. Its header specifies tabs and HTML. Check that the prompt and options appear on the front and the answer and explanation on the back. The file includes tags and stable note IDs. Exports contain question content and may include your answers. They do not restore the review schedule.
+
+## Find duplicate questions
+
+Open **Question Bank → Find duplicates**. The scan covers every page matching your filters. It groups questions only when the stored type, wording, options and correct answer match exactly. It skips questions without an answer key. Exact matching runs locally.
+
+To find paraphrases, narrow the filter to 128 cards or fewer and choose **Similar questions**. This sends only eligible question stems to your configured embedding provider, which may charge for usage. It compares cards with the same question type, options and answer key, and shows up to 50 pairs. Similar wording can hide different meanings. Compare both questions and confirm each archive yourself. Returning to exact matches, refreshing, or archiving does not send another request to the provider.
+
+Compare sources, attempts, reviews, accuracy and next review dates. Accuracy uses recorded grades, excluding self-ratings. Older cards may have only the latest grade. Select the copies to archive, leave at least one in the group, then choose **Archive**. Check how many are due now before you confirm. If a card changes, refresh the preview and choose again.
+
+Archived copies leave the bank and review queue. Their past answers, tags and review schedules stay intact. This does not change Mastery Path progress or combine schedules. To undo, open **Find duplicates → Archived** and select **Restore**. A restored card can be due immediately.
 
 ## Complete a review
 

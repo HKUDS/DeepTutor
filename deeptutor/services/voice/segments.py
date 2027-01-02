@@ -92,19 +92,27 @@ async def synthesize_segments(
 
 
 def stream_segments(
-    adapter: BaseTTSAdapter, pieces: list[str], config: TTSConfig
+    adapter: BaseTTSAdapter, pieces: list[str], config: TTSConfig, *, stream_mp3: bool = False
 ) -> AsyncGenerator[bytes, None] | None:
-    """The pieces as one PCM stream, or ``None`` when the provider cannot stream."""
-    first = adapter.stream_pcm(pieces[0], config)
+    """One stream in the negotiated format, or ``None`` for file-only providers."""
+    open_stream = adapter.stream_mp3 if stream_mp3 else adapter.stream_pcm
+    first = open_stream(pieces[0], config)
     if first is None or len(pieces) == 1:
         return first
 
     async def chained() -> AsyncGenerator[bytes, None]:
         for index, piece in enumerate(pieces):
-            stream = adapter.stream_pcm(piece, config) if index else first
+            stream = open_stream(piece, config) if index else first
+            if stream is None:
+                raise VoiceProviderError("The provider could not stream the next speech segment.")
             async with aclosing(stream):
-                async for chunk in stream:
-                    yield chunk
+                if stream_mp3:
+                    async with aclosing(_stream_mp3_frames(stream)) as frames:
+                        async for chunk in frames:
+                            yield chunk
+                else:
+                    async for chunk in stream:
+                        yield chunk
 
     return chained()
 
@@ -156,23 +164,71 @@ def _wav_chunks(audio: bytes) -> tuple[bytes, bytes]:
     raise VoiceProviderError("The provider returned an unreadable WAV file.")
 
 
+async def _stream_mp3_frames(stream: AsyncGenerator[bytes, None]) -> AsyncGenerator[bytes, None]:
+    """Strip per-recording MP3 metadata without waiting for the whole segment."""
+    data = bytearray()
+    skip = None
+    first_frame = True
+    emitted = False
+    async for chunk in stream:
+        data.extend(chunk)
+        if skip is None:
+            if len(data) < 10:
+                continue
+            skip = _mp3_tag_size(data)
+        if skip:
+            count = min(skip, len(data))
+            del data[:count]
+            skip -= count
+            if skip:
+                continue
+        if first_frame:
+            if len(data) < 4:
+                continue
+            length = _mp3_frame_length(data)
+            if len(data) < length:
+                continue
+            if _mp3_duration_frame(data[:length]):
+                del data[:length]
+            first_frame = False
+        if len(data) > 128:
+            # Only the final 128 bytes need to wait: they might be an ID3v1 tag.
+            emitted = True
+            yield bytes(data[:-128])
+            del data[:-128]
+    if data[-128:-125] == b"TAG":
+        del data[-128:]
+    if data and not skip:
+        yield bytes(data)
+    elif not emitted:
+        raise VoiceProviderError("The provider returned an empty MP3 segment.")
+
+
+def _mp3_tag_size(audio: bytes | bytearray) -> int:
+    if audio[:3] != b"ID3" or len(audio) < 10:
+        return 0
+    return 10 + sum((byte & 0x7F) << shift for byte, shift in zip(audio[6:10], (21, 14, 7, 0)))
+
+
+def _mp3_duration_frame(frame: bytes | bytearray) -> bool:
+    return any(tag in frame for tag in (b"Xing", b"Info", b"VBRI"))
+
+
 def _mp3_frames(audio: bytes) -> bytes:
     """Drop the tags around one MP3, including the frame that states its length.
 
     A player would take the first recording's length for the whole file.
     """
-    if audio[:3] == b"ID3" and len(audio) > 10:
-        size = sum((byte & 0x7F) << shift for byte, shift in zip(audio[6:10], (21, 14, 7, 0)))
-        audio = audio[10 + size :]
+    audio = audio[_mp3_tag_size(audio) :]
     if audio[-128:-125] == b"TAG":
         audio = audio[:-128]
     length = _mp3_frame_length(audio)
-    if length and any(tag in audio[:length] for tag in (b"Xing", b"Info", b"VBRI")):
+    if length and _mp3_duration_frame(audio[:length]):
         audio = audio[length:]
     return audio
 
 
-def _mp3_frame_length(audio: bytes) -> int:
+def _mp3_frame_length(audio: bytes | bytearray) -> int:
     """Bytes in the leading Layer III frame, or 0 when there is none."""
     if len(audio) < 4 or audio[0] != 0xFF or audio[1] & 0xE6 != 0xE2:
         return 0

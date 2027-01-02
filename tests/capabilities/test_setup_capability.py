@@ -713,6 +713,49 @@ def test_setup_jobs_are_never_listed_twice(isolated_settings: Path) -> None:
     assert len(jobs) == len(set(jobs))
 
 
+@pytest.mark.parametrize(
+    ("backend", "model_type"),
+    [("pipeline", "pipeline"), ("vlm-engine", "vlm"), ("hybrid-engine", "all")],
+)
+def test_mineru_setup_download_uses_resolved_backend(
+    monkeypatch: pytest.MonkeyPatch, backend: str, model_type: str
+) -> None:
+    from deeptutor.capabilities.setup import jobs
+    from deeptutor.services.parsing.engines.mineru import config as mineru_config
+    from deeptutor.services.parsing.engines.mineru import models
+
+    config = mineru_config.MinerUConfig(
+        local_cli_path="/env/bin/mineru",
+        model_version=backend,
+        model_download_source="modelscope",
+        model_download_endpoint="https://mirror.invalid",
+    )
+    monkeypatch.setattr(mineru_config, "resolve_mineru_config", lambda: config)
+    monkeypatch.setattr(
+        models,
+        "resolve_models_downloader",
+        lambda path: {"found": True, "path": "/env/bin/mineru-models-download"},
+    )
+    calls: dict[str, str] = {}
+
+    class Manager:
+        def start(self, **kwargs: str) -> dict[str, object]:
+            calls.update(kwargs)
+            return {"ok": True, "message": "started"}
+
+    manager = Manager()
+    monkeypatch.setattr(models, "get_model_download_manager", lambda: manager)
+
+    ok, message, selected = jobs._start_mineru_download()
+    assert (ok, message, selected) == (True, "started", manager)
+    assert calls == {
+        "downloader": "/env/bin/mineru-models-download",
+        "model_type": model_type,
+        "source": "modelscope",
+        "endpoint": "https://mirror.invalid",
+    }
+
+
 def test_system_block_names_the_installs_gaps(isolated_settings: Path) -> None:
     context = UnifiedContext(user_message="帮我配置一下 DeepTutor")
 

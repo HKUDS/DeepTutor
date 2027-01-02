@@ -54,7 +54,7 @@ export function FocusLearningHome() {
   const needle = query.trim().toLocaleLowerCase()
   const rows = needle
     ? all.filter(item =>
-        `${item.title} ${t(learningSurface(item.kind).title)} ${item.folder?.name ?? ''}`
+        `${item.title} ${t(learningSurface(item.kind).title)} ${item.folders?.map(folder => folder.name).join(', ') ?? ''}`
           .toLocaleLowerCase()
           .includes(needle)
       )
@@ -104,7 +104,7 @@ export function FocusLearningHome() {
                   detail: [
                     t(surface.title),
                     item.count ? t('navigation.practiceQuestions', { count: item.count }) : '',
-                    item.folder?.name ?? '',
+                    item.folders?.map(folder => folder.name).join(', ') ?? '',
                   ]
                     .filter(Boolean)
                     .join(' · '),

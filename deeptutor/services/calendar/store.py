@@ -19,6 +19,7 @@ from .models import (
     Occurrence,
     UpdateCalendar,
 )
+from .plan import CalendarPlan, PlanChanges
 from .recurrence import (
     Timing,
     continuation,
@@ -41,7 +42,7 @@ def timing(event: CalendarEvent) -> Timing:
     return Timing.from_api(**event.model_dump(include={"all_day", "start", "end", "tzid", "rrule"}))
 
 
-TASK_FIELDS = ("task_id", "task_workspace_id")
+TASK_FIELDS = ("task_id", "task_workspace_id", "task_autostart")
 
 
 class TaskLinked(Exception):
@@ -246,6 +247,75 @@ class CalendarStore:
             event = self._new(db, payload.model_dump())
             return {"event": event, "revision": self._changed(db)}
 
+    def import_plan_events(
+        self, events: dict[str, EventInput], *, confirm: bool = False
+    ) -> dict[str, EventInput]:
+        """Preview or atomically create only the missing plan blocks."""
+        with self.connect(write=confirm) as db:
+            existing = {
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps(list(events)),),
+                )
+            }
+            missing = {key: event for key, event in events.items() if key not in existing}
+            if confirm and missing:
+                for key, event in missing.items():
+                    self._new(db, event.model_dump(), id=key, source="dito")
+                self._changed(db)
+            return missing
+
+    def revise_plan(
+        self, plan: CalendarPlan, scope: str, *, expected_revision: int | None = None
+    ) -> PlanChanges:
+        """Preview or commit an explicit revision. Omitting a block never deletes it."""
+        events = plan.events(scope)
+        remove = [plan.event_id(scope, key) for key in plan.remove_block_ids]
+        with self.connect(write=expected_revision is not None) as db:
+            if expected_revision is None:
+                db.execute("BEGIN")
+            revision = self._revision(db)
+            if expected_revision is not None and revision != expected_revision:
+                raise ValueError("Calendar changed. Request a fresh preview.")
+            existing = {
+                key: CalendarEvent.model_validate_json(payload)
+                for key, payload in db.execute(
+                    "SELECT id,payload FROM events WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps([*events, *remove]),),
+                )
+            }
+            added = {key: event for key, event in events.items() if key not in existing}
+            removed = [existing[key] for key in remove if key in existing]
+            updated = []
+            if plan.update_existing:
+                for block in plan.blocks:
+                    key = plan.event_id(scope, block.block_id)
+                    event = events[key]
+                    old = existing.get(key)
+                    if old is None:
+                        continue
+                    fields = {"title", "start", "end", "tzid"}
+                    if "notes" in block.model_fields_set:
+                        fields.add("notes")
+                    if "reminder_minutes" in plan.model_fields_set:
+                        fields.add("reminders")
+                    values = event.model_dump(include=fields)
+                    if values != old.model_dump(include=fields):
+                        updated.append((old, values))
+            for old in [*removed, *(row for row, _ in updated)]:
+                if old.source != "dito" or old.rrule or old.series_id or old.all_day:
+                    raise ValueError("This event must be edited directly in Calendar.")
+            changes = PlanChanges(revision, added, updated, removed)
+            if expected_revision is not None and changes.count:
+                for key, event in added.items():
+                    self._new(db, event.model_dump(), id=key, source="dito")
+                for old, values in updated:
+                    self._patch(db, old, values)
+                db.executemany("DELETE FROM events WHERE id=?", [(row.id,) for row in removed])
+                self._changed(db)
+            return changes
+
     @staticmethod
     def _fields(event):
         return event.model_dump(include=set(EventInput.model_fields))
@@ -262,6 +332,9 @@ class CalendarStore:
             event = self._get(db, id)
             master = self._get(db, event.series_id) if event.series_id else event
             changes = request.changes.model_dump(exclude_unset=True)
+            if "task_id" in changes:
+                # The opt-in belongs to the card it was turned on for.
+                changes["task_autostart"] = False
             key = request.occurrence or event.recurrence_id
             scope = request.scope
             rule = timing(master)
@@ -335,15 +408,18 @@ class CalendarStore:
                         for r in self._series(db, master.id)
                         if r.series_id and r.recurrence_id >= key
                     ]
+                    # The absolute end belongs to the split occurrence alone.
+                    fields = {k: v for k, v in changes.items() if k != "end"}
                     for row in later:
                         if reset:
                             db.execute("DELETE FROM events WHERE id=?", (row.id,))
                         else:
-                            self._put(
+                            self._patch(
                                 db,
                                 row.model_copy(
                                     update={"series_id": new.id, "calendar_id": new.calendar_id}
                                 ),
+                                without_task(fields) if own_link(row, master) else fields,
                             )
                     new.exdates = [] if reset else [x for x in master.exdates if x >= key]
                     self._put(db, new)
@@ -469,6 +545,19 @@ class CalendarStore:
         )
         return unsaved, event
 
+    def _link_rows(self, db, row, master):
+        """The stored rows sharing one instance's card: the instance alone when
+        the card is its own, otherwise every row of the series with that card."""
+        master = master or (self._get(db, row.series_id) if row.series_id else None)
+        if master is None or own_link(row, master):
+            return [row]
+        link = (master.task_id, master.task_workspace_id)
+        return [
+            item
+            for item in self._series(db, master.id)
+            if (item.task_id, item.task_workspace_id) == link
+        ]
+
     def task_instance(self, id: str, occurrence: str | None = None) -> CalendarEvent:
         """One instance's fields as shown, including its times and task link."""
         with self.connect() as db:
@@ -496,19 +585,26 @@ class CalendarStore:
     def unlink_task(self, id: str, occurrence: str | None = None):
         """Unlink an instance's own card, or the whole series when the card is
         the series'. Cards are never touched."""
-        clear = dict.fromkeys(TASK_FIELDS)
+        clear = {"task_id": None, "task_workspace_id": None, "task_autostart": False}
         with self.connect(write=True) as db:
             row, master = self._task_target(db, id, occurrence)
             if not row.task_id:
                 return {"revision": self._revision(db)}
-            master = master or (self._get(db, row.series_id) if row.series_id else None)
-            if master is None or own_link(row, master):
-                self._patch(db, row, clear)
-            else:
-                link = (master.task_id, master.task_workspace_id)
-                for item in self._series(db, master.id):
-                    if (item.task_id, item.task_workspace_id) == link:
-                        self._patch(db, item, clear)
+            for item in self._link_rows(db, row, master):
+                self._patch(db, item, clear)
+            return {"revision": self._changed(db)}
+
+    def set_task_autostart(self, id: str, occurrence: str | None, enabled: bool):
+        """Turn "move to In progress at start" on or off for the instance's card,
+        on the same rows an unlink would clear."""
+        with self.connect(write=True) as db:
+            row, master = self._task_target(db, id, occurrence)
+            if not row.task_id:
+                raise ValueError("Link this event to a task first.")
+            if enabled and row.all_day:
+                raise ValueError("All-day events stay in To do until you start them.")
+            for item in self._link_rows(db, row, master):
+                self._patch(db, item, {"task_autostart": enabled})
             return {"revision": self._changed(db)}
 
     def delete(self, id: str, scope="all", occurrence=None):
