@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Sorting algorithms race",
+  "name_zh": "排序算法对比沙盒",
+  "summary": "Compare Quicksort, Mergesort, Insertion Sort, and Bubble Sort side by side with live comparison and swap counters.",
+  "summary_zh": "同屏实时对比快速排序、归并排序、插入排序与冒泡排序的步骤、比较次数与交换次数。",
+  "category": "stem",
+  "tags": ["algorithms", "sorting", "quicksort", "mergesort", "computer-science", "算法", "排序算法", "复杂度"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

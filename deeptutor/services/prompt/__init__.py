@@ -26,6 +26,7 @@ from .language import (
 )
 from .lookup import prompt_text
 from .manager import PromptManager, get_prompt_manager
+from .shared import shared_fragment
 
 __all__ = [
     "PromptManager",
@@ -36,4 +37,5 @@ __all__ = [
     "language_label",
     "normalize_language",
     "prompt_text",
+    "shared_fragment",
 ]

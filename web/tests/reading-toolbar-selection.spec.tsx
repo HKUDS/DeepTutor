@@ -108,6 +108,8 @@ const material = {
   unit_refs: [{ locator: 1, title: "Opening" }, { locator: 2, title: "Final chapter" }],
 };
 
+const marks = vi.hoisted(() => ({ saveMark: vi.fn(), savePdfHighlights: vi.fn(), setError: vi.fn() }));
+
 vi.mock("@/context/ReadingContext", () => ({
   useReading: () => ({
     material,
@@ -116,11 +118,12 @@ vi.mock("@/context/ReadingContext", () => ({
     error: "",
     openMaterial: vi.fn(),
     closeMaterial: vi.fn(),
-    saveMark: vi.fn(),
+    saveMark: marks.saveMark,
+    savePdfHighlights: marks.savePdfHighlights,
     removeMark: vi.fn(),
     mergeMark: vi.fn(),
     dismissError: vi.fn(),
-    setError: vi.fn(),
+    setError: marks.setError,
     reportViewport: vi.fn(),
   }),
 }));
@@ -177,6 +180,54 @@ describe("reading toolbar with a live selection", () => {
     // server verifies the quote against the text of the unit it is told about
     // and 400s when they disagree.
     expect(body.locator).toBe(4);
+  });
+
+  it("uses one batch for two page-local highlights and no single-row write", async () => {
+    const user = userEvent.setup();
+    render(<ReaderPane onClose={() => undefined} />);
+    await waitFor(() => expect(view.select).not.toBeNull());
+    const rects = [[0.1, 0.2, 0.3, 0.4]];
+    const pdfHighlights = [
+      { annotation_id: "first", locator: 1, quote: "ALPHA", rects },
+      { annotation_id: "second", locator: 2, quote: "BRAVO", rects },
+    ];
+    act(() => view.select?.({
+      locator: 1, quote: "ALPHA BRAVO", rects, pdfHighlights,
+      anchor: { x: 100, y: 200 },
+    }));
+    const popover = await screen.findByRole("dialog", { name: "Annotate selection" });
+    await user.click(within(popover).getByRole("button", { name: "Highlight" }));
+    expect(marks.savePdfHighlights).toHaveBeenCalledTimes(1);
+    expect(marks.savePdfHighlights).toHaveBeenCalledWith(
+      pdfHighlights.map(part => ({ ...part, color: "yellow" })),
+    );
+    expect(marks.saveMark).not.toHaveBeenCalled();
+  });
+
+  it("does not write a partial selection or a multi-page citation, but asking still carries the quote", async () => {
+    const user = userEvent.setup();
+    render(<ReaderPane onClose={() => undefined} />);
+    await waitFor(() => expect(view.select).not.toBeNull());
+    const rects = [[0.1, 0.2, 0.3, 0.4]];
+    act(() => view.select?.({
+      locator: 1, quote: "ALPHA BRAVO", rects, pdfHighlights: [],
+      anchor: { x: 100, y: 200 },
+    }));
+    const popover = await screen.findByRole("dialog", { name: "Annotate selection" });
+    await user.click(within(popover).getByRole("button", { name: "Highlight" }));
+    await user.click(within(popover).getByRole("button", { name: "Save citation" }));
+    expect(marks.savePdfHighlights).not.toHaveBeenCalled();
+    expect(marks.saveMark).not.toHaveBeenCalled();
+    expect(marks.setError).toHaveBeenCalledWith("Select text on one PDF page for this action.");
+    const asks: unknown[] = [];
+    const onAsk = (event: Event) => asks.push((event as CustomEvent).detail);
+    window.addEventListener(READER_ASK_EVENT, onAsk);
+    try {
+      await user.click(within(popover).getByRole("button", { name: "Ask about this" }));
+      expect(asks).toEqual([expect.objectContaining({ quote: "ALPHA BRAVO", locator: 1 })]);
+    } finally {
+      window.removeEventListener(READER_ASK_EVENT, onAsk);
+    }
   });
 
   it("keeps secondary reading tools behind the more menu", async () => {

@@ -1,4 +1,9 @@
 import { apiFetch, apiUrl } from "@/lib/api";
+import {
+  broadcastAuthBoundary,
+  fetchAuthStatus,
+  invalidateAuthStatusCache,
+} from "@/lib/auth";
 
 export interface SessionHandoff {
   code: string;
@@ -48,4 +53,10 @@ export async function completeSessionHandoff(ticket: string): Promise<void> {
     const body = await response.json().catch(() => ({}));
     throw new Error(String(body.detail ?? "Pairing could not be completed"));
   }
+  // Completing a handoff replaces the session cookie. The current tab and
+  // other tabs still hold the previous principal, cached auth status,
+  // drafts and navigation caches; reset them before the SPA navigation.
+  invalidateAuthStatusCache();
+  broadcastAuthBoundary();
+  await fetchAuthStatus();
 }

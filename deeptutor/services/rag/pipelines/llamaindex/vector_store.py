@@ -27,9 +27,13 @@ working (just without the speed-up).
 
 from __future__ import annotations
 
+from functools import lru_cache
+import json
 import logging
+import math
 import os
 from pathlib import Path
+import struct
 from typing import Any, Iterable, Optional
 
 from fsspec.implementations.local import LocalFileSystem
@@ -50,6 +54,10 @@ BACKEND_SIMPLE = "simple"
 DEFAULT_VECTOR_STORE_FILENAME = f"{DEFAULT_VECTOR_STORE}{NAMESPACE_SEP}vector_store.json"
 
 _COSINE_FAISS_CLS: Optional[type] = None
+
+
+class FaissIndexReadError(RuntimeError):
+    """FAISS could not deserialize the persisted index bytes."""
 
 
 def _faiss_modules() -> tuple[Any, Any]:
@@ -108,7 +116,10 @@ def faiss_read_index(persist_path: str) -> Any:
 
     with open(persist_path, "rb") as handle:
         buffer = np.frombuffer(handle.read(), dtype="uint8")
-    return faiss.deserialize_index(buffer)
+    try:
+        return faiss.deserialize_index(buffer)
+    except RuntimeError as exc:
+        raise FaissIndexReadError(str(exc)) from exc
 
 
 def _cosine_faiss_cls() -> Optional[type]:
@@ -185,6 +196,83 @@ def _uniform_dimension(embeddings: Iterable[Any]) -> Optional[int]:
     return dimension if dimension and dimension > 0 else None
 
 
+def persisted_embedding_dimension(storage_dir: Path) -> int | None:
+    """Read the actual width of a persisted default text vector store.
+
+    Used only for legacy dimension-zero signatures, where metadata alone
+    cannot prove compatibility. Missing, empty or mixed stores are unknown.
+    """
+    path = storage_dir / DEFAULT_VECTOR_STORE_FILENAME
+    try:
+        stat = path.stat()
+        return _persisted_embedding_dimension(
+            path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        )
+    except OSError:
+        return None
+
+
+# Metadata reconciliation may run during listing. Bound JSON reads and never
+# deserialize a native FAISS index here, even if the serialized file is small.
+_LEGACY_SIMPLE_PROBE_LIMIT = 16 * 1024 * 1024
+# FAISS IndexFlat on supported little-endian 64-bit platforms writes its header
+# followed by a float count and the contiguous float32 vectors (index_write.cpp:
+# write_index_header / WRITEXBVECTOR). Other formats are deliberately unknown.
+_FLAT_HEADER = struct.Struct("<4siqqq?iQ")
+
+
+def _flat_index_dimension(handle) -> int | None:
+    header = handle.read(_FLAT_HEADER.size)
+    if len(header) != _FLAT_HEADER.size:
+        return None
+    tag, dimension, count, _, _, trained, metric, floats = _FLAT_HEADER.unpack(header)
+    expected_metric = {b"IxFI": 0, b"IxF2": 1}.get(tag)
+    if (
+        expected_metric is None
+        or metric != expected_metric
+        or not trained
+        or dimension <= 0
+        or count <= 0
+        or floats != dimension * count
+        or os.fstat(handle.fileno()).st_size != _FLAT_HEADER.size + floats * 4
+    ):
+        return None
+    return dimension
+
+
+@lru_cache(maxsize=64)
+def _persisted_embedding_dimension(
+    path: Path, size: int, modified: int, changed: int
+) -> int | None:
+    # File stat values invalidate cached width after replacement or modification.
+    try:
+        with path.open("rb") as handle:
+            simple = handle.read(1) == b"{"
+            handle.seek(0)
+            if not simple:
+                return _flat_index_dimension(handle)
+            if size > _LEGACY_SIMPLE_PROBE_LIMIT:
+                return None
+            data = handle.read(_LEGACY_SIMPLE_PROBE_LIMIT + 1)
+        if len(data) > _LEGACY_SIMPLE_PROBE_LIMIT:
+            return None
+        payload = json.loads(data)
+        payload = payload.get("data", payload)
+        vectors = payload.get("embedding_dict")
+        if not isinstance(vectors, dict) or not vectors:
+            return None
+        if not all(
+            isinstance(vector, list)
+            and all(type(value) in {float, int} and math.isfinite(value) for value in vector)
+            for vector in vectors.values()
+        ):
+            return None
+        return _uniform_dimension(vectors.values())
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        # Missing, unreadable or unsupported stores must not break listing.
+        return None
+
+
 def _new_faiss_index(faiss: Any, dimension: int, config: VectorIndexConfig) -> Any:
     """Construct a cosine-compatible FAISS index for ``config``."""
     if config.type == HNSW_VECTOR_INDEX:
@@ -246,15 +334,22 @@ def detect_backend(storage_dir: Path) -> str:
     return BACKEND_SIMPLE if head[:1] == b"{" else BACKEND_FAISS
 
 
-def load_index(storage_dir: Path) -> Any:
+def load_index(storage_dir: Path, *, embed_model: Any | None = None) -> Any:
     """Load a persisted index for retrieval.
 
     FAISS-persisted versions load their binary index directly. Legacy
     SimpleVectorStore versions load unchanged and stay queryable; re-indexing
     such a knowledge base rebuilds it as FAISS for the full speed-up.
+
+    Callers that inspect or rewrite persisted vectors without generating new
+    embeddings may pass an explicit ``embed_model`` (for example,
+    ``MockEmbedding``) so loading never requires live embedding credentials.
     """
     storage_dir = Path(storage_dir)
-    from .embedding_adapter import current_embedding
+    if embed_model is None:
+        from .embedding_adapter import current_embedding
+
+        embed_model = current_embedding()
 
     if detect_backend(storage_dir) == BACKEND_FAISS:
         cosine_cls = _cosine_faiss_cls()
@@ -268,16 +363,17 @@ def load_index(storage_dir: Path) -> Any:
         context = StorageContext.from_defaults(
             persist_dir=str(storage_dir), vector_store=vector_store
         )
-        return load_index_from_storage(context, embed_model=current_embedding())
+        return load_index_from_storage(context, embed_model=embed_model)
 
     context = StorageContext.from_defaults(persist_dir=str(storage_dir))
-    return load_index_from_storage(context, embed_model=current_embedding())
+    return load_index_from_storage(context, embed_model=embed_model)
 
 
 __all__ = [
     "BACKEND_FAISS",
     "BACKEND_SIMPLE",
     "DEFAULT_VECTOR_STORE_FILENAME",
+    "FaissIndexReadError",
     "detect_backend",
     "faiss_available",
     "faiss_read_index",

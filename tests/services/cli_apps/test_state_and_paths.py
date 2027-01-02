@@ -10,6 +10,7 @@ filename.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -82,6 +83,7 @@ def test_a_preferences_file_cannot_be_addressed_outside_its_directory(owner: str
         prefs_path(owner)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_the_tree_is_created_owner_only(cli_app_roots: Path) -> None:
     root = ensure_root()
     assert root.is_dir()
@@ -99,7 +101,10 @@ def test_an_executable_path_cannot_escape_the_app_directory(entry_point: str) ->
 def test_an_executable_resolves_inside_its_own_app_directory() -> None:
     path = executable_path("demo", AppRuntime.PYTHON, "cli-anything-demo")
     assert path.is_relative_to(app_dir("demo"))
-    assert path.name == "cli-anything-demo"
+    # A Windows Python venv writes the console script as ``<name>.exe``.
+    assert path.name == (
+        "cli-anything-demo.exe" if sys.platform == "win32" else "cli-anything-demo"
+    )
 
 
 def test_each_app_gets_its_own_environment() -> None:

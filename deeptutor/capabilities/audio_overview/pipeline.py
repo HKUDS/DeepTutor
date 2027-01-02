@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 import io
+import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
-from typing import Any
+from typing import Any, TypeVar
 import wave
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
 from deeptutor.utils.json_parser import parse_json_response
+from deeptutor.utils.process import no_window_kwargs
 
 
 class AudioOverviewError(ValueError):
@@ -93,10 +95,137 @@ SpeechFunc = Callable[..., Awaitable[tuple[bytes, str]]]
 _MAX_QUERY_CHARS = 1_000
 _MAX_SNIPPET_CHARS = 2_000
 _MAX_CONTEXT_CHARS = 16_000
+_MAX_TTS_CONCURRENCY = 4
+_MAX_FFMPEG_CONCURRENCY = 4
+_FFMPEG_DECODE_TIMEOUT_SECONDS = 60.0
+_FFMPEG_ENCODE_TIMEOUT_SECONDS = 180.0
+_FFMPEG_CLEANUP_GRACE_SECONDS = 5.0
 _SOURCE_FIELDS = ("sources", "citations", "search_results", "documents")
 _TITLE_FIELDS = ("title", "source", "filename", "file_name", "document", "document_name", "path")
 _LOCATOR_FIELDS = ("locator", "page", "page_number", "section", "url", "source_url")
 _SNIPPET_FIELDS = ("snippet", "content", "text", "preview", "excerpt")
+
+_ItemT = TypeVar("_ItemT")
+_ResultT = TypeVar("_ResultT")
+
+
+async def _drain_tasks(
+    tasks: Sequence[asyncio.Task[Any]],
+    *,
+    timeout: float | None = None,
+) -> bool:
+    """Wait for tasks to finish without re-cancelling them.
+
+    Returns ``True`` if the caller received ``CancelledError`` while waiting.
+    """
+    cancelled = False
+    pending = [task for task in tasks if not task.done()]
+    if pending:
+        drain = asyncio.gather(*pending, return_exceptions=True)
+        deadline = None if timeout is None else asyncio.get_running_loop().time() + timeout
+        while not drain.done():
+            try:
+                if deadline is None:
+                    await asyncio.shield(drain)
+                else:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        break
+                    async with asyncio.timeout(remaining):
+                        await asyncio.shield(drain)
+            except asyncio.CancelledError:
+                cancelled = True
+            except TimeoutError:
+                break
+    for task in tasks:
+        if task.done() and not task.cancelled():
+            task.exception()
+    return cancelled
+
+
+async def _gather_bounded(
+    items: Sequence[_ItemT],
+    worker: Callable[[_ItemT], Awaitable[_ResultT]],
+    *,
+    max_concurrency: int,
+) -> list[_ResultT]:
+    """Run ``worker`` over ``items`` with bounded concurrency, preserving order.
+
+    Fails fast on worker errors or cancellation without ``ExceptionGroup`` wrapping,
+    skipping queued items and draining in-flight siblings before returning.
+    """
+    if not items:
+        return []
+    semaphore = asyncio.Semaphore(max(1, max_concurrency))
+    aborted = False
+
+    async def _run_one(item: _ItemT) -> _ResultT:
+        nonlocal aborted
+        async with semaphore:
+            if aborted:
+                raise asyncio.CancelledError
+            try:
+                return await worker(item)
+            except BaseException:
+                aborted = True
+                raise
+
+    tasks = [asyncio.create_task(_run_one(item)) for item in items]
+    pending: set[asyncio.Task[_ResultT]] = set(tasks)
+    originating_error: BaseException | None = None
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            failed = [
+                task
+                for task in tasks
+                if task in done and (task.cancelled() or task.exception() is not None)
+            ]
+            if failed:
+                originating_error = next(
+                    (task.exception() for task in failed if not task.cancelled()),
+                    asyncio.CancelledError(),
+                )
+                break
+    except BaseException as exc:
+        originating_error = exc
+
+    if originating_error is not None:
+        aborted = True
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        cancelled_during_drain = await _drain_tasks(tasks)
+        if cancelled_during_drain and not isinstance(originating_error, asyncio.CancelledError):
+            raise asyncio.CancelledError from None
+        raise originating_error
+
+    return [task.result() for task in tasks]
+
+
+async def _await_to_thread(func: Callable[[], _ResultT]) -> _ResultT:
+    """Run a short blocking file helper off the event loop and wait for close on cancel."""
+    task = asyncio.create_task(asyncio.to_thread(func))
+    try:
+        return await asyncio.shield(task)
+    except BaseException as exc:
+        cancelled = await _drain_tasks([task])
+        if cancelled and not isinstance(exc, asyncio.CancelledError):
+            raise asyncio.CancelledError from None
+        raise
+
+
+def _safe_unlink(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _create_staging_path(output_dir: Path, stem: str, suffix: str) -> Path:
+    fd, raw_path = tempfile.mkstemp(dir=output_dir, prefix=f".{stem}-", suffix=suffix)
+    os.close(fd)
+    return Path(raw_path)
 
 
 def _wave_parameters(audio: bytes) -> tuple[int, int, int] | None:
@@ -107,93 +236,250 @@ def _wave_parameters(audio: bytes) -> tuple[int, int, int] | None:
         return None
 
 
-def _render_audio(parts: list[tuple[bytes, str]], output_dir: Path, stem: str) -> Path:
-    """Join decoded audio frames, never whole encoded files or mismatched MIME types."""
+def _matching_wav_params(parts: list[tuple[bytes, str]]) -> tuple[int, int, int] | None:
+    wave_params = [_wave_parameters(audio) for audio, _ in parts]
+    first_params = wave_params[0]
+    if first_params is None or any(params != first_params for params in wave_params):
+        return None
+    return first_params
+
+
+def _write_staged_wav(
+    parts: list[tuple[bytes, str]],
+    params: tuple[int, int, int],
+    staged_output: Path,
+) -> int:
+    channels, sample_width, sample_rate = params
+    total_frames = 0
+    with wave.open(str(staged_output), "wb") as target:
+        target.setnchannels(channels)
+        target.setsampwidth(sample_width)
+        target.setframerate(sample_rate)
+        for audio, _ in parts:
+            with wave.open(io.BytesIO(audio), "rb") as source:
+                frame_count = source.getnframes()
+                target.writeframes(source.readframes(frame_count))
+                total_frames += frame_count
+    return total_frames
+
+
+async def _terminate_process(
+    proc: asyncio.subprocess.Process,
+    comm_task: asyncio.Task[tuple[bytes, bytes]],
+) -> bool:
+    """Kill ``proc``, drain its pipes via ``comm_task``, and reap the child."""
+    stdin = getattr(proc, "stdin", None)
+    if stdin is not None and not stdin.is_closing():
+        try:
+            stdin.close()
+        except Exception:
+            pass
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    cancelled = await _drain_tasks([comm_task], timeout=_FFMPEG_CLEANUP_GRACE_SECONDS)
+    if not comm_task.done():
+        comm_task.cancel()
+        if await _drain_tasks([comm_task]):
+            cancelled = True
+    if proc.returncode is None:
+        wait_task = asyncio.create_task(proc.wait())
+        if await _drain_tasks([wait_task], timeout=_FFMPEG_CLEANUP_GRACE_SECONDS):
+            cancelled = True
+        if not wait_task.done():
+            wait_task.cancel()
+            if await _drain_tasks([wait_task]):
+                cancelled = True
+    return cancelled
+
+
+def _run_ffmpeg_sync(
+    argv: list[str],
+    *,
+    stdin_data: bytes | None,
+    timeout: float,
+    capture_stdout: bool,
+) -> tuple[int, bytes, bytes]:
+    """Thread fallback for loops without async subprocess support (e.g. Windows Selector)."""
+    try:
+        completed = subprocess.run(  # nosec B607 - fixed ffmpeg argv, no shell
+            argv,
+            input=stdin_data,
+            stdin=None if stdin_data is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE if capture_stdout else subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+            **no_window_kwargs(),
+        )
+    except FileNotFoundError as exc:
+        raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError("ffmpeg timed out") from exc
+    return completed.returncode, completed.stdout or b"", completed.stderr or b""
+
+
+async def _run_ffmpeg(
+    args: list[str],
+    *,
+    stdin_data: bytes | None = None,
+    timeout: float,
+    capture_stdout: bool = True,
+) -> tuple[int, bytes, bytes]:
+    argv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *args]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE if capture_stdout else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            **no_window_kwargs(),
+        )  # nosec B603 - fixed ffmpeg binary and argv, no shell
+    except FileNotFoundError as exc:
+        raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc
+    except NotImplementedError:
+        return await _await_to_thread(
+            lambda: _run_ffmpeg_sync(
+                argv,
+                stdin_data=stdin_data,
+                timeout=timeout,
+                capture_stdout=capture_stdout,
+            )
+        )
+
+    comm_task = asyncio.create_task(proc.communicate(stdin_data))
+    try:
+        async with asyncio.timeout(timeout):
+            out, err = await asyncio.shield(comm_task)
+    except BaseException as exc:
+        cancelled_during_cleanup = await _terminate_process(proc, comm_task)
+        if cancelled_during_cleanup and not isinstance(exc, asyncio.CancelledError):
+            raise asyncio.CancelledError from None
+        raise
+
+    returncode = proc.returncode if proc.returncode is not None else -1
+    return returncode, out or b"", err or b""
+
+
+async def _render_audio_async(parts: list[tuple[bytes, str]], output_dir: Path, stem: str) -> Path:
+    """Join decoded audio frames asynchronously with bounded concurrency and cancellation."""
     if not parts or any(not audio for audio, _ in parts):
         raise AudioOverviewError("The speech provider returned empty audio.")
-    wave_params = [_wave_parameters(audio) for audio, _ in parts]
-    if all(params is not None and params == wave_params[0] for params in wave_params):
+
+    wav_params = _matching_wav_params(parts)
+    if wav_params is not None:
         output = output_dir / f"{stem}.wav"
-        channels, sample_width, sample_rate = wave_params[0]
-        with wave.open(str(output), "wb") as target:
-            target.setnchannels(channels)
-            target.setsampwidth(sample_width)
-            target.setframerate(sample_rate)
-            for audio, _ in parts:
-                with wave.open(io.BytesIO(audio), "rb") as source:
-                    target.writeframes(source.readframes(source.getnframes()))
-        return output
+        staged_output = _create_staging_path(output_dir, stem, ".tmp.wav")
+        try:
+            total_frames = await _await_to_thread(
+                lambda: _write_staged_wav(parts, wav_params, staged_output)
+            )
+            if (
+                total_frames <= 0
+                or not staged_output.is_file()
+                or staged_output.stat().st_size == 0
+            ):
+                raise AudioOverviewError("The speech provider returned empty audio.")
+            os.replace(staged_output, output)
+            return output
+        except BaseException:
+            _safe_unlink(staged_output)
+            raise
+
+    from deeptutor.services.voice.audio import _parse_pcm_content_type
+
+    async def _decode_part(part: tuple[bytes, str]) -> bytes:
+        audio, content_type = part
+        input_args: list[str] = []
+        pcm = _parse_pcm_content_type(content_type)
+        if pcm is not None:
+            sample_rate, channels = pcm
+            input_args = ["-f", "s16le", "-ar", str(sample_rate), "-ac", str(channels)]
+        try:
+            returncode, stdout, _ = await _run_ffmpeg(
+                [*input_args, "-i", "pipe:0", "-f", "s16le", "-ar", "24000", "-ac", "1", "pipe:1"],
+                stdin_data=audio,
+                timeout=_FFMPEG_DECODE_TIMEOUT_SECONDS,
+                capture_stdout=True,
+            )
+        except TimeoutError as exc:
+            raise AudioOverviewError("Timed out while decoding audio overview segments.") from exc
+        if returncode != 0 or not stdout:
+            raise AudioOverviewError(
+                "The speech provider returned audio that could not be decoded."
+            )
+        return stdout
 
     output = output_dir / f"{stem}.mp3"
-    with tempfile.TemporaryDirectory(prefix="audio-overview-") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="audio-overview-", ignore_cleanup_errors=True
+    ) as directory:
         raw_path = Path(directory) / "joined.pcm"
-        try:
-            with raw_path.open("wb") as raw:
-                for audio, content_type in parts:
-                    input_args: list[str] = []
-                    from deeptutor.services.voice.audio import _parse_pcm_content_type
-
-                    pcm = _parse_pcm_content_type(content_type)
-                    if pcm is not None:
-                        sample_rate, channels = pcm
-                        input_args = ["-f", "s16le", "-ar", str(sample_rate), "-ac", str(channels)]
-                    decoded = subprocess.run(  # nosec B607 - fixed ffmpeg argv, no shell; missing binary is caught below
-                        [
-                            "ffmpeg",
-                            "-hide_banner",
-                            "-loglevel",
-                            "error",
-                            "-nostdin",
-                            *input_args,
-                            "-i",
-                            "pipe:0",
-                            "-f",
-                            "s16le",
-                            "-ar",
-                            "24000",
-                            "-ac",
-                            "1",
-                            "pipe:1",
-                        ],
-                        input=audio,
-                        capture_output=True,
-                        check=False,
-                    )
-                    if decoded.returncode != 0 or not decoded.stdout:
-                        raise AudioOverviewError(
-                            "The speech provider returned audio that could not be decoded."
-                        )
-                    raw.write(decoded.stdout)
-            encoded = subprocess.run(  # nosec B607 - same fixed ffmpeg argv as the decode step
-                [
-                    "ffmpeg",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-nostdin",
-                    "-f",
-                    "s16le",
-                    "-ar",
-                    "24000",
-                    "-ac",
-                    "1",
-                    "-i",
-                    str(raw_path),
-                    "-codec:a",
-                    "libmp3lame",
-                    "-q:a",
-                    "4",
-                    "-y",
-                    str(output),
-                ],
-                capture_output=True,
-                check=False,
+        for start in range(0, len(parts), _MAX_FFMPEG_CONCURRENCY):
+            batch = parts[start : start + _MAX_FFMPEG_CONCURRENCY]
+            decoded_batch = await _gather_bounded(
+                batch,
+                _decode_part,
+                max_concurrency=_MAX_FFMPEG_CONCURRENCY,
             )
-        except FileNotFoundError as exc:
-            raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc
-        if encoded.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
-            raise AudioOverviewError("Could not encode the audio overview.")
+
+            def _append_batch() -> None:
+                with raw_path.open("ab") as raw:
+                    raw.writelines(decoded_batch)
+
+            await _await_to_thread(_append_batch)
+            decoded_batch.clear()
+
+        staged_output = _create_staging_path(output_dir, stem, ".tmp.mp3")
+        try:
+            try:
+                returncode, _, _ = await _run_ffmpeg(
+                    [
+                        "-f",
+                        "s16le",
+                        "-ar",
+                        "24000",
+                        "-ac",
+                        "1",
+                        "-i",
+                        str(raw_path),
+                        "-codec:a",
+                        "libmp3lame",
+                        "-q:a",
+                        "4",
+                        "-f",
+                        "mp3",
+                        "-y",
+                        str(staged_output),
+                    ],
+                    stdin_data=None,
+                    timeout=_FFMPEG_ENCODE_TIMEOUT_SECONDS,
+                    capture_stdout=False,
+                )
+            except TimeoutError as exc:
+                raise AudioOverviewError("Timed out while encoding the audio overview.") from exc
+            if returncode != 0 or not staged_output.is_file() or staged_output.stat().st_size == 0:
+                raise AudioOverviewError("Could not encode the audio overview.")
+            os.replace(staged_output, output)
+        except BaseException:
+            _safe_unlink(staged_output)
+            raise
     return output
+
+
+def _render_audio(parts: list[tuple[bytes, str]], output_dir: Path, stem: str) -> Path:
+    """Synchronous wrapper for non-async callers (not valid inside a running event loop)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_render_audio_async(parts, output_dir, stem))
+    raise RuntimeError(
+        "_render_audio() cannot be called from a running event loop; "
+        "await _render_audio_async() instead."
+    )
 
 
 def parse_script(raw_response: str, citation_ids: set[str]) -> AudioOverviewScript:
@@ -383,17 +669,18 @@ class AudioOverviewPipeline:
             )
             or "- No source metadata was returned; rely only on the retrieved answer."
         )
-        language_label = "Simplified Chinese" if self.language.startswith("zh") else "English"
+        from deeptutor.services.prompt.language import append_language_directive, language_label
+
         prompt = (
             f"{self.instruction_prompt}\n\n"
-            f"Language: {language_label}\n"
+            f"Language: {language_label(self.language)}\n"
             f"Topic: {topic}\n"
             f"Target duration: about {request_config.target_minutes} minutes\n"
             "Valid citation IDs:\n"
             f"{citation_block}\n\n"
             f"Retrieved context:\n{context.answer or '(no synthesized answer)'}"
         )
-        raw = await complete(prompt, self.system_prompt)
+        raw = await complete(prompt, append_language_directive(self.system_prompt, self.language))
         return parse_script(raw, context.citation_ids)
 
     async def publish(
@@ -423,9 +710,14 @@ class AudioOverviewPipeline:
             choices = voice_model_options(tts.provider_name, "tts", tts.model).get("voices", [])
             host_voice = host_voice or tts.voice
             expert_voice = expert_voice or next(
-                (str(item["id"]) for item in choices if item.get("id") != host_voice), None
+                (str(item["id"]) for item in choices if str(item["id"]) != host_voice),
+                None,
             )
-            if not host_voice or not expert_voice:
+            # Providers without live voice discovery report no choices, so the
+            # catalog's own voices are the only way to pick a second speaker.
+            expert_voice = expert_voice or (tts.expert_voice or None)
+            host_voice = host_voice or (tts.expert_voice or None)
+            if not host_voice or not expert_voice or host_voice == expert_voice:
                 raise AudioOverviewError(
                     "Configure distinct host and expert voices for the active TTS model."
                 )
@@ -433,15 +725,22 @@ class AudioOverviewPipeline:
             host_voice = host_voice or "host"
             expert_voice = expert_voice or "expert"
 
-        audio_parts: list[tuple[bytes, str]] = []
-        for segment in script.segments:
+        async def _synthesize_segment(segment: ScriptSegment) -> tuple[bytes, str]:
             voice = host_voice if segment.speaker == "host" else expert_voice
             audio, content_type = await speech(
                 segment.text,
                 voice=voice,
                 response_format="mp3",
             )
-            audio_parts.append((audio, content_type))
+            if not audio:
+                raise AudioOverviewError("The speech provider returned empty audio.")
+            return audio, content_type
+
+        audio_parts = await _gather_bounded(
+            script.segments,
+            _synthesize_segment,
+            max_concurrency=_MAX_TTS_CONCURRENCY,
+        )
 
         stem = _safe_stem(f"{turn_id}-audio-overview", "audio-overview")
         transcript_path = self.workspace_output_dir / f"{stem}.md"
@@ -449,9 +748,7 @@ class AudioOverviewPipeline:
 
         try:
             self.workspace_output_dir.mkdir(parents=True, exist_ok=True)
-            audio_path = await asyncio.to_thread(
-                _render_audio, audio_parts, self.workspace_output_dir, stem
-            )
+            audio_path = await _render_audio_async(audio_parts, self.workspace_output_dir, stem)
             transcript_path.write_text(transcript, encoding="utf-8")
         except OSError as exc:
             raise AudioOverviewError(f"Could not write audio overview artifacts: {exc}") from exc

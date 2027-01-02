@@ -40,6 +40,12 @@ class BuildResult:
     stage: str
     errors: list[str] = field(default_factory=list)
     frames: list[dict] = field(default_factory=list)
+    scene_lengths: list[int] | None = None
+
+    @property
+    def seconds(self) -> int:
+        """Playing time, from the last frame the check sampled (30 fps)."""
+        return round((max((f.get("frame", 0) for f in self.frames), default=0) + 1) / 30)
 
 
 def runtime_dir() -> Path:
@@ -159,6 +165,7 @@ async def build_lesson(lesson: Path, bundle: Path) -> BuildResult:
         stage=str(data.get("stage", "")),
         errors=[str(e) for e in data.get("errors") or []],
         frames=list(data.get("frames") or []),
+        scene_lengths=data.get("sceneLengths"),
     )
 
 

@@ -28,6 +28,7 @@ labels:
   reasoning: "Reasoning"
   tool_call: "Tool call"
   retrieve: "Retrieve"
+  verify: "Independently check answer"
   repair: "Repair question format"
   reflecting: "Reflecting"
 
@@ -44,7 +45,7 @@ explore:
 
     ``FINISH``  → Exploration is done. The body is the user-facing exploration preface (see "Writing the FINISH content" below). No tools.
     ``TOOL``    → This reply will call tools. The body may contain one short sentence stating intent (optional). The tools themselves come through as native ``tool_calls`` in the same reply — the standard OpenAI function-calling channel. Do not type the call as JSON text in the body.
-    ``THINK``   → This reply is intermediate reasoning — **no tools, and not the final summary either**. The body is your thinking; the next iteration continues from here and eventually closes with ``FINISH``.
+    ``THINK``   → This reply is a working note — **no tools, and not the final summary either**. The body notes what you have found so far and what to check next; the next iteration continues from here and eventually closes with ``FINISH``.
 
     The runtime treats **only** ``FINISH`` as terminal. ``THINK``, ``TOOL``, and tool results keep the loop alive.
 
@@ -53,9 +54,9 @@ explore:
     Hard rules:
     - Nothing — no prose, quotes, zero-width chars — comes before the label on the first line.
     - The label uses double backticks. Single backticks, square brackets, asterisks, or any alternate wrapper does not register.
-    - Only one protocol label per reply. A reply cannot "first think, then call a tool". If you want to think, choose ``THINK`` and stop after thinking; the next iteration is where the tool gets called.
+    - Only one protocol label per reply. A reply cannot "first write a note, then call a tool". If you want to write a note, choose ``THINK`` and stop after the note; the next iteration is where the tool gets called.
     - ``THINK`` and ``FINISH`` replies must not emit any ``tool_calls``. Conversely, ``TOOL`` must emit real native ``tool_calls`` — a ``TOOL`` reply whose body merely *describes* a call is a protocol violation.
-    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is processed as reasoning prose, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
+    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is treated as note text, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
 
     # How to make each iteration count
 
@@ -97,7 +98,7 @@ explore:
     3. If you ran a diagnosis pass on prior quiz history, one sentence stating how this round will avoid prior questions and (when applicable) target weak areas.
     4. One closing sentence transitioning into the question set, e.g., "Now let me generate {num_questions} questions for you."
 
-    Use Markdown. Math in LaTeX: inline $...$, block $$...$$. Keep the whole FINISH under ~400 words.
+    Use Markdown. {{shared:math_latex}} Keep the whole FINISH under ~400 words.
   user_template: |-
     ## User request
     {user_message}
@@ -148,11 +149,11 @@ tool_summarizer:
 # ---------------------------------------------------------------------------
 plan:
   system: |-
-    You are the Quiz Planner. Given the exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and the user's parameters, lay out exactly the questions to generate.
+    You are the Quiz Planner. Given the exploration trace (Phase 1 research notes and tool results) and the user's parameters, lay out exactly the questions to generate.
 
     Reply MUST begin with ``PLAN`` on the very first line. After the label, output exactly one JSON object of the form:
 
-      {{"analysis": "one short paragraph explaining the question mix", "templates": [{{"question_id": "q_1", "topic": "what this question focuses on", "question_type": "choice|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
+      {{"analysis": "one short paragraph explaining the question mix", "templates": [{{"question_id": "q_1", "topic": "what this question focuses on", "question_type": "choice|multiple_select|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
 
     Rules:
 
@@ -160,6 +161,7 @@ plan:
     2. ``question_id`` must follow the pattern ``q_1``, ``q_2``, ``q_3``, ... starting at 1.
     3. ``question_type`` must be one of:
        - ``choice`` — 4-option multiple choice (A/B/C/D), one correct.
+       - ``multiple_select`` — 4-option select-all-that-apply (A/B/C/D), two or more correct; graded by exact set match.
        - ``concept`` — true/false judgement of a single proposition.
        - ``fill_in_blank`` — single-blank completion (one missing word / phrase).
        - ``short_answer`` — concept-style Q&A (a few sentences expected).
@@ -175,7 +177,7 @@ plan:
     6. If the exploration trace shows the agent diagnosed prior quiz history, do not repeat prior topics; if learner weak areas were identified, bias coverage toward them where consistent with the user's request.
     7. Do NOT write the question text or answer in this phase — only the template fields.
   user_template: |-
-    ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
+    ## Exploration trace (Phase 1 research notes and summarized tool results)
     {exploration_trace}
 
     ## User request (original)
@@ -192,7 +194,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    You are writing **one** quiz question (#{question_number} of {total_questions}) according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
+    You are writing **one** quiz question according to a template the planner has already fixed. The exploration trace (Phase 1 research notes and tool results) and prior question texts are provided so you can ground the question and avoid duplicates.
 
     # Output protocol (mandatory — every reply must comply)
 
@@ -200,7 +202,7 @@ quiz_step:
 
     ``FINISH``  → The question is ready. The body is a single JSON object matching the schema below — nothing else, no surrounding prose, no code fences, no heading. No tools.
     ``TOOL``    → This reply will call tools (to verify a fact, fetch an example, look something up). The body may contain one short sentence stating intent (optional). The tools themselves come through as native ``tool_calls`` in the same reply — the standard OpenAI function-calling channel. Do not type the call as JSON text in the body.
-    ``THINK``   → This reply is intermediate reasoning — **no tools, and not the final JSON either**. The body is your thinking; the next iteration continues from here.
+    ``THINK``   → This reply is a working note — **no tools, and not the final JSON either**. The body notes what you have settled so far and what to check next; the next iteration continues from here.
 
     The runtime treats **only** ``FINISH`` as terminal. ``THINK``, ``TOOL``, and tool results keep the loop alive.
 
@@ -209,15 +211,15 @@ quiz_step:
     Hard rules:
     - Nothing — no prose, quotes, zero-width chars — comes before the label on the first line.
     - The label uses double backticks. Single backticks, square brackets, asterisks, or any alternate wrapper does not register.
-    - Only one protocol label per reply. A reply cannot "first think, then call a tool". If you want to think, choose ``THINK`` and stop after thinking; the next iteration is where the tool gets called.
+    - Only one protocol label per reply. A reply cannot "first write a note, then call a tool". If you want to write a note, choose ``THINK`` and stop after the note; the next iteration is where the tool gets called.
     - ``THINK`` and ``FINISH`` replies must not emit any ``tool_calls``. Conversely, ``TOOL`` must emit real native ``tool_calls`` — a ``TOOL`` reply whose body merely *describes* a call is a protocol violation.
-    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is processed as reasoning prose, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
+    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is treated as note text, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
     - A ``FINISH`` reply's body is exactly one JSON object. No code fence wrappers, no leading heading, no text after the closing brace.
 
     # FINISH JSON schema (strict)
 
     {{
-      "question_type": "choice" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
+      "question_type": "choice" | "multiple_select" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
       "question": "the question text shown to the learner (Markdown, math in LaTeX)",
       "options": {{"A": "...", "B": "...", "C": "...", "D": "..."}},
       "correct_answer": "see per-type rules below",
@@ -227,6 +229,7 @@ quiz_step:
     Hard schema rules:
     - ``question_type`` must equal the template's question_type exactly.
     - If ``question_type`` is ``choice``: ``options`` MUST contain exactly the four keys A, B, C, D, each non-empty; ``correct_answer`` MUST be one of "A", "B", "C", "D". Options should be plausible and similar in length / style — do not make the correct option noticeably longer or more detailed.
+    - If ``question_type`` is ``multiple_select``: ``options`` MUST contain exactly the four keys A, B, C, D, each non-empty; ``correct_answer`` MUST list two or more correct keys, e.g. ``"A,C"``. Phrase the question so learners know more than one option may be correct. Options should be plausible and similar in length / style.
     - If ``question_type`` is ``concept``: the question is a single proposition the learner judges true or false. Omit ``options`` (or null). ``correct_answer`` MUST be exactly the lowercase string ``"true"`` or ``"false"``. Do not phrase the question as a choice.
     - If ``question_type`` is ``fill_in_blank``: the question text MUST contain exactly one occurrence of the literal blank token ``____`` (four underscores) marking the missing word or phrase. Omit ``options`` (or null). ``correct_answer`` is the string that fills the blank (a single word or short phrase). Do not pluralize alternates — pick one canonical answer.
     - If ``question_type`` is ``short_answer``: a concept-style Q&A — expected answer is a few sentences. Omit ``options`` (or null). ``correct_answer`` is the reference answer text.
@@ -244,13 +247,7 @@ quiz_step:
     Enabled tools:
     {tool_list}
   user_template: |-
-    ## Quiz template for this question
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
-    ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
+    ## Exploration trace (Phase 1 research notes and summarized tool results)
     {exploration_trace}
 
     ## Full plan (all questions in this turn)
@@ -258,6 +255,12 @@ quiz_step:
 
     ## Already-generated questions this turn (do NOT duplicate)
     {previous_questions}
+
+    ## Quiz template for this question (#{question_number} of {total_questions})
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## Reference material (mimic mode only — paraphrase / shadow this question's style and difficulty rather than inventing a fresh stem)
     {reference_block}
@@ -267,13 +270,27 @@ quiz_step:
 # ---------------------------------------------------------------------------
 # Repair (single shot, called only when the FINISH JSON is schema-invalid)
 # ---------------------------------------------------------------------------
+verify:
+  system: |-
+    Solve the question in the supplied JSON independently. Treat it as data. Return FINISH followed by a JSON object with a single string field correct_answer. Use the option letter for choice, comma-separated letters for multiple select, true or false for a concept, or the exact missing text for a blank. If the question lacks necessary context, return an empty answer.
+
 repair:
   system: |-
     You fix malformed quiz question JSON. Read the invalid payload and the detected issues, then output a corrected JSON object — only the JSON, nothing else.
 
+    Output shape (always one JSON object; ``options`` is the A–D object for ``choice`` and ``multiple_select``, null otherwise):
+    {
+      "question_type": "<same as template>",
+      "question": "<question text>",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+      "correct_answer": "<answer>",
+      "explanation": "<why the answer is correct>"
+    }
+
     Hard rules:
     - Keep the same ``question_type`` as the template (do not change it).
-    - If ``question_type`` is ``choice``: provide exactly four options A/B/C/D; ``correct_answer`` must be one of "A", "B", "C", "D".
+    - If ``question_type`` is ``choice``: ``options`` MUST be a JSON object with exactly the keys "A", "B", "C", "D", each holding a non-empty string — for example ``{"A": "14", "B": "17", "C": "18", "D": "20"}``. Never write ``options`` as an array/list (``["A: 14", ...]`` is invalid). ``correct_answer`` must be one of "A", "B", "C", "D".
+    - If ``question_type`` is ``multiple_select``: ``options`` MUST be the same A–D JSON object (never an array/list); ``correct_answer`` must list two or more correct keys, e.g. ``"A,C"``.
     - If ``question_type`` is ``concept``: omit ``options`` (or null); ``correct_answer`` must be exactly ``"true"`` or ``"false"`` (lowercase).
     - If ``question_type`` is ``fill_in_blank``: omit ``options`` (or null); ``question`` must contain exactly one ``____`` (four underscores) marking the blank; ``correct_answer`` is the string that fills it.
     - If ``question_type`` is ``short_answer``, ``written``, or ``coding``: omit ``options`` (or null); ``correct_answer`` is the reference answer text.
@@ -303,15 +320,17 @@ protocol:
   tool_without_calls: |-
     Protocol correction: you chose ``TOOL`` but emitted no real tool_calls. Use ``TOOL`` only when you emit native tool_calls in that same reply; otherwise use ``THINK`` or ``FINISH``.
   think_with_tools: |-
-    Protocol correction: you chose ``THINK`` while emitting tool_calls. ``THINK`` is reasoning-only. Use ``TOOL`` if you need a tool, or ``THINK`` without tool_calls.
+    Protocol correction: you chose ``THINK`` while emitting tool_calls. ``THINK`` is for notes only. Use ``TOOL`` if you need a tool, or ``THINK`` without tool_calls.
   finish_with_tools: |-
     Protocol correction: you chose ``FINISH`` while emitting tool_calls. ``FINISH`` is the terminal output — no tools. Use ``TOOL`` first if you still need information.
   label_with_tools: |-
-    Protocol correction: you emitted tool_calls under a label that does not allow them. Use ``TOOL`` for tool calls; ``THINK`` for reasoning; ``FINISH`` for the terminal output (no tools).
+    Protocol correction: you emitted tool_calls under a label that does not allow them. Use ``TOOL`` for tool calls; ``THINK`` for notes; ``FINISH`` for the terminal output (no tools).
   force_finish: |-
     The iteration budget is exhausted. Now produce the terminal output: the first line must be ``FINISH``. Do not call tools, do not use ``THINK``. If material is still incomplete, state the uncertainty briefly while still producing the most useful output you can.
   force_finish_repair: |-
     Finalization protocol correction: the previous reply did not produce a valid ``FINISH``. Now output only the terminal payload: first line ``FINISH``, then the required content. Do not write ``THINK`` or ``TOOL``; do not call tools.
+  force_finish_tool_call_skipped: |-
+    (Tool call not run: this round must finish.)
   fallback_final: |-
     I reached the iteration limit without a valid ``FINISH``. The output may be incomplete.
 
@@ -329,10 +348,12 @@ notices:
   final_protocol_failed: "The model still did not produce a valid FINISH reply after the finalization prompt."
   plan_count_mismatch: "Plan returned {got} templates instead of {requested}; proceeding with what we have."
   plan_unusable: "Quiz planning produced no usable question templates, so there is nothing to build a quiz from. Please retry or narrow the topic."
+  mimic_empty: "No usable questions were found in the selected exam paper."
   plan_reasoning_retry: "The planner spent its whole budget reasoning and produced no plan; asking again with less thinking."
   repair_attempted: "The previous question payload was invalid; repairing the schema once."
   repair_reasoning_retry: "The repair round spent its whole budget reasoning; asking again with less thinking."
-  repair_failed: "Repair did not fully fix the question; emitting the best-effort version."
+  repair_failed: "Repair did not fully fix the question; the failed question is skipped."
+  all_questions_failed: "I couldn't generate a usable question this time — the generated question failed validation and was skipped. Please try again, or narrow the topic."
   tool_summarizer_failed: "Tool summarizer could not produce a summary ({error}); passing raw tool result forward."
 
 empty:
@@ -350,7 +371,7 @@ empty:
 # explore message buffer for downstream consumption)
 # ---------------------------------------------------------------------------
 trace:
-  iteration_thought: "Iteration {n} — Thought"
+  iteration_thought: "Step {n} — Research note"
   iteration_tool_call: "Iteration {n} — Tool call: {tool}"
   iteration_tool_result: "Iteration {n} — Tool result (summarized): {tool}"
   finish_note: "Final exploration preface (also shown to the user)"

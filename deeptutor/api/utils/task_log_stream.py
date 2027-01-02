@@ -66,6 +66,10 @@ class KnowledgeTaskStreamManager:
     def emit(self, task_id: str, event: str, payload: dict[str, Any]):
         event_payload = {"event": event, "payload": payload}
         with self._lock:
+            # A worker can still log during cleanup. Once the stream has a
+            # terminal event, keep it last even across retention eviction.
+            if task_id in self._terminal_at or task_id in self._terminal_tombstones:
+                return
             self._buffers.setdefault(task_id, deque(maxlen=self._MAX_EVENTS_PER_TASK))
             self._buffer_bytes.setdefault(task_id, 0)
             self._append_locked(task_id, event_payload)
@@ -210,14 +214,12 @@ class KnowledgeTaskStreamManager:
 
         overflow = len(self._buffers) - self._MAX_RETAINED_TASKS
         if overflow > 0:
+            # Stable sort preserves completion order within a single clock tick.
             candidates = sorted(
-                (
-                    (terminal_at, task_id)
-                    for task_id, terminal_at in self._terminal_at.items()
-                    if not self._subscribers.get(task_id)
-                )
+                (task_id for task_id in self._terminal_at if not self._subscribers.get(task_id)),
+                key=self._terminal_at.__getitem__,
             )
-            for _, task_id in candidates[:overflow]:
+            for task_id in candidates[:overflow]:
                 self._drop_task_locked(task_id)
 
         expired_tombstones = [

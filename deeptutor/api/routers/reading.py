@@ -61,7 +61,13 @@ from deeptutor.reading.knowledge_capture import (
     organize_workspace_notes,
     send_workspace_to_notebook,
 )
-from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS
+from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS, MaterialManifest
+from deeptutor.reading.store import _safe_filename
+from deeptutor.runtime.isolated_worker import (
+    IsolatedWorkerError,
+    IsolatedWorkerTimeout,
+    run_in_isolated_process,
+)
 from deeptutor.services.session.workspace_preferences import WORKSPACE_MODE_READING
 from deeptutor.utils.document_validator import DocumentValidator
 
@@ -164,6 +170,18 @@ def _http_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, ReadingError):
         return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, IsolatedWorkerTimeout):
+        return HTTPException(status_code=504, detail=str(exc))
+    if isinstance(exc, IsolatedWorkerError):
+        error_types = {
+            cls.__name__: cls for cls in (ReadingError, MaterialNotFound, ReadingUpgradeConflict)
+        }
+        if exc.remote_module == ReadingError.__module__:
+            error_type = error_types.get(exc.remote_type)
+            if error_type is not None:
+                return _http_error(error_type(str(exc)))
+        if exc.remote_module == "builtins" and exc.remote_type == "PermissionError":
+            return HTTPException(status_code=403, detail=str(exc))
     logger.warning("unexpected reading error", exc_info=True)
     return HTTPException(status_code=500, detail="The reader could not complete that request.")
 
@@ -300,6 +318,35 @@ class AnnotationPayload(BaseModel):
                 "author": "user",
             }
         )
+
+
+class PdfHighlightPayload(BaseModel):
+    """One page of a multi-page PDF highlight, with a client-stable identity."""
+
+    annotation_id: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    )
+    locator: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=2000)
+    color: Literal["yellow", "green", "blue", "pink", "purple"] = "yellow"
+    rects: list[list[float]] = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def valid_geometry(self) -> "PdfHighlightPayload":
+        if not self.quote.strip():
+            raise ValueError("highlight quote must not be blank")
+        for rect in self.rects:
+            if len(rect) != 4 or not (0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1):
+                raise ValueError("highlight rectangles must be ordered and within the page")
+        return self
+
+    def to_annotation(self) -> Annotation:
+        return Annotation.from_dict(self.model_dump())
+
+
+class PdfHighlightsPayload(BaseModel):
+    revision: int = Field(ge=1)
+    highlights: list[PdfHighlightPayload] = Field(min_length=2, max_length=100)
 
 
 class AnnotationInfo(BaseModel):
@@ -771,12 +818,13 @@ async def delete_workspace(workspace_id: str) -> dict[str, Any]:
 
     try:
         catalog = _catalog()
-        sessions = catalog.list_sessions(workspace_id)
-        if not catalog.delete_workspace(workspace_id):
+        sessions = catalog.begin_workspace_deletion(workspace_id)
+        if sessions is None:
             raise MaterialNotFound(f"reading workspace {workspace_id!r} not found")
         session_store = get_session_store()
-        for session in sessions:
-            await session_store.delete_session(session.session_id)
+        for session_id in sessions:
+            await session_store.delete_session(session_id, raise_on_error=True)
+            catalog.finish_session_deletion(workspace_id, session_id)
         return {"status": "ok", "workspace_id": workspace_id}
     except Exception as exc:
         raise _http_error(exc) from exc
@@ -897,12 +945,16 @@ async def create_reading_session(
                 "reading_material_id": active_material_id or "",
             },
         )
-        reading_session = catalog.attach_session(
-            workspace_id,
-            session["id"],
-            title=payload.title,
-            active_material_id=active_material_id,
-        )
+        try:
+            reading_session = catalog.attach_session(
+                workspace_id,
+                session["id"],
+                title=payload.title,
+                active_material_id=active_material_id,
+            )
+        except ReadingError:
+            await session_store.delete_session(session["id"])
+            raise
         return {"session": reading_session.to_dict()}
     except Exception as exc:
         raise _http_error(exc) from exc
@@ -1062,7 +1114,11 @@ async def upload_material(
         filename = filename[: -len(".zip")]
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="dt-reading-"))
-    tmp_path = tmp_dir / Path(filename).name
+    # The temp copy only needs the right suffix; the display name is passed on
+    # separately. A long multilingual name can exceed the 255-byte filename
+    # limit of most Linux filesystems, so it is shortened the same way the
+    # stored original is.
+    tmp_path = tmp_dir / _safe_filename(Path(filename).name, fallback="upload")
     written = 0
     try:
         with tmp_path.open("wb") as sink:
@@ -1087,9 +1143,15 @@ async def upload_material(
             background_tasks.add_task(service.process_media, record.material_id)
             return await _detail_off_loop(store, store.manifest(record.material_id))
         else:
-            # Parsing a document walks an entire EPUB spine or every PDF page;
-            # run it in a worker thread so the loop keeps serving requests.
-            manifest = await asyncio.to_thread(store.ingest, tmp_path, filename=filename)
+            # Native PDF decoding can hold the GIL even on a worker thread.
+            # Keep it in a separate process so API health checks stay responsive.
+            manifest = await run_in_isolated_process(
+                "deeptutor.runtime.worker_tasks:ingest_reading_material",
+                str(tmp_path.resolve()),
+                kwargs={"root": str(store.root.resolve()), "filename": filename},
+            )
+            if not isinstance(manifest, MaterialManifest):
+                raise IsolatedWorkerError("Reading ingestion worker returned an invalid manifest")
             catalog = _catalog()
             if reuse or catalog.get_material(manifest.material_id) is None:
                 catalog.register_manifest(manifest)
@@ -1495,6 +1557,24 @@ async def save_annotation(material_id: str, payload: AnnotationPayload) -> Annot
     except Exception as exc:
         raise _http_error(exc) from exc
     return _annotation_info(saved)
+
+
+@router.put(
+    "/materials/{material_id}/annotations/pdf-highlights", response_model=list[AnnotationInfo]
+)
+async def save_pdf_highlights(
+    material_id: str, payload: PdfHighlightsPayload
+) -> list[AnnotationInfo]:
+    """Create independent page highlights atomically, without changing single-row writes."""
+    store = _store()
+    try:
+        assert_learning_material(material_id)
+        saved = store.save_pdf_highlights(
+            material_id, payload.revision, [row.to_annotation() for row in payload.highlights]
+        )
+    except Exception as exc:
+        raise _http_error(exc) from exc
+    return [_annotation_info(row) for row in saved]
 
 
 @router.delete("/materials/{material_id}/annotations/{annotation_id}")

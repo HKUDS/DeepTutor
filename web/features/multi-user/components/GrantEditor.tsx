@@ -12,6 +12,10 @@ import { useTranslation } from "react-i18next";
 import McpToolGroups from "@/components/common/McpToolGroups";
 import { toggleToolName as toggleName } from "@/lib/mcp-tool-groups";
 import { fetchAdminResources, fetchUserGrant, saveUserGrant } from "../api";
+import {
+  countSelectedLlmModels,
+  pruneStaleLlmModelGrants,
+} from "../model-grants";
 import type {
   GrantPayload,
   LearningPolicy,
@@ -225,12 +229,8 @@ export function GrantEditor({
   );
 
   const selectedModelCount = useMemo(
-    () =>
-      grant.models.llm.reduce((total, item) => {
-        if (Array.isArray(item.model_ids)) return total + item.model_ids.length;
-        return total + 1;
-      }, 0),
-    [grant.models.llm],
+    () => countSelectedLlmModels(grant.models.llm, resources?.models.llm),
+    [grant.models.llm, resources?.models.llm],
   );
 
   const saving = saveState === "saving";
@@ -339,15 +339,36 @@ export function GrantEditor({
     setGrant((current) => {
       if (!current.learning_policy) return current;
       const reading = current.learning_policy.reading;
+      const storedSurfaces = current.learning_policy.allowed_surfaces;
       return {
         ...current,
         learning_policy: {
           ...current.learning_policy,
-          allowed_surfaces: current.learning_policy.allowed_surfaces ?? [
-            "chat",
-            "reading",
-          ],
+          // Never narrow silently: keep the stored list (which may already
+          // contain "books"/"learning") and only pin the backend-derived
+          // chat+reading default when nothing is stored yet.
+          allowed_surfaces: storedSurfaces ?? ["chat", "reading"],
           reading: update(reading),
+        },
+      };
+    });
+  }
+
+  function toggleLearningSurface(
+    surface: LearningPolicy["allowed_surfaces"][number],
+  ) {
+    setGrant((current) => {
+      if (!current.learning_policy) return current;
+      const existing =
+        current.learning_policy.allowed_surfaces ?? ["chat", "reading"];
+      const next = existing.includes(surface)
+        ? existing.filter((item) => item !== surface)
+        : [...existing, surface];
+      return {
+        ...current,
+        learning_policy: {
+          ...current.learning_policy,
+          allowed_surfaces: next,
         },
       };
     });
@@ -385,7 +406,19 @@ export function GrantEditor({
     setSaveState("saving");
     setMessage("");
     try {
-      const saved = await saveUserGrant(userId, grant);
+      const payload: GrantPayload = resources
+        ? {
+            ...grant,
+            models: {
+              ...grant.models,
+              llm: pruneStaleLlmModelGrants(
+                grant.models.llm,
+                resources.models.llm,
+              ),
+            },
+          }
+        : grant;
+      const saved = await saveUserGrant(userId, payload);
       setGrant(saved);
       setSavedFingerprint(grantFingerprint(saved));
       setSaveState("saved");
@@ -414,6 +447,21 @@ export function GrantEditor({
       : saveState === "saved" && !dirty
         ? "text-emerald-700 dark:text-emerald-300"
         : "text-[var(--muted-foreground)]";
+
+  // The Modes row must not lie about what is granted: derive it from the
+  // stored surface list, falling back to the same chat+reading default the
+  // backend derives when the policy never configured allowed_surfaces.
+  const grantedSurfaces: LearningPolicy["allowed_surfaces"] =
+    grant.learning_policy?.allowed_surfaces ?? ["chat", "reading"];
+  const grantedSurfaceNames = grantedSurfaces.map((surface) =>
+    surface === "books"
+      ? t("Books")
+      : surface === "reading"
+        ? t("Immersive Reading")
+        : surface === "learning"
+          ? t("Learning")
+          : t("Chat"),
+  );
 
   const toolsSummary =
     grant.enabled_tools === null
@@ -533,8 +581,17 @@ export function GrantEditor({
                           size={14}
                           className="text-[var(--muted-foreground)]"
                         />
-                        <span>{t("Chat · Immersive Reading")}</span>
+                        <span>{grantedSurfaceNames.join(" · ")}</span>
                       </div>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <CheckRow
+                        label={t("Books surface")}
+                        description={t("Learner can open books shared with them")}
+                        checked={grantedSurfaces.includes("books")}
+                        disabled={controlsDisabled}
+                        onToggle={() => toggleLearningSurface("books")}
+                      />
                     </div>
                     <div className="grid gap-3 sm:col-span-3 lg:grid-cols-2">
                       <div>

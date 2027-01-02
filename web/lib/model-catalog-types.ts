@@ -6,9 +6,19 @@ export type ProviderRef = {
   binding?: string;
   default_base_url?: string;
 };
+export type DiscoveredModel = {
+  id: string;
+  /** What the model does. Absent when neither the vendor nor its name says. */
+  /** Absent when nobody says; empty when the vendor lists it for something else. */
+  services?: ServiceName[];
+  /** Set when `services` is DeepTutor's reading of the name, not the vendor's word. */
+  services_source?: "catalog" | "name";
+  context_window?: number;
+};
 export type Discovery = {
   status: string;
-  models: { id: string; services?: ServiceName[] }[];
+  models: DiscoveredModel[];
+  recommended_models?: string[];
   capabilities?: { category: string; evidence: string }[];
   checked_at?: string;
   http_status?: number | null;
@@ -62,6 +72,9 @@ export type CatalogModel = {
   // codec (mp3/wav/...) and is reused by imagegen ("url"/"b64_json").
   // `language` is an optional STT hint.
   voice?: string;
+  // Second TTS voice for two-speaker audio overviews when the provider has
+  // no live voice discovery (anything OpenAI-compatible).
+  expert_voice?: string;
   speed?: string;
   sample_rate?: string;
   instructions?: string;
@@ -77,15 +90,6 @@ export type CatalogModel = {
   aspect_ratio?: string;
   duration?: string;
   resolution?: string;
-};
-
-export type LlmContextWindowDetection = {
-  profileId: string | null;
-  modelId: string | null;
-  contextWindow: number;
-  source: string;
-  detail?: string;
-  detectedAt?: string;
 };
 
 /** User-selected service access. Missing entries follow registry/live metadata. */
@@ -118,6 +122,11 @@ export type CatalogProfile = {
   max_results?: number;
   /** Set when this profile's credentials come from a catalog connection. */
   connection_id?: string;
+  /**
+   * Draft-only: this profile stops sharing a provider's key and takes a copy.
+   * The browser holds a placeholder, so the server fills it in from here.
+   */
+  credentials_from?: ProviderRef;
   models: CatalogModel[];
 };
 
@@ -145,6 +154,11 @@ export type CatalogService = {
   active_model_id?: string | null;
   /** `task` only: the tasks that run on something other than the global choice. */
   overrides?: Record<string, CatalogTaskOverride>;
+  /**
+   * `llm` only: the ordered fallback chain (#2693). Edited outside this page;
+   * the settings UI only displays it, and an Apply without the key preserves it.
+   */
+  fallbacks?: { profile_id: string; model_id: string }[];
   profiles: CatalogProfile[];
 };
 
@@ -251,6 +265,10 @@ export type ProviderOption = {
   base_url?: string;
   default_dim?: string;
   default_model?: string;
+  /** Known model IDs for this service, for vendors whose listing omits them. */
+  models?: string[];
+  /** Top recommended chat model IDs derived from the models.dev catalog. */
+  recommended_models?: string[];
   default_voice?: string;
   auth_mode?: "api_key" | "oauth";
   supports_wire_api_selection?: boolean;
@@ -259,10 +277,11 @@ export type ProviderOption = {
   api_formats?: string[];
   default_api_format?: string;
   base_urls?: Record<string, string>;
-  // Search providers only, from the backend SEARCH_PROVIDERS spec table:
-  // which connection fields the provider consumes, whether missing ones fall
-  // back to a free provider or fail hard, and whether it is still offered.
+  /** False for local servers, sign-in accounts and free engines. */
   requires_api_key?: boolean;
+  // Search providers only, from the backend SEARCH_PROVIDERS spec table:
+  // whether a custom address is needed, whether missing fields fall back to a
+  // free provider or fail hard, and whether it is still offered.
   requires_base_url?: boolean;
   soft_fallback?: boolean;
   status?: "supported" | "deprecated" | "legacy";

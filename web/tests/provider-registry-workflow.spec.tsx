@@ -13,7 +13,6 @@ import type {
   SettingsContextValue,
 } from "@/features/settings/store/SettingsStore";
 import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
-import { ProvidersWorkspace } from "@/components/settings/ProvidersWorkspace";
 import { RegistryProbe } from "@/components/settings/RegistryControls";
 import {
   flattenModels,
@@ -23,7 +22,8 @@ import {
   providerServiceSupport,
   updateProvider,
 } from "@/lib/provider-registry";
-import { AddProviderPanel } from "@/components/settings/AddProviderPanel";
+import { ProviderPicker } from "@/components/settings/ProviderPicker";
+import { providerCatalog, type ProviderCatalogOption } from "@/lib/provider-catalog";
 import { modelTestFingerprint } from "@/lib/model-settings";
 
 const mocks = vi.hoisted(() => ({
@@ -148,7 +148,7 @@ function Harness({
   page,
   providerOptions,
 }: {
-  page: "llm" | "embedding" | "search" | "multimodal" | "voice" | "providers";
+  page: "llm" | "embedding" | "search" | "multimodal" | "voice";
   providerOptions?: Partial<SettingsContextValue["providers"]>;
 }) {
   const [draft, setDraft] = useState(() => structuredClone(live));
@@ -167,7 +167,7 @@ function Harness({
       llm: [{ value: "custom", label: "Custom", base_url: "" }],
       task: [],
       embedding: [],
-      search: [{ value: "tavily", label: "Tavily", requires_api_key: true }],
+      search: [{ value: "tavily", label: "Tavily", requires_api_key: true, requires_base_url: false }],
       tts: [],
       stt: [],
       imagegen: [],
@@ -184,12 +184,19 @@ function Harness({
     saveRegistry: mocks.save,
     runDetailedTest: vi.fn(),
   } as unknown as SettingsContextValue;
-  return page === "providers" ? (
-    <ProvidersWorkspace />
-  ) : (
-    <ModelsWorkspace page={page} />
-  );
+  return <ModelsWorkspace page={page} />;
 }
+const vendors = () => screen.getByRole("group", { name: "Provider type" });
+const pickVendor = (name: string | RegExp) =>
+  fireEvent.click(within(vendors()).getByRole("button", { name }));
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const answers = (payload: unknown) =>
+  mocks.fetch.mockResolvedValue({ ok: true, json: async () => payload });
+const probed = (call = 0) => JSON.parse(mocks.fetch.mock.calls[call][1].body);
+const typeModel = (id: string) => {
+  fireEvent.change(screen.getByLabelText("settings.modelChoice.manual"), { target: { value: id } });
+  press("Add");
+};
 beforeEach(() => {
   live = fixture();
   mocks.fetch.mockReset();
@@ -199,59 +206,106 @@ beforeEach(() => {
 });
 
 it("offers one MiniMax vendor with protocol choices instead of legacy provider aliases", () => {
-  render(<Harness page="providers" providerOptions={minimaxProviders} />);
-  fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
-  expect(screen.queryByRole("radio", { name: "MiniMax (Anthropic)" })).toBeNull();
-  expect(screen.queryByRole("radio", { name: "Custom (Anthropic API)" })).toBeNull();
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press("Add model");
   fireEvent.change(screen.getByRole("searchbox", { name: "settings.providerServices.search" }), { target: { value: "MiniMax" } });
-  expect(screen.getAllByRole("radio")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("radio", { name: "MiniMax" }));
-  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(mocks.settings.draft.connections?.at(-1)).toMatchObject({ provider: "minimax", api_format: "auto", base_url: "" });
+  expect(within(vendors()).getAllByRole("button")).toHaveLength(1);
+  pickVendor(/MiniMax/);
   const protocol = screen.getByRole("combobox", { name: "settings.providerServices.protocol" });
   expect(within(protocol).getByRole("option", { name: "OpenAI Chat Completions" })).toBeTruthy();
   expect(within(protocol).getByRole("option", { name: "Anthropic Messages" })).toBeTruthy();
 });
 
+it("places ModelGo and Modelflare before SiliconFlow with relationship badges and tracked setup links", () => {
+  render(
+    <Harness
+      page="llm"
+      providerOptions={{
+        llm: [
+          { value: "another", label: "Another provider", base_url: "https://example.test/v1" },
+          { value: "modelgo", label: "ModelGo", base_url: "https://api.modelgo.ai/v1", api_formats: ["auto", "openai_chat", "openai_responses", "anthropic"], default_api_format: "auto" },
+          { value: "siliconflow", label: "SiliconFlow", base_url: "https://api.siliconflow.cn/v1" },
+          { value: "modelflare", label: "Modelflare", base_url: "https://modelflare.dev/v1", api_formats: ["auto", "openai_chat", "openai_responses", "anthropic"], default_api_format: "auto" },
+        ],
+      }}
+    />,
+  );
+  press("Add model");
+  const [first, second, third] = within(vendors()).getAllByRole("button");
+  expect(first.textContent).toContain("ModelGo");
+  expect(within(first).getByText("Sponsor")).toBeTruthy();
+  expect(second.textContent).toContain("Modelflare");
+  expect(within(second).getByText("Sponsor")).toBeTruthy();
+  expect(third.textContent).toContain("SiliconFlow");
+  expect(within(third).getByText("Partner")).toBeTruthy();
+
+  fireEvent.click(first);
+  expect(screen.getByLabelText("Provider URL")).toHaveAttribute("placeholder", "https://api.modelgo.ai/v1");
+  expect(screen.getByRole("link", { name: "ModelGo website" })).toHaveAttribute(
+    "href",
+    "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app01",
+  );
+  expect(screen.getByRole("link", { name: "Configuration documentation" })).toHaveAttribute(
+    "href",
+    "https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02",
+  );
+});
+
+it("links Modelflare setup to its sponsor sign-up and documentation", () => {
+  render(
+    <Harness
+      page="llm"
+      providerOptions={{
+        llm: [{ value: "modelflare", label: "Modelflare", base_url: "https://modelflare.dev/v1" }],
+      }}
+    />,
+  );
+  press("Add model");
+  pickVendor(/Modelflare/);
+  expect(screen.getByLabelText("Provider URL")).toHaveAttribute("placeholder", "https://modelflare.dev/v1");
+  expect(screen.getByRole("link", { name: "Modelflare website" })).toHaveAttribute(
+    "href",
+    "https://modelflare.dev/sign-up?utm_source=github&utm_campaign=deeptutor",
+  );
+  expect(screen.getByRole("link", { name: "Configuration documentation" })).toHaveAttribute(
+    "href",
+    "https://docs.modelflare.dev/quickstart/?utm_source=github&utm_campaign=deeptutor",
+  );
+});
+
 it("switches MiniMax default endpoints and probes with the chosen protocol while preserving custom URLs", async () => {
-  live.connections = [{ id: "minimax", name: "MiniMax account", provider: "minimax", source_service: "llm", api_key: "test-key", base_url: "", api_version: "", api_format: "auto" }];
-  const stored = structuredClone(live);
-  mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "connected", models: [] }) });
-  render(<Harness page="providers" providerOptions={minimaxProviders} />);
-  fireEvent.click(screen.getByRole("button", { name: /MiniMax account/ }));
+  answers({ status: "connected", models: [] });
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press("Add model");
+  pickVendor(/MiniMax/);
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "test-key" } });
   const protocol = screen.getByLabelText("settings.providerServices.protocol");
   const url = screen.getByLabelText("Provider URL") as HTMLInputElement;
-  expect(url.placeholder).toBe("https://api.minimax.io/v1");
   fireEvent.change(protocol, { target: { value: "anthropic" } });
   expect(url.placeholder).toBe("https://api.minimax.io/anthropic");
-  expect(url.value).toBe("");
-  fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("settings.providerServices.catalogListed"));
-  expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({ binding: "minimax", api_format: "anthropic", base_url: "https://api.minimax.io/anthropic" });
-  fireEvent.change(protocol, { target: { value: "openai_chat" } });
-  expect(url.placeholder).toBe("https://api.minimax.io/v1");
+  press("settings.modelConnection.detect");
+  await waitFor(() => expect(screen.getByText(/settings.providerServices.catalogListed/)).toBeTruthy());
+  expect(probed()).toMatchObject({ binding: "minimax", api_format: "anthropic", base_url: "https://api.minimax.io/anthropic" });
   fireEvent.change(url, { target: { value: "https://gateway.test/minimax" } });
-  fireEvent.change(protocol, { target: { value: "anthropic" } });
+  fireEvent.change(protocol, { target: { value: "openai_chat" } });
   expect(url.value).toBe("https://gateway.test/minimax");
-  fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("settings.providerServices.catalogListed"));
-  expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({ binding: "minimax", api_format: "anthropic", base_url: "https://gateway.test/minimax" });
-  expect(mocks.settings.draft.services).toEqual(stored.services);
-  expect(live).toEqual(stored);
+  press("settings.modelConnection.detect");
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+  expect(probed(1)).toMatchObject({ api_format: "openai_chat", base_url: "https://gateway.test/minimax" });
+  // Let the second answer land inside this test.
+  await screen.findByText(/settings.providerServices.catalogListed/);
 });
 
 it("keeps existing MiniMax Anthropic accounts and their models editable without changing identity", () => {
-  const profile = live.services.llm.profiles[0];
-  Object.assign(profile, { binding: "minimax_anthropic", base_url: "", api_format: "anthropic" });
+  Object.assign(live.services.llm.profiles[0], { binding: "minimax_anthropic", base_url: "", api_format: "anthropic" });
   const stored = structuredClone(live);
-  render(<Harness page="providers" providerOptions={minimaxProviders} />);
-  fireEvent.click(screen.getByRole("button", { name: /My account/ }));
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press(/One.*My account/);
   expect((screen.getByLabelText("Provider URL") as HTMLInputElement).placeholder).toBe("https://api.minimax.io/anthropic");
   const protocol = screen.getByLabelText("settings.providerServices.protocol");
   expect(within(protocol).getAllByRole("option").map(o => o.textContent)).toEqual(["Anthropic Messages"]);
-  fireEvent.click(screen.getByRole("button", { name: "Rename provider" }));
-  fireEvent.change(screen.getByLabelText("Rename provider"), { target: { value: "Renamed MiniMax" } });
-  expect(mocks.settings.draft.services.llm.profiles[0]).toEqual({ ...stored.services.llm.profiles[0], name: "Renamed MiniMax" });
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "rotated" } });
+  expect(mocks.settings.draft.services.llm.profiles[0]).toEqual({ ...stored.services.llm.profiles[0], api_key: "rotated" });
   expect(live).toEqual(stored);
 });
 
@@ -267,17 +321,17 @@ it("projects old accounts and models without rewriting stored data or combining 
   ]);
   expect(live).toEqual(before);
 });
-it("keeps a flat model list, shows the selected identity, and never exposes credentials in model pages", () => {
+it("keeps a flat model list, shows the selected identity, and masks the key it uses", () => {
   render(<Harness page="llm" />);
-  fireEvent.click(screen.getByRole("button", { name: /My account.*Two/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Two.*My account/ }));
   const editor = screen.getByRole("region", { name: "Model settings" });
   expect(within(editor).getByRole("heading", { name: "Two" })).toBeTruthy();
   expect(within(editor).getByLabelText("Model ID")).toHaveValue("model-two");
-  expect(within(editor).getByLabelText("Context length (tokens)")).toHaveValue(
-    128000,
-  );
-  expect(screen.queryByLabelText("API key")).toBeNull();
-  expect(screen.queryByLabelText("Provider URL")).toBeNull();
+  expect(within(editor).queryByLabelText("Context length (tokens)")).toBeNull();
+  // Only the server's placeholder ever reaches the page.
+  expect(within(editor).getByLabelText("API key")).toHaveAttribute("type", "password");
+  expect(within(editor).getByLabelText("API key")).toHaveValue("***");
+  expect(within(editor).getByText("settings.modelConnection.shared")).toBeTruthy();
   expect(mocks.settings.draft.services.llm.active_model_id).toBe("one");
   fireEvent.click(within(editor).getByRole("button", { name: "Rename model" }));
   fireEvent.change(
@@ -292,58 +346,59 @@ it("keeps a flat model list, shows the selected identity, and never exposes cred
     "two",
   );
 });
-it("requires a model ID before creating the row and names it after that ID", async () => {
-  render(<Harness page="llm" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), {
-    target: { value: "llm:legacy" },
-  });
-  // A row created with an empty ID used to reach the draft and could only be
-  // fixed from a page the user might not be on when Apply failed.
-  const continueButton = screen.getByRole("button", { name: "Continue" });
-  expect(continueButton).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Model ID"), {
-    target: { value: "custom/model-id" },
-  });
-  expect(continueButton).not.toBeDisabled();
-  fireEvent.click(continueButton);
+it("sets a model up from nothing: vendor, key, model", async () => {
+  live.services.llm = { active_profile_id: null, active_model_id: null, profiles: [] };
+  answers({ status: "connected", models: [
+    { id: "chat-a", services: ["llm"], context_window: 65536 },
+    { id: "embed", services: ["embedding"] },
+  ] });
+  // No account exists, and none is needed first.
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  pickVendor(/MiniMax/);
+  press("settings.modelConnection.detect");
+  expect(screen.getByRole("alert").textContent).toBe("quickSetup.connect.missingKey");
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "own-key" } });
+  press("settings.modelConnection.detect");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "chat-a" }));
+  expect(screen.queryByRole("checkbox", { name: "embed" })).toBeNull();
+  press("Add selected models");
   const editor = screen.getByRole("region", { name: "Model settings" });
-  expect(
-    within(editor).getByRole("heading", { name: "custom/model-id" }),
-  ).toBeTruthy();
-  expect(within(editor).queryByRole("button", { name: "Save model" })).toBeNull();
+  expect(within(editor).getByRole("heading", { name: "chat-a" })).toBeTruthy();
+  const { profiles, active_profile_id, active_model_id } = mocks.settings.draft.services.llm;
+  expect(profiles).toHaveLength(1);
+  expect(profiles[0]).toMatchObject({ binding: "minimax", api_key: "own-key", models: [{ model: "chat-a", context_window: "65536" }] });
+  expect(profiles[0]).not.toHaveProperty("provider_ref");
+  expect([active_profile_id, active_model_id]).toEqual([profiles[0].id, profiles[0].models[0].id]);
+  expect(mocks.settings.draft.connections).toEqual([]);
   expect(mocks.save).not.toHaveBeenCalled();
-  const added = mocks.settings.draft.services.llm.profiles.flatMap(p => p.models).find(m => m.model === "custom/model-id");
-  expect(added).toMatchObject({ model: "custom/model-id", name: "custom/model-id", provider_ref: expect.objectContaining({ profile_id: "legacy" }) });
-  expect(live.services.llm.profiles.flatMap(p => p.models).some(m => m.model === "custom/model-id")).toBe(false);
 });
 
-it("prefills the add panel with the provider's default model", () => {
-  render(
-    <Harness
-      page="llm"
-      providerOptions={{
-        llm: [{ value: "custom", label: "Custom", base_url: "", default_model: "auto-model" }],
-      }}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), {
-    target: { value: "llm:legacy" },
-  });
-  expect(screen.getByLabelText("Model ID")).toHaveValue("auto-model");
-  expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled();
+it("takes a model ID by hand without a check, and names the model after it", () => {
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press("Add model");
+  pickVendor(/MiniMax/);
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "own-key" } });
+  press("settings.modelConnection.manual");
+  expect(screen.getByRole("button", { name: "Add selected models" })).toBeDisabled();
+  typeModel("custom/model-id");
+  press("Add selected models");
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  const profile = mocks.settings.draft.services.llm.profiles.at(-1)!;
+  expect(profile.models[0]).toMatchObject({ model: "custom/model-id", name: "custom/model-id" });
+  // Adding never takes over from the model in use.
+  expect(mocks.settings.draft.services.llm.active_model_id).toBe("one");
 });
 
 it("restores the add panel from the URL so a refresh shows the same surface", () => {
-  window.history.replaceState(
-    null,
-    "",
-    "/settings/llm?add=1&provider=llm%3Alegacy",
-  );
+  live.services.llm.profiles[0].discovery = { status: "connected", models: [] };
+  window.history.replaceState(null, "", "/settings/llm?add=1&provider=llm%3Alegacy&model=typed-before");
   render(<Harness page="llm" />);
-  expect(screen.getByRole("region", { name: "Add model" })).toBeTruthy();
-  expect(screen.getByLabelText("Configured provider")).toHaveValue("llm:legacy");
+  const panel = screen.getByRole("region", { name: "Add model" });
+  expect(within(panel).getByText("My account")).toBeTruthy();
+  expect(within(panel).getByRole("checkbox", { name: "typed-before" })).toBeChecked();
+  press("settings.modelConnection.change");
+  expect(new URLSearchParams(window.location.search).has("provider")).toBe(false);
+  expect(vendors()).toBeTruthy();
 });
 
 it("opens exactly the model named by profile and model query parameters", () => {
@@ -376,66 +431,93 @@ it("marks a blank model ID in the editor and blocks making it the default", () =
     within(editor).getByRole("button", { name: "Set as default" }),
   ).toBeDisabled();
 });
-it("provider settings contain connections only and direct links to each model page", () => {
-  window.history.replaceState(
-    null,
-    "",
-    "/settings/connections?provider=llm%3Alegacy",
-  );
-  render(<Harness page="providers" />);
-  const editor = screen.getByRole("region", { name: "Provider settings" });
-  expect(within(editor).getByLabelText("API key")).toBeTruthy();
-  expect(screen.queryByLabelText("Model ID")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Add model" })).toBeNull();
-  expect(
-    within(editor).getByRole("link", { name: "Language models" }),
-  ).toHaveAttribute("href", expect.stringContaining("/settings/llm?provider="));
-  expect(
-    within(editor).getByRole("button", { name: "Remove provider" }),
-  ).toBeDisabled();
-});
 it("search is a flat engine configuration without a fake context or model ID", () => {
   render(<Harness page="search" />);
   fireEvent.click(
     screen.getByRole("button", { name: /Search account.*Search account/ }),
   );
-  expect(screen.getByLabelText("Maximum results")).toHaveValue(5);
+  expect(screen.getByRole("region", { name: "settings.modelConnection.title" })).toBeVisible();
+  // How many results a search returns is one choice, on the model configuration page.
+  expect(screen.queryByRole("spinbutton")).toBeNull();
   expect(screen.queryByLabelText("Model ID")).toBeNull();
   expect(screen.queryByLabelText("Context length (tokens)")).toBeNull();
+});
+it("names the engine behind a search account whose own name hides it", () => {
+  live.services.search.profiles[0].name = "Default Search Provider";
+  render(<Harness page="search" />);
+  fireEvent.click(screen.getByRole("button", { name: /Default Search Provider · Tavily/ }));
+  const editor = screen.getByRole("region", { name: "Model settings" });
+  expect(within(editor).getByText("Default Search Provider · Tavily")).toBeTruthy();
 });
 it("only offers search engines with a supported adapter", () => {
   live.connections = [xai()];
   render(<Harness page="search" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add search configuration" }));
-  const select = screen.getByLabelText("Configured provider");
-  expect(within(select).queryByRole("option", { name: "xAI" })).toBeNull();
-  expect(within(select).getByRole("option", { name: "Search account" })).toBeTruthy();
+  press("Add search configuration");
+  expect(screen.queryByRole("button", { name: "xAI" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Search account" })).toBeTruthy();
+  expect(within(vendors()).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("Tavily")]);
 });
-it("offers unverified embedding providers after opting into custom integration", async () => {
-  live.connections = [xai()];
-  render(<Harness page="embedding" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  const select = screen.getByLabelText("Configured provider");
-  expect(within(select).queryByRole("option", { name: "xAI" })).toBeNull();
-  fireEvent.click(screen.getByLabelText("settings.serviceConfig.custom"));
-  expect(within(select).getByRole("option", { name: "xAI" })).toBeTruthy();
-  fireEvent.change(select, { target: { value: "connection:x" } });
-  fireEvent.change(screen.getByLabelText("Model ID"), {
-    target: { value: "text-embedding-3-small" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  const profile = mocks.settings.draft.services.embedding.profiles.at(-1)!;
-  // `custom` is the OpenAI-compatible binding, whose embedding endpoint the
-  // backend derives from the connection URL.
-  expect(profile.models[0].provider_ref).toMatchObject({
-    connection_id: "x",
-    binding: "custom",
-  });
-  expect(
-    screen.getByRole("region", { name: "Model connection test" }),
-  ).toBeTruthy();
-  // Let the editor's usage fetch land so its state update stays in this test.
-  await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
+it("sets up a search engine with a key of its own and leaves the one in use alone", () => {
+  render(<Harness page="search" />);
+  press("Add search configuration");
+  pickVendor(/Tavily/);
+  const panel = screen.getByRole("region", { name: "Add search configuration" });
+  fireEvent.change(within(panel).getByLabelText("API key"), { target: { value: "tvly" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Add search configuration" }));
+  const bucket = mocks.settings.draft.services.search;
+  expect(bucket.profiles.at(-1)).toMatchObject({ provider: "tavily", api_key: "tvly", display_name: "Tavily", models: [] });
+  expect(bucket.active_profile_id).toBe("search");
+});
+
+const shared = () => {
+  live.connections = [{ ...xai(), provider: "minimax", name: "Shared", base_url: "https://gateway.test/v1" }];
+  live.services.llm.profiles[0].models[0].provider_ref = { connection_id: "x", binding: "minimax" };
+};
+it("shows a shared account without its key and lets one model go its own way", () => {
+  shared();
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press(/One.*Shared/);
+  expect(screen.queryByLabelText("API key")).toBeNull();
+  expect(screen.getByRole("link", { name: "settings.modelConnection.editShared" })).toHaveAttribute(
+    "href", "/settings/quick-setup?provider=connection%3Ax",
+  );
+  press("settings.modelConnection.separate");
+  const { profiles } = mocks.settings.draft.services.llm;
+  const own = profiles.at(-1)!;
+  // The server fills the placeholder in from where it came.
+  expect(own).toMatchObject({ provider_only: true, binding: "minimax", api_key: "***", base_url: "https://gateway.test/v1", credentials_from: { connection_id: "x" }, models: [] });
+  // Knowledge bases and chats point at these IDs, so they must not move.
+  expect(profiles[0].models.map((m) => m.id)).toEqual(["one", "two"]);
+  expect(profiles[0].models[0].provider_ref).toMatchObject({ service: "llm", profile_id: own.id });
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "mine" } });
+  expect(mocks.settings.draft.services.llm.profiles.at(-1)!.api_key).toBe("mine");
+  expect(mocks.settings.draft.connections![0].api_key).toBe("***");
+});
+it("switches one model to another vendor with a blank key, and back to a saved account", () => {
+  live.connections = [{ ...xai(), provider: "minimax", name: "Shared" }];
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press(/Two.*My account/);
+  press("settings.modelConnection.change");
+  pickVendor(/MiniMax/);
+  const llm = () => mocks.settings.draft.services.llm;
+  expect(llm().profiles[0]).toMatchObject({ binding: "custom", api_key: "***" });
+  expect(llm().profiles.at(-1)).toMatchObject({ provider_only: true, binding: "minimax", api_key: "" });
+  expect(screen.getByLabelText("API key")).toHaveValue("");
+  press("settings.modelConnection.change");
+  press("Shared");
+  // The key it had to itself goes with it.
+  expect(llm().profiles.map((p) => p.id)).toEqual(["legacy"]);
+  expect(llm().profiles[0].models[1].provider_ref).toMatchObject({ connection_id: "x" });
+});
+it("drops a private key with its model but keeps saved accounts", () => {
+  shared();
+  render(<Harness page="llm" providerOptions={minimaxProviders} />);
+  press(/One.*Shared/);
+  press("settings.modelConnection.separate");
+  expect(mocks.settings.draft.services.llm.profiles).toHaveLength(2);
+  press("Remove model");
+  expect(mocks.settings.draft.services.llm.profiles.map((p) => p.id)).toEqual(["legacy"]);
+  expect(mocks.settings.draft.connections).toHaveLength(1);
 });
 it("invalidates tests on referenced key changes but keeps them after unrelated model edits", () => {
   const model = live.services.llm.profiles[0].models[0];
@@ -483,6 +565,7 @@ it("discards an in-flight discovery after switching provider credentials", async
   const view = render(
     <RegistryProbe
       input={{
+        service: "llm",
         binding: "custom",
         base_url: "https://old.test",
         api_key: "old",
@@ -490,10 +573,11 @@ it("discards an in-flight discovery after switching provider credentials", async
       onResult={onResult}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
   view.rerender(
     <RegistryProbe
       input={{
+        service: "llm",
         binding: "custom",
         base_url: "https://new.test",
         api_key: "new",
@@ -525,7 +609,7 @@ it("sends the search proxy and explains JSON rejection from a Docker loopback ad
     json: async () => ({ status: "json_forbidden", models: [], http_status: 403 }),
   });
   render(<RegistryProbe input={providerProbeInput(source)} onResult={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("search.formats"));
   expect(screen.getByRole("status").textContent).toContain("HTTP 403");
   expect(screen.getByRole("status").textContent).toContain("DeepTutor container");
@@ -564,68 +648,45 @@ it.each([
 });
 
 
-it("does not reinterpret old broad multimodal discovery as generation support", () => {
-  render(<RegistryProbe
-    input={{ binding: "custom", base_url: "https://example.test/v1", api_key: "", service: "llm" }}
-    discovery={{ status: "connected", models: [], capabilities: [{ category: "multimodal", evidence: "metadata" }] }}
-    onResult={() => {}}
-  />);
-  expect(screen.queryByText("Detected")).toBeNull();
-  expect(screen.getByText("Voice")).toBeTruthy();
-  expect(screen.getByText("Multimodal generation")).toBeTruthy();
-});
-it("adds a provider over plain HTTP, where crypto.randomUUID does not exist", () => {
+it("adds a model over plain HTTP, where crypto.randomUUID does not exist", () => {
   // `crypto.randomUUID` is secure-context-only, so a deployment reached over
-  // plain HTTP (a LAN box, a VPS without TLS) has none. Minting the connection
-  // id used to throw inside the click handler, before anything was staged, so
-  // "Continue" did nothing at all and left nothing on screen to explain why.
+  // plain HTTP (a LAN box, a VPS without TLS) has none. Minting the ID used to
+  // throw inside the click handler, so the button did nothing at all.
   const webCrypto = globalThis.crypto as {
     randomUUID?: typeof globalThis.crypto.randomUUID;
   };
   const original = webCrypto?.randomUUID;
   if (webCrypto) webCrypto.randomUUID = undefined;
   try {
-    render(<Harness page="providers" />);
-    fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    render(<Harness page="llm" />);
+    press("Add model");
+    pickVendor(/Custom/);
     fireEvent.change(screen.getByLabelText("settings.providerServices.name"), { target: { value: "My gateway" } });
     fireEvent.change(screen.getByLabelText("Provider URL"), { target: { value: "http://gateway.test/v1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const staged = (mocks.settings.draft.connections ?? []).at(-1)!;
-    expect(staged).toMatchObject({ provider: "custom", api_key: "", name: "My gateway", base_url: "http://gateway.test/v1", api_format: "auto" });
-    expect(staged.id).toMatch(/^conn-[0-9a-f-]{36}$/);
-    expect(
-      screen.getByRole("region", { name: "Provider settings" }),
-    ).toBeTruthy();
+    press("settings.modelConnection.manual");
+    typeModel("local-model");
+    press("Add selected models");
+    const added = mocks.settings.draft.services.llm.profiles.at(-1)!;
+    expect(added).toMatchObject({ binding: "custom", api_key: "", name: "My gateway", base_url: "http://gateway.test/v1", api_format: "auto" });
+    expect(added.id).toMatch(/^llm-profile-[0-9a-f-]{36}$/);
   } finally {
     if (webCrypto) webCrypto.randomUUID = original;
   }
 });
 
-it("enabling speech on a provider makes it selectable and keeps the chosen service adapter", () => {
-  window.history.replaceState(null, "", "/settings/connections?provider=llm%3Alegacy");
-  const view = render(<Harness page="providers" />);
-  fireEvent.click(screen.getByRole("checkbox", { name: /Text-to-Speech/ }));
-  expect(mocks.settings.draft.services.llm.profiles[0].service_overrides?.tts).toEqual({ enabled: true, binding: "custom" });
-  view.rerender(<Harness page="voice" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  const select = screen.getByLabelText("Configured provider");
-  expect(within(select).getByRole("option", { name: "My account" })).toBeTruthy();
-  fireEvent.change(select, { target: { value: "llm:legacy" } });
-  fireEvent.change(screen.getByLabelText("Model ID"), {
-    target: { value: "speech-1" },
+it("offers a saved account for a service its owner switched on, with the chosen adapter", () => {
+  Object.assign(live.services.llm.profiles[0], {
+    service_overrides: { tts: { enabled: true, binding: "custom" }, stt: { enabled: false } },
+    discovery: { status: "connected", models: [] },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(mocks.settings.draft.services.tts.profiles.at(-1)?.provider_ref).toMatchObject({ service: "llm", profile_id: "legacy", binding: "custom" });
-});
-
-it("keeps explicit disabled services out of new model choices even in custom mode", () => {
-  live.services.llm.profiles[0].service_overrides = { tts: { enabled: false } };
   render(<Harness page="voice" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.click(screen.getByLabelText("settings.serviceConfig.custom"));
-  expect(within(screen.getByLabelText("Configured provider")).queryByRole("option", { name: "My account" })).toBeNull();
-  expect(live.services.llm.profiles[0].models).toHaveLength(2);
+  press("My account");
+  typeModel("speech-1");
+  press("Add selected models");
+  expect(mocks.settings.draft.services.tts.profiles.at(-1)?.provider_ref).toMatchObject({ service: "llm", profile_id: "legacy", binding: "custom" });
+  press("Add model");
+  fireEvent.change(screen.getByLabelText("Model type"), { target: { value: "stt" } });
+  expect(screen.queryByRole("button", { name: "My account" })).toBeNull();
 });
 
 it("uses live service metadata while manual choices survive reprobes and credential edits", () => {
@@ -641,66 +702,58 @@ it("uses live service metadata while manual choices survive reprobes and credent
   expect(providerServiceSupport(source, "stt", [], providers)).toEqual({ enabled: true, evidence: "manual" });
 });
 
+const vendor = (value: string, label: string, services: ProviderCatalogOption["services"]): ProviderCatalogOption => ({ value, label, service: services[0] ?? "llm", services });
+
 it("categorizes cross-service providers without duplicating accounts and supports search", () => {
-  const props = { options: [
-    { value: "a", label: "Aggregate", services: ["llm", "tts"] as const },
-    { value: "b", label: "Search only", services: ["search"] as const },
-    { value: "custom", label: "Custom", services: [] },
-  ].map(p => ({ ...p, services: [...p.services] })), vendor: "", onVendor: vi.fn(), onCreate: vi.fn(), onCancel: vi.fn() };
-  render(<AddProviderPanel {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "settings.providerServices.filter.multi" }));
-  expect(screen.getByRole("radio", { name: "Aggregate" })).toBeTruthy();
-  expect(screen.queryByRole("radio", { name: "Search only" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "settings.providerServices.filter.all" }));
+  render(<ProviderPicker filterable onPick={vi.fn()} options={[
+    vendor("a", "Aggregate", ["llm", "tts"]),
+    vendor("b", "Search only", ["search"]),
+    vendor("custom", "Custom", []),
+  ]} />);
+  const filter = screen.getByRole("combobox", { name: "settings.providerServices.filter" });
+  fireEvent.change(filter, { target: { value: "multi" } });
+  expect(within(vendors()).getAllByRole("button")).toHaveLength(1);
+  expect(within(vendors()).getByRole("button", { name: /Aggregate/ })).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "all" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Search only" } });
-  expect(screen.getAllByRole("radio")).toHaveLength(1);
-  expect(screen.getByRole("radio", { name: "Search only" })).toBeTruthy();
+  expect(within(vendors()).getAllByRole("button")).toHaveLength(1);
+});
+
+it("lists every vendor once, and only those that serve a page's own service", () => {
+  const providers = {
+    llm: [{ value: "dashscope", label: "DashScope" }, { value: "old", label: "Old", status: "legacy" }],
+    embedding: [{ value: "aliyun", label: "Aliyun" }, { value: "jina", label: "Jina" }],
+    search: [{ value: "bocha", label: "Bocha" }, { value: "none", label: "None" }, { value: "baidu", label: "Baidu", status: "deprecated" }],
+  } as unknown as SettingsContextValue["providers"];
+  const targets = [{ provider: "dashscope", label: "DashScope", services: { embedding: { provider: "aliyun" } } }] as unknown as SettingsContextValue["connectionTargets"];
+  const names = (service?: "llm" | "embedding" | "search") =>
+    providerCatalog(providers, targets, "en", service).map((option) => option.value).sort();
+  // Aliyun embeddings are DashScope under another name, so the full list has one.
+  expect(names()).toEqual(["bocha", "dashscope", "jina"]);
+  expect(names("embedding")).toEqual(["aliyun", "jina"]);
+  expect(names("search")).toEqual(["bocha"]);
+  expect(names("llm")).toEqual(["dashscope"]);
 });
 
 it("failed reprobes replace stale discovery instead of retaining a green capability result", async () => {
   mocks.fetch.mockRejectedValue(new Error("network"));
   const onResult = vi.fn();
-  render(<RegistryProbe input={{ binding: "custom", base_url: "https://gateway.test/v1" }} discovery={{ status: "connected", models: [{ id: "old" }] }} onResult={onResult} />);
-  fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
+  render(<RegistryProbe input={{ service: "llm", binding: "custom", base_url: "https://gateway.test/v1" }} discovery={{ status: "connected", models: [{ id: "old" }] }} onResult={onResult} />);
+  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
   await waitFor(() => expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ status: "unreachable", models: [] })));
   expect(screen.queryByText("settings.providerServices.catalogListed")).toBeNull();
 });
 
 
-it("preserves the add draft when the catalog gains another model", () => {
+it("keeps what is being added when the catalog gains another model", () => {
+  live.services.llm.profiles[0].discovery = { status: "connected", models: [] };
   window.history.replaceState(null, "", "/settings/llm?add=1&service=llm&provider=llm%3Alegacy");
   render(<Harness page="llm" />);
-  fireEvent.change(screen.getByLabelText("Model ID"), { target: { value: "custom-unsaved" } });
+  typeModel("custom-unsaved");
   act(() => mocks.settings.mutateCatalog((next) => {
     next.services.llm.profiles[0].models.push({ id: "arrived", name: "Arrived", model: "arrived" });
   }));
-  expect((screen.getByLabelText("Model ID") as HTMLInputElement).value).toBe("custom-unsaved");
-  expect(new URLSearchParams(window.location.search).get("model")).toBe("custom-unsaved");
-});
-
-it("restores a typed add model across a remount", () => {
-  window.history.replaceState(null, "", "/settings/llm?add=1&service=llm&provider=llm%3Alegacy&model=custom-unsaved");
-  const view = render(<Harness page="llm" />);
-  expect((screen.getByLabelText("Model ID") as HTMLInputElement).value).toBe("custom-unsaved");
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "" } });
-  expect(new URLSearchParams(window.location.search).has("provider")).toBe(false);
-  view.unmount();
-  render(<Harness page="llm" />);
-  expect((screen.getByLabelText("Configured provider") as HTMLSelectElement).value).toBe("");
-});
-
-
-it("restores a model draft before a provider has been selected", () => {
-  window.history.replaceState(null, "", "/settings/llm?add=1&service=llm");
-  const view = render(<Harness page="llm" />);
-  fireEvent.change(screen.getByLabelText("Model ID"), {
-    target: { value: "custom-unsaved" },
-  });
-  expect(new URLSearchParams(window.location.search).get("model")).toBe("custom-unsaved");
-  view.unmount();
-  render(<Harness page="llm" />);
-  expect((screen.getByLabelText("Configured provider") as HTMLSelectElement).value).toBe("");
-  expect((screen.getByLabelText("Model ID") as HTMLInputElement).value).toBe("custom-unsaved");
+  expect(screen.getByRole("checkbox", { name: "custom-unsaved" })).toBeChecked();
 });
 
 it("imports filtered models once into the draft while preserving existing models and defaults", () => {
@@ -714,156 +767,136 @@ it("imports filtered models once into the draft while preserving existing models
   ] };
   const before = structuredClone(live);
   render(<Harness page="llm" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:legacy" } });
+  press("Add model");
+  press("My account");
   expect(screen.getByRole("checkbox", { name: /model-one/ })).toBeDisabled();
   expect(screen.queryByRole("checkbox", { name: "embed-only" })).toBeNull();
+  // A model of unknown kind is offered apart and never swept up in bulk.
+  expect(screen.queryByRole("checkbox", { name: "unknown" })).toBeNull();
+  press("settings.modelImport.selectFiltered");
+  expect(screen.getByRole("status").textContent).toBe("settings.modelImport.selected");
+  press("settings.modelChoice.showUnsorted");
+  expect(screen.getByRole("checkbox", { name: "unknown" })).not.toBeChecked();
   fireEvent.click(screen.getByRole("checkbox", { name: "unknown" }));
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search models…" }), { target: { value: "CHAT-" } });
-  fireEvent.click(screen.getByRole("button", { name: "settings.modelImport.selectFiltered" }));
   fireEvent.click(screen.getByRole("button", { name: "Add selected models" }));
   const bucket = mocks.settings.draft.services.llm;
-  expect(bucket.profiles.flatMap(p => p.models).map(m => m.model)).toEqual(["model-one", "model-two", "unknown", "chat-a", "chat-b"]);
+  expect(bucket.profiles.flatMap(p => p.models).map(m => m.model)).toEqual(["model-one", "model-two", "chat-a", "chat-b", "unknown"]);
   expect(bucket.active_profile_id).toBe("legacy");
   expect(bucket.active_model_id).toBe("one");
-  expect(bucket.profiles[0]).toEqual(before.services.llm.profiles[0]);
-  expect(bucket.profiles.slice(1).every(p => p.models[0].provider_ref?.profile_id === "legacy")).toBe(true);
+  // Models of one account share its profile, next to the untouched ones.
+  expect(bucket.profiles).toHaveLength(1);
+  expect(bucket.profiles[0].models.slice(0, 2)).toEqual(before.services.llm.profiles[0].models);
+  expect(bucket.profiles[0].models.slice(2).every(m => m.provider_ref?.profile_id === "legacy")).toBe(true);
   expect(live).toEqual(before);
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
 it("lists with the provider's protocol-specific endpoint and keeps manual entry available on failure", async () => {
   live.connections = [{ id: "minimax", name: "MiniMax", provider: "minimax", source_service: "llm", api_key: "***", base_url: "", api_version: "", api_format: "anthropic" }];
-  mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "unavailable", models: [] }) });
+  answers({ status: "unavailable", models: [] });
   render(<Harness page="llm" providerOptions={minimaxProviders} />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "connection:minimax" } });
-  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalled());
-  expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({ api_format: "anthropic", base_url: "https://api.minimax.io/anthropic", connection_id: "minimax" });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Get model list" })).not.toBeDisabled());
-  fireEvent.change(screen.getByLabelText("Model ID"), { target: { value: "manual-model" } });
-  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  press("Add model");
+  press("MiniMax");
+  // An account never listed before is listed right away, and only once.
+  await screen.findByText(/This provider does not expose a model list/);
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(probed()).toMatchObject({ api_format: "anthropic", base_url: "https://api.minimax.io/anthropic", connection_id: "minimax" });
+  typeModel("manual-model");
+  press("Add selected models");
   expect(mocks.settings.draft.services.llm.profiles.at(-1)?.models[0].model).toBe("manual-model");
 });
 
 it("discards a pending model list when switching providers", async () => {
   let finish!: (v: unknown) => void;
   mocks.fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  live.services.llm.profiles.push({ ...structuredClone(live.services.llm.profiles[0]), id: "other", name: "Other", models: [] });
   render(<Harness page="llm" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:legacy" } });
-  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:other" } });
+  press("Add model");
+  press("My account");
+  press("settings.modelConnection.change");
   await act(async () => finish({ ok: true, json: async () => ({ status: "connected", models: [{ id: "stale" }] }) }));
   expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(screen.queryByRole("checkbox", { name: "stale" })).toBeNull();
   expect(mocks.settings.draft.services.llm.profiles[0].discovery).toBeUndefined();
 });
 
 it.each([
   ["voice", "tts", "stt"],
   ["multimodal", "imagegen", "videogen"],
-] as const)("resets bulk selection when switching %s service types", (page, first, second) => {
-  live.connections = [{ ...xai(), service_overrides: { [first]: { enabled: true }, [second]: { enabled: true } }, discovery: { status: "connected", models: [{ id: "shared" }, { id: "first-only", services: [first] }] } }];
+] as const)("resets the selection when switching %s service types", (page, first, second) => {
+  live.connections = [{ ...xai(), service_overrides: { [first]: { enabled: true }, [second]: { enabled: true } }, discovery: { status: "connected", models: [{ id: "shared", services: [first, second] }, { id: "first-only", services: [first] }] } }];
   render(<Harness page={page} />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "connection:x" } });
+  press("xAI");
   fireEvent.click(screen.getByRole("checkbox", { name: "shared" }));
   fireEvent.change(screen.getByLabelText("Model type"), { target: { value: second } });
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "connection:x" } });
+  press("xAI");
   expect(screen.getByRole("checkbox", { name: "shared" })).not.toBeChecked();
   expect(screen.queryByRole("checkbox", { name: "first-only" })).toBeNull();
   expect(screen.getByRole("button", { name: "Add selected models" })).toBeDisabled();
 });
 
-it("fetches models, clears selection and prevents duplicates after reopening import", async () => {
-  mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "connected", models: [{ id: "new-a", services: ["llm"] }, { id: "new-b", services: ["llm"] }] }) });
+it("clears a selection and offers added models only as added the next time", async () => {
+  answers({ status: "connected", models: [{ id: "new-a", services: ["llm"] }, { id: "new-b", services: ["llm"] }] });
   render(<Harness page="llm" />);
-  const open = () => {
-    fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-    fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:legacy" } });
-  };
-  open();
-  fireEvent.click(screen.getByRole("button", { name: "Get model list" }));
+  press("Add model");
+  press("My account");
   await screen.findByRole("checkbox", { name: "new-a" });
-  fireEvent.click(screen.getByRole("button", { name: "settings.modelImport.selectFiltered" }));
-  fireEvent.click(screen.getByRole("button", { name: "settings.modelImport.clear" }));
+  press("settings.modelImport.selectFiltered");
+  press("settings.modelImport.clear");
   expect(screen.getByRole("button", { name: "Add selected models" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "settings.modelImport.selectFiltered" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add selected models" }));
-  open();
+  press("settings.modelImport.selectFiltered");
+  press("Add selected models");
+  press("Add model");
+  press("My account");
   expect(screen.getByRole("checkbox", { name: /new-a/ })).toBeDisabled();
   expect(screen.getByRole("checkbox", { name: /new-b/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Add selected models" })).toBeDisabled();
+  // The first list was kept, so it is not fetched again.
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
-it("imports embeddings using the existing service adapter and preserves task inheritance", async () => {
+it("adds embeddings through the existing service adapter and preserves task inheritance", async () => {
   live.services.task.mode = "inherit";
   live.connections = [{ ...xai(), service_overrides: { embedding: { enabled: true, binding: "custom" } }, discovery: { status: "connected", models: [{ id: "embed-a", services: ["embedding"] }, { id: "chat-only", services: ["llm"] }] } }];
   const task = structuredClone(live.services.task);
   render(<Harness page="embedding" />);
-  fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-  fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "connection:x" } });
+  press("xAI");
   expect(screen.queryByRole("checkbox", { name: "chat-only" })).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "embed-a" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add selected models" }));
+  press("Add selected models");
   expect(mocks.settings.draft.services.embedding.profiles[0].models[0]).toMatchObject({ model: "embed-a", provider_ref: { connection_id: "x", binding: "custom" } });
   expect(mocks.settings.draft.services.task).toEqual(task);
   await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
 });
 
-it("automatically lists models after key edits settle, using only the latest key", async () => {
-  vi.useFakeTimers();
-  const view = render(<Harness page="providers" />);
-  try {
-    mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "connected", models: [{ id: "auto-model", services: ["llm"] }] }) });
-    fireEvent.click(screen.getByRole("button", { name: /My account/ }));
-    const key = screen.getByLabelText("API key");
-    fireEvent.change(key, { target: { value: "first-key" } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
-    fireEvent.change(key, { target: { value: "latest-key" } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1199); });
-    expect(mocks.fetch).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(mocks.fetch).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).api_key).toBe("latest-key");
-    expect(mocks.settings.draft.services.llm.profiles[0].discovery?.models).toEqual([{ id: "auto-model", services: ["llm"] }]);
-    expect(live.services.llm.profiles[0].api_key).toBe("***");
-  } finally { view.unmount(); vi.useRealTimers(); }
+it("does not retry a failed listing on its own but lets the user try again", async () => {
+  answers({ status: "auth_error", models: [] });
+  render(<Harness page="llm" />);
+  press("Add model");
+  press("My account");
+  await screen.findByText(/The provider rejected these credentials/);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  press("quickSetup.model.refresh");
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "quickSetup.model.refresh" })).toBeEnabled());
 });
 
-it("automatically lists on the add panel but reuses an existing provider catalog", async () => {
-  vi.useFakeTimers();
-  const view = render(<Harness page="llm" />);
-  try {
-    mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "connected", models: [{ id: "auto-model" }] }) });
-    fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-    fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:legacy" } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-    expect(screen.getByRole("checkbox", { name: "auto-model" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add model" }));
-    fireEvent.change(screen.getByLabelText("Configured provider"), { target: { value: "llm:legacy" } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-    expect(mocks.fetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("checkbox", { name: "auto-model" })).toBeTruthy();
-  } finally { view.unmount(); vi.useRealTimers(); }
-});
+it("keeps small relays under Others, one click away", () => {
+  const onPick = vi.fn();
+  render(<ProviderPicker onPick={onPick} options={[
+    vendor("openrouter", "OpenRouter", ["llm"]),
+    vendor("sidehop", "Sidehop", ["llm"]),
+    vendor("y_api", "Y-API", ["llm"]),
+  ]} />);
+  const has = (name: RegExp) => Boolean(within(vendors()).queryByRole("button", { name }));
+  expect([has(/OpenRouter/), has(/Sidehop/), has(/Y-API/)]).toEqual([true, false, false]);
 
-it("does not automatically retry a failed discovery and retains manual retry", async () => {
-  vi.useFakeTimers();
-  const result = vi.fn();
-  mocks.fetch.mockResolvedValue({ ok: true, json: async () => ({ status: "auth_error", models: [] }) });
-  const view = render(<RegistryProbe automatic input={{ binding: "custom", base_url: "https://gateway.test/v1", api_key: "bad-key" }} onResult={result} />);
-  try {
-    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-    expect(result).toHaveBeenCalledWith(expect.objectContaining({ status: "auth_error" }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(mocks.fetch).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Test provider" }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-  } finally { view.unmount(); vi.useRealTimers(); }
+  press(/settings\.providerServices\.others/);
+  expect([has(/OpenRouter/), has(/Sidehop/), has(/Y-API/)]).toEqual([false, true, true]);
+  pickVendor(/Sidehop/);
+  expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ value: "sidehop" }));
+
+  press("Back");
+  expect(has(/OpenRouter/)).toBe(true);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "side" } });
+  expect([has(/OpenRouter/), has(/Sidehop/)]).toEqual([false, true]);
 });

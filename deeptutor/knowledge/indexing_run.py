@@ -8,6 +8,8 @@ queue or a second parsing cache.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -79,19 +81,42 @@ def load_run(kb_dir: Path) -> dict[str, Any] | None:
     return value
 
 
+def _lock_index(fd: int, stack: ExitStack) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        stack.callback(msvcrt.locking, fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        stack.callback(fcntl.flock, fd, fcntl.LOCK_UN)
+
+
+@contextmanager
+def indexing_lease(kb_dir: Path) -> Iterator[None]:
+    """Exclude other index writers without starting or overwriting a run journal."""
+    with (kb_dir / ".indexing.lock").open("a+b") as handle, ExitStack() as stack:
+        try:
+            if sys.platform == "win32":
+                handle.seek(0)
+                if not handle.read(1):
+                    handle.write(b"\0")
+                    handle.flush()
+                handle.seek(0)
+            _lock_index(handle.fileno(), stack)
+        except OSError as exc:
+            raise IndexingBusyError(
+                "An indexing worker still owns this knowledge base. Wait for it to settle before retrying."
+            ) from exc
+        yield
+
+
 def _lease_is_held(kb_dir: Path) -> bool:
     try:
-        with (Path(kb_dir) / ".indexing.lock").open("r+b") as lease:
-            if sys.platform == "win32":
-                import msvcrt
-
-                msvcrt.locking(lease.fileno(), msvcrt.LK_NBLCK, 1)
-                msvcrt.locking(lease.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(lease.fileno(), fcntl.LOCK_UN)
+        with (Path(kb_dir) / ".indexing.lock").open("r+b") as handle, ExitStack() as stack:
+            _lock_index(handle.fileno(), stack)
         return False
     except FileNotFoundError:
         return False
@@ -152,9 +177,10 @@ class IndexingRun:
         self._mutex = threading.RLock()
         self.active = False
         self.data: dict[str, Any] = {}
-        self._lock = None
+        self._lease = ExitStack()
         self._token = None
         self._source_paths: dict[str, Path] = {}
+        self._workers = 0
         self.previous_run: dict[str, Any] | None = None
 
     def __enter__(self):
@@ -178,26 +204,7 @@ class IndexingRun:
 
     def _start(self, bind_context=True):
         self.kb_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = (self.kb_dir / ".indexing.lock").open("a+b")
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-
-                self._lock.seek(0)
-                if not self._lock.read(1):
-                    self._lock.write(b"\0")
-                    self._lock.flush()
-                self._lock.seek(0)
-                msvcrt.locking(self._lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(self._lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            self._lock.close()
-            raise IndexingBusyError(
-                "An indexing worker still owns this knowledge base. Wait for it to settle before retrying."
-            ) from exc
+        self._lease.enter_context(indexing_lease(self.kb_dir))
         try:
             previous = visible_run(self.kb_dir)
             now = time.time()
@@ -222,6 +229,15 @@ class IndexingRun:
                 "usable_version": None,
                 "candidate_storage": None,
             }
+            if (
+                previous
+                and self.provider == previous.get("provider") == "llamaindex"
+                and self.action == previous.get("action") == "rebuild"
+                and previous.get("state") in {"failed", "interrupted", "cancelled"}
+                and not previous.get("usable_version")
+            ):
+                # A rejected preflight must not erase an earlier resumable candidate.
+                self.data["candidate_storage"] = previous.get("candidate_storage")
             from deeptutor.utils.file_types import FileTypeRouter
 
             candidates = list(dict.fromkeys(self.sources))
@@ -285,17 +301,23 @@ class IndexingRun:
             self._release()
 
     def _release(self):
-        if self._lock is not None and not self._lock.closed:
-            if sys.platform == "win32":
-                import msvcrt
+        with self._mutex:
+            if self._workers:
+                return
+            self._lease.close()
 
-                self._lock.seek(0)
-                msvcrt.locking(self._lock.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
+    def retain_worker(self):
+        """Keep the OS lease until a synchronous worker actually exits."""
+        with self._mutex:
+            if not self.active:
+                raise IndexingCancelled("The indexing run is no longer active.")
+            self._workers += 1
 
-                fcntl.flock(self._lock.fileno(), fcntl.LOCK_UN)
-            self._lock.close()
+    def release_worker(self):
+        with self._mutex:
+            self._workers -= 1
+            if not self.active:
+                self._release()
 
     def set_candidate_storage(self, storage_dir: Path) -> None:
         """Record the unpublished output that a retry may resume."""
@@ -370,17 +392,30 @@ class IndexingRun:
             self._save()
 
     def document(self, source: Path, status: str, **details):
+        self.documents([source], status, **details)
+
+    def documents(self, sources, status: str, **details):
+        """Record one status for many sources with a single journal rewrite.
+
+        Each rewrite serializes the whole journal, so per-source calls in a
+        loop cost O(n^2) and can hold the event loop for minutes (#3046).
+        """
         with self._mutex:
             if not self.active:
                 return
             stored = load_run(self.kb_dir)
             if stored and stored.get("task_id") != self.task_id:
                 return
-            key = self.source_key(source)
-            doc = self.data["documents"].setdefault(key, {})
-            doc.update({"status": status, "updated_at": time.time(), **details})
-            self.data["last_progress_at"] = time.time()
-            self._save()
+            now = time.time()
+            changed = False
+            for source in sources:
+                key = self.source_key(Path(source))
+                doc = self.data["documents"].setdefault(key, {})
+                doc.update({"status": status, "updated_at": now, **details})
+                changed = True
+            if changed:
+                self.data["last_progress_at"] = now
+                self._save()
 
     def verify_sources(self):
         self.check()

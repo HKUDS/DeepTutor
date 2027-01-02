@@ -65,12 +65,75 @@ class LLMSelection:
         return payload
 
 
-def _coerce_int(value: Any) -> int | None:
+def chat_request_limits() -> tuple[int, int]:
+    """Get the agent's window and response target from the same settings snapshot."""
+    import yaml
+
+    from deeptutor.services.config.loader import DEFAULT_CHAT_PARAMS, get_chat_params
+    from deeptutor.services.llm.context_window import (
+        MAX_EFFECTIVE_CONTEXT_WINDOW,
+        coerce_positive_int,
+    )
+
     try:
-        parsed = int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed > 0 else None
+        params = get_chat_params()
+    except (OSError, AttributeError, TypeError, ValueError, yaml.YAMLError):
+        params = DEFAULT_CHAT_PARAMS
+    window = (
+        coerce_positive_int(params.get("context_window")) or DEFAULT_CHAT_PARAMS["context_window"]
+    )
+    responding = params.get("responding")
+    output = (
+        coerce_positive_int(responding.get("max_tokens")) if isinstance(responding, dict) else None
+    )
+    return min(window, MAX_EFFECTIVE_CONTEXT_WINDOW), max(
+        256, output or DEFAULT_CHAT_PARAMS["responding"]["max_tokens"]
+    )
+
+
+def saved_window_fields(model: dict[str, Any]) -> dict[str, Any]:
+    """Only expose validated fields to users of shared model profiles."""
+    from deeptutor.services.llm.context_window import configured_model_window
+
+    value, source = configured_model_window(model)
+    return {"context_window": value, "context_window_source": source} if value else {}
+
+
+def window_option(
+    model: dict[str, Any],
+    output_target: int,
+    global_window: int,
+    *,
+    binding: str | None = None,
+    base_url: str | None = None,
+) -> dict[str, Any]:
+    """Preserve the raw option field for old clients and report the actual agent limit."""
+    from deeptutor.services.llm.context_window import (
+        configured_model_window,
+        default_context_window_for_model,
+        resolve_chat_window,
+    )
+    from deeptutor.services.llm.output_limits import cap_output_tokens, known_output_limit
+
+    name = str(model.get("model") or "").strip()
+    configured, source = configured_model_window(model)
+    effective, source = resolve_chat_window(
+        model=name,
+        global_window=global_window,
+        context_window=configured,
+        source=source,
+        binding=binding,
+        base_url=base_url,
+    )
+    limit = known_output_limit(name)
+    return {
+        "context_window": configured
+        or default_context_window_for_model(model=name, binding=binding, base_url=base_url),
+        "context_window_source": source,
+        "effective_context_window": effective,
+        "output_target": cap_output_tokens(output_target, model=name, context_window=effective),
+        **({"known_output_limit": limit} if limit else {}),
+    }
 
 
 def _llm_service(catalog: dict[str, Any]) -> dict[str, Any]:
@@ -80,6 +143,19 @@ def _llm_service(catalog: dict[str, Any]) -> dict[str, Any]:
     return services.get("llm", {}) if isinstance(services, dict) else {}
 
 
+def declared_reasoning_levels(value: object) -> list[str] | None:
+    """Normalize a model's declared ``codex_supported_reasoning_levels``.
+
+    ``None`` when the catalog declares nothing. Serializers must then omit the
+    field instead of emitting ``null``: a ``null`` here crashed every consumer
+    that guarded with ``!== undefined`` rather than an array check, and only
+    non-admin payloads carried it (#2732, #2833).
+    """
+    if not isinstance(value, list):
+        return None
+    return [str(level).strip().lower() for level in value if str(level).strip()]
+
+
 def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
     """Return a redacted list of configured chat-selectable LLM models."""
     service = _llm_service(catalog)
@@ -87,8 +163,10 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
     active_model_id = str(service.get("active_model_id") or "")
 
     options: list[dict[str, Any]] = []
+    global_window, output_target = chat_request_limits()
     # Local import: the llm package imports back into this module at load time.
     from deeptutor.services.llm.capabilities import supports_vision_declared
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
 
     for profile in service.get("profiles", []) or []:
         if not isinstance(profile, dict):
@@ -130,19 +208,15 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
                     profile_id == active_profile_id and model_id == active_model_id
                 ),
             }
-            context_window = _coerce_int(model.get("context_window"))
-            if context_window is None:
-                context_window = _coerce_int(model.get("context_window_tokens"))
-            if context_window is not None:
-                option["context_window"] = context_window
+            option.update(
+                window_option(model, output_target, global_window, binding=model_provider)
+            )
             reasoning_effort = str(model.get("reasoning_effort") or "").strip().lower()
             if reasoning_effort:
                 option["reasoning_effort"] = reasoning_effort
-            supported_levels = model.get("codex_supported_reasoning_levels")
-            if isinstance(supported_levels, list):
-                option["supported_reasoning_efforts"] = [
-                    str(level).strip().lower() for level in supported_levels if str(level).strip()
-                ]
+            levels = declared_reasoning_levels(model.get("codex_supported_reasoning_levels"))
+            if levels is not None:
+                option["supported_reasoning_efforts"] = levels
             declared = model.get("capabilities") or {}
             for capability in ("reasoning", "vision"):
                 if type(declared.get(capability)) is bool:
@@ -154,6 +228,13 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
             # (#2037). Same rule as `lightrag/roles.py` and the save-time gate.
             option["supports_vision"] = supports_vision_declared(
                 declared.get("vision"), model_provider, model_value
+            )
+            option["reasoning_control"] = resolve_reasoning_control(
+                model_provider,
+                model_value,
+                supported_reasoning_efforts=option.get("supported_reasoning_efforts"),
+                declared_reasoning=option.get("declared_reasoning"),
+                configured_effort=option.get("reasoning_effort"),
             )
             options.append(option)
 

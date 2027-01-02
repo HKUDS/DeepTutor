@@ -90,6 +90,79 @@ def test_record_round_trip_persists_all_phase2_fields(store: SQLiteSessionStore)
     assert entry["quality"] == 0.0
 
 
+def test_disabled_mastery_sync_keeps_existing_cards_correct_and_other_sources_unchanged(
+    store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    asyncio.run(store.create_session(title="S", session_id="session-1"))
+    original = _mastery_record()
+    first = asyncio.run(record_assessment(original))
+    enabled = False
+
+    new_quiz = _mastery_record(question_id="new-quiz")
+    outcome = asyncio.run(record_assessment(new_quiz))
+    assert outcome.entry_id is None
+    assert not outcome.attempt_recorded
+    assert asyncio.run(store.get_assessment_attempt(new_quiz.attempt_identity)) is None
+    assert asyncio.run(store.find_notebook_entry("session-1", "new-quiz", "turn-1")) is None
+
+    repair = _mastery_record(result="voided", user_answer=original.user_answer)
+    repaired = asyncio.run(record_assessment(repair))
+    assert repaired.entry_id == first.entry_id
+    assert repaired.attempt_recorded
+    assert asyncio.run(store.get_notebook_entry(first.entry_id))["result"] == "voided"
+
+    other_source = _mastery_record(
+        question_id="reading-quiz",
+        source="immersive_reading",
+        mastery_path_id="",
+        knowledge_point_id="",
+    )
+    other_outcome = asyncio.run(record_assessment(other_source))
+    assert other_outcome.entry_id is not None
+
+    enabled = True
+    later = _mastery_record(question_id="later-quiz")
+    assert asyncio.run(record_assessment(later)).entry_id is not None
+
+
+@pytest.mark.asyncio
+async def test_disabled_mastery_sync_racing_deletion_and_replay_never_recreates_card(
+    store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    await store.create_session(session_id="session-1")
+    original = _mastery_record()
+    first = await record_assessment(original)
+    enabled = False
+    repair = _mastery_record(result="voided", attempt_id="native-repair")
+    await asyncio.gather(record_assessment(repair), store.delete_notebook_entry(first.entry_id))
+    assert await store.get_notebook_entry(first.entry_id) is None
+    assert (await record_assessment(original)).entry_id is None
+    assert (await record_assessment(repair)).entry_id is None
+    assert (await store.list_notebook_entries())["total"] == 0
+
+
+def test_disabled_mastery_sync_cannot_overwrite_a_different_source_card(store, monkeypatch):
+    from deeptutor.services.settings import interface_settings
+
+    asyncio.run(store.create_session(session_id="session-1"))
+    other = _mastery_record(source="deep_question", mastery_path_id="", knowledge_point_id="")
+    outcome = asyncio.run(record_assessment(other))
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: False)
+    denied = asyncio.run(record_assessment(_mastery_record(result="correct")))
+    assert denied.entry_id is None
+    unchanged = asyncio.run(store.get_notebook_entry(outcome.entry_id))
+    assert unchanged["source"] == "deep_question"
+    assert unchanged["result"] == "incorrect"
+
+
 def test_unknown_source_falls_back_to_deep_question() -> None:
     record = AssessmentRecord(
         session_id="s",
@@ -232,10 +305,15 @@ def test_reanswer_keeps_immutable_attempts_and_updates_latest_projection(
     assert [attempt["result"] for attempt in attempts] == ["incorrect", "correct"]
 
 
-def test_old_submission_retry_cannot_overwrite_newer_answer(store: SQLiteSessionStore) -> None:
+@pytest.mark.parametrize("same_timestamp", [False, True])
+def test_old_submission_retry_cannot_overwrite_newer_answer(
+    store: SQLiteSessionStore, same_timestamp: bool
+) -> None:
     asyncio.run(store.create_session(title="S", session_id="session-1"))
     wrong = _mastery_record(attempt_id="old", user_answer="3", result="incorrect")
     right = _mastery_record(attempt_id="new", user_answer="4", result="correct", is_correct=True)
+    if same_timestamp:
+        right = right.model_copy(update={"created_at": wrong.created_at})
     asyncio.run(record_assessment(wrong))
     asyncio.run(record_assessment(right))
     retried = asyncio.run(record_assessment(wrong))
@@ -246,7 +324,20 @@ def test_old_submission_retry_cannot_overwrite_newer_answer(store: SQLiteSession
     assert retried.upserted is False
     assert latest["user_answer"] == "4"
     assert latest["result"] == "correct"
-    assert len(attempts) == 2
+    assert [attempt["attempt_id"] for attempt in attempts] == ["old", "new"]
+
+
+def test_pending_linked_assessments_follow_event_order_on_timestamp_ties(
+    store: SQLiteSessionStore,
+) -> None:
+    asyncio.run(store.create_session(title="S", session_id="session-1"))
+    for attempt_id, timestamp in [("old", 200.0), ("new", 200.0), ("earlier", 100.0)]:
+        record = _mastery_record(source="book", attempt_id=attempt_id, created_at=timestamp)
+        attempt = {**record.model_dump(mode="json"), "occurred_at": timestamp}
+        assert asyncio.run(store.append_assessment_attempt("session-1", None, attempt))
+
+    pending = asyncio.run(store.pending_linked_assessments())
+    assert [attempt["attempt_id"] for attempt in pending] == ["earlier", "old", "new"]
 
 
 def test_late_arriving_older_attempt_does_not_rewind_question_card(

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import io
+from random import Random
 import zipfile
 
 from docx import Document as DocxDocument
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from pptx import Presentation
 from pptx.util import Inches
 import pytest
@@ -71,6 +73,85 @@ def _make_pptx(slides_text: list[list[str]]) -> bytes:
         for i, text in enumerate(slide_texts):
             tb = slide.shapes.add_textbox(Inches(1), Inches(1 + i * 0.5), Inches(6), Inches(0.5))
             tb.text_frame.text = text
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+_PPTX_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_PPTX_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_PPTX_M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+_PPTX_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+_PPTX_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_PPTX_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+# A native PowerPoint equation as Insert -> Equation writes it: OMML wrapped in
+# ``a14:m`` inside a DrawingML paragraph. ``x = (-b ± sqrt(b^2-4ac)) / 2a``.
+_PPTX_QUADRATIC_OMML = (
+    f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMathPara><m:oMath>'
+    "<m:r><m:t>x=</m:t></m:r><m:f><m:num><m:r><m:t>−b±</m:t></m:r><m:rad>"
+    '<m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:sSup><m:e><m:r><m:t>b</m:t>'
+    "</m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>−4ac</m:t></m:r>"
+    "</m:e></m:rad></m:num><m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>"
+    "</m:oMath></m:oMathPara></a14:m>"
+)
+
+
+def _pptx_equation_shape_xml(shape_id: int, paragraph_xml: str) -> str:
+    """One equation text box exactly as PowerPoint saves it.
+
+    PowerPoint wraps any shape holding native math in ``mc:AlternateContent``:
+    the ``a14`` choice carries the OMML, the fallback a rendered picture of it.
+    """
+    return (
+        f'<mc:AlternateContent xmlns:mc="{_PPTX_MC}" xmlns:a="{_PPTX_A}" '
+        f'xmlns:p="{_PPTX_P}" xmlns:r="{_PPTX_R}">'
+        f'<mc:Choice xmlns:a14="{_PPTX_A14}" Requires="a14"><p:sp><p:nvSpPr>'
+        f'<p:cNvPr id="{shape_id}" name="Equation {shape_id}"/><p:cNvSpPr txBox="1"/><p:nvPr/>'
+        '</p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="2743200"/><a:ext cx="5486400" '
+        'cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+        f"<p:txBody><a:bodyPr/><a:lstStyle/>{paragraph_xml}</p:txBody></p:sp></mc:Choice>"
+        f'<mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Equation {shape_id}"/>'
+        '<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" '
+        'y="2743200"/><a:ext cx="5486400" cy="914400"/></a:xfrm><a:prstGeom prst="rect">'
+        '<a:avLst/></a:prstGeom><a:blipFill><a:blip r:embed=""/><a:stretch><a:fillRect/>'
+        "</a:stretch></a:blipFill></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r>"
+        '<a:rPr lang="en-US"/><a:t> </a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback>'
+        "</mc:AlternateContent>"
+    )
+
+
+def _pptx_with_native_equations() -> bytes:
+    """Title, an equation-only text box, a text box with an inline equation, a table."""
+    from lxml import etree
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    title = slide.shapes.add_textbox(Inches(1), Inches(0.5), Inches(6), Inches(0.5))
+    title.text_frame.text = "Quadratic formula"
+    spTree = slide.shapes._spTree
+    spTree.append(
+        etree.fromstring(
+            _pptx_equation_shape_xml(100, f'<a:p xmlns:a="{_PPTX_A}">{_PPTX_QUADRATIC_OMML}</a:p>')
+        )
+    )
+    inline = (
+        f'<a:p xmlns:a="{_PPTX_A}"><a:r><a:t>Energy: </a:t></a:r>'
+        f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMath><m:r><m:t>E=m</m:t>'
+        "</m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r>"
+        "</m:sup></m:sSup></m:oMath></a14:m><a:r><a:t> holds.</a:t></a:r></a:p>"
+    )
+    spTree.append(etree.fromstring(_pptx_equation_shape_xml(101, inline)))
+    table = slide.shapes.add_table(1, 2, Inches(1), Inches(4), Inches(6), Inches(1)).table
+    table.cell(0, 0).text = "Half"
+    cell_paragraph = table.cell(0, 1).text_frame.paragraphs[0]._p
+    cell_paragraph.append(
+        etree.fromstring(
+            f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMath><m:f><m:num><m:r>'
+            "<m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+            "</m:oMath></a14:m>"
+        )
+    )
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
@@ -241,6 +322,55 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_stale_sheet_dimensions_do_not_hide_cells(self) -> None:
+        data = _make_xlsx({"Grades": [["Name", None, "Score"], ["Marta", None, 98]]})
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(buffer, "w") as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    content = content.replace(b'<dimension ref="A1:C2"', b'<dimension ref="A1:A1"')
+                target.writestr(name, content)
+
+        assert extract_text_from_bytes("grades.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98"
+        )
+
+    def test_wide_row_does_not_spend_the_text_budget_on_earlier_rows(self) -> None:
+        data = _make_xlsx(
+            {"Grades": [["Name", None, "Score"], ["Marta", None, 98], [None] * 100 + ["Note"]]}
+        )
+
+        text = extract_text_from_bytes("grades.xlsx", data, max_chars=80)
+
+        assert text.startswith("--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98\n")
+
+    def test_ooxml_fallback_distinguishes_booleans_from_numbers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        data = _make_xlsx({"Survey": [[True, False, 1, 0, "1", "0"]]})
+        expected = extract_text_from_bytes("survey.xlsx", data)
+        assert expected == "--- Sheet: Survey ---\nTrue\tFalse\t1\t0\t1\t0"
+
+        monkeypatch.setattr(document_extractor_module, "load_workbook", None)
+        assert extract_text_from_bytes("survey.xlsx", data) == expected
+
+    def test_chartsheet_between_worksheets(self) -> None:
+        workbook = Workbook()
+        scores = workbook.active
+        scores.title = "Scores"
+        scores.append([92])
+        chart = BarChart()
+        chart.add_data(Reference(scores, min_col=1, min_row=1, max_row=1))
+        workbook.create_chartsheet("Chart").add_chart(chart)
+        workbook.create_sheet("Notes").append(["Exam result"])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        assert extract_text_from_bytes("exam.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Scores ---\n92\n\n--- Sheet: Notes ---\nExam result"
+        )
+
     def test_multiple_sheets(self) -> None:
         data = _make_xlsx(
             {
@@ -274,6 +404,38 @@ class TestExtractPptx:
         assert "Slide 1 title" in text
         assert "Slide 2 only text" in text
 
+    @pytest.mark.parametrize("reader", ["rich", "python-pptx", "ooxml"])
+    def test_table_keeps_empty_cells_in_their_columns(
+        self, monkeypatch: pytest.MonkeyPatch, reader: str
+    ) -> None:
+        if reader == "ooxml":
+            monkeypatch.setattr(document_extractor_module, "PptxPresentation", None)
+        if reader != "rich":
+            monkeypatch.setattr(
+                document_extractor_module,
+                "extract_pptx_rich",
+                lambda data: (_ for _ in ()).throw(ValueError("rich path off")),
+            )
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        rows = [
+            ["Name", "Score", "Grade"],
+            ["Ada", "", "A"],
+            ["Bob", "", ""],
+            ["", "71", "B"],
+            ["", "", ""],
+        ]
+        table = slide.shapes.add_table(5, 3, Inches(1), Inches(1), Inches(6), Inches(2)).table
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row):
+                table.cell(r, c).text = value
+        buf = io.BytesIO()
+        prs.save(buf)
+
+        text = extract_text_from_bytes("deck.pptx", buf.getvalue())
+
+        assert text == "--- Slide 1 ---\nName\tScore\tGrade\nAda\t\tA\nBob\n\t71\tB"
+
     def test_ooxml_fallback_without_python_pptx(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(document_extractor_module, "PptxPresentation", None)
         data = _make_pptx([["Fallback slide", "第二行"]])
@@ -283,6 +445,18 @@ class TestExtractPptx:
         assert "--- Slide 1 ---" in text
         assert "Fallback slide" in text
         assert "第二行" in text
+
+    def test_native_equations_render_as_math(self) -> None:
+        """Regression for #3621: OMML in slides reaches the chat text as math."""
+        text = extract_text_from_bytes("equations.pptx", _pptx_with_native_equations())
+
+        assert text == (
+            "--- Slide 1 ---\n"
+            "Quadratic formula\n"
+            "x=(−b±sqrt(b^2−4ac))/2a\n"
+            "Energy: E=mc^2 holds.\n"
+            "Half\t1/2"
+        )
 
 
 class TestExtractEpub:
@@ -308,6 +482,26 @@ class TestExtractEpub:
 
         assert "Hello world. Nice day." in text
 
+    @pytest.mark.parametrize("trailer", ["", "<p>unclosed"], ids=["xhtml", "html-fallback"])
+    def test_preformatted_code_keeps_indentation_and_spacing(self, trailer: str) -> None:
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "First   example:"
+                    "<pre><code>def greet():\n    <span>return</span> 'hello  world'</code></pre>"
+                    "Next   example:<pre>if ready:<br/>\trun()\n\nfinish()</pre>"
+                    f"End.{trailer}"
+                )
+            }
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert text.startswith(
+            "First example:\ndef greet():\n    return 'hello  world'\n"
+            "Next example:\nif ready:\n\trun()\n\nfinish()\nEnd."
+        )
+
     def test_minified_table_cells_are_not_glued_together(self) -> None:
         # Commercially produced EPUBs often ship whitespace-free XHTML. Without
         # a separator after each cell, "Revenue" / "100" / "Q1" merge into one
@@ -322,6 +516,23 @@ class TestExtractEpub:
         assert "Revenue" in text
         assert "100" in text
         assert "Q1" in text
+
+    @pytest.mark.parametrize("trailer", ["", "<p>unclosed"], ids=["xhtml", "html-fallback"])
+    def test_text_before_a_nested_block_keeps_its_own_line(self, trailer: str) -> None:
+        # A parent item's own text is followed directly by its nested list.
+        # The unclosed tag makes the second case take the tolerant HTML parser.
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "<ul><li>Fruit<ul><li>Apple</li><li>Pear</li></ul></li><li>Bread</li></ul>"
+                    f"{trailer}"
+                )
+            }
+        )
+
+        lines = extract_text_from_bytes("book.epub", data).splitlines()
+
+        assert lines[:4] == ["Fruit", "Apple", "Pear", "Bread"]
 
     def test_scripts_and_styles_are_dropped(self) -> None:
         data = _make_epub(
@@ -392,6 +603,150 @@ class TestExtractEpub:
 
         assert [unit.href for unit in units] == ["OEBPS/a.xhtml"]
 
+    def _absolute_href_book(
+        self,
+        rootfile: str = "OEBPS/content.opf",
+        *,
+        wrapper: str = "",
+        with_ncx: bool = False,
+    ) -> bytes:
+        """Book whose spine, nav, and container all use root-absolute hrefs."""
+        navigation_item = (
+            '<item id="toc" href="/OEBPS/toc.ncx" media-type="application/x-dtbncx+xml"/>'
+            if with_ncx
+            else '<item id="nav" href="/OEBPS/nav.xhtml" media-type="application/xhtml+xml"'
+            ' properties="nav"/>'
+        )
+        spine_attributes = ' toc="toc"' if with_ncx else ""
+        opf = (
+            '<?xml version="1.0"?>'
+            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+            "<manifest>"
+            f"{navigation_item}"
+            '<item id="c1" href="/OEBPS/chap1.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="c2" href="chap2.xhtml" media-type="application/xhtml+xml"/>'
+            "</manifest>"
+            f'<spine{spine_attributes}><itemref idref="c1"/><itemref idref="c2"/></spine>'
+            "</package>"
+        )
+        nav = (
+            '<html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+            '<nav epub:type="toc"><ol>'
+            '<li><a href="/OEBPS/chap1.xhtml">Chapter One</a></li>'
+            '<li><a href="chap2.xhtml">Chapter Two</a></li>'
+            "</ol></nav></body></html>"
+        )
+        ncx = (
+            '<?xml version="1.0"?>'
+            '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
+            '<navPoint id="one"><navLabel><text>Chapter One</text></navLabel>'
+            '<content src="/OEBPS/chap1.xhtml"/></navPoint>'
+            '<navPoint id="two"><navLabel><text>Chapter Two</text></navLabel>'
+            '<content src="chap2.xhtml"/></navPoint>'
+            "</navMap></ncx>"
+        )
+        root = f"{wrapper}/" if wrapper else ""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(f"{root}mimetype", "application/epub+zip")
+            zf.writestr(f"{root}META-INF/container.xml", _CONTAINER_XML.format(opf=rootfile))
+            zf.writestr(f"{root}OEBPS/content.opf", opf)
+            zf.writestr(
+                f"{root}OEBPS/{'toc.ncx' if with_ncx else 'nav.xhtml'}", ncx if with_ncx else nav
+            )
+            zf.writestr(
+                f"{root}OEBPS/chap1.xhtml",
+                '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                "<h1>Chapter One</h1><p>Alpha text.</p></body></html>",
+            )
+            zf.writestr(
+                f"{root}OEBPS/chap2.xhtml",
+                '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                "<h1>Chapter Two</h1><p>Beta text.</p></body></html>",
+            )
+        return buf.getvalue()
+
+    def test_root_absolute_spine_hrefs_keep_their_chapters(self) -> None:
+        data = self._absolute_href_book()
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert text.index("Chapter One") < text.index("Chapter Two")
+        assert "Alpha text." in text
+        assert "Beta text." in text
+
+    def test_root_absolute_nav_hrefs_keep_their_outline_rows(self) -> None:
+        data = self._absolute_href_book()
+
+        _, outline = extract_epub_spine(data, "book.epub")
+
+        assert [(row.title, row.locator) for row in outline] == [
+            ("Chapter One", 1),
+            ("Chapter Two", 2),
+        ]
+
+    def test_wrapped_root_absolute_spine_and_nav_hrefs_keep_their_rows(self) -> None:
+        data = self._absolute_href_book(wrapper="Book")
+
+        units, outline = extract_epub_spine(data, "book.epub")
+
+        assert [unit.href for unit in units] == [
+            "Book/OEBPS/chap1.xhtml",
+            "Book/OEBPS/chap2.xhtml",
+        ]
+        assert [(row.title, row.locator) for row in outline] == [
+            ("Chapter One", 1),
+            ("Chapter Two", 2),
+        ]
+
+    def test_wrapped_root_absolute_ncx_hrefs_keep_their_outline_rows(self) -> None:
+        data = self._absolute_href_book(wrapper="Book", with_ncx=True)
+
+        _, outline = extract_epub_spine(data, "book.epub")
+
+        assert [(row.title, row.locator) for row in outline] == [
+            ("Chapter One", 1),
+            ("Chapter Two", 2),
+        ]
+
+    def test_root_absolute_container_rootfile_still_opens_the_package(self) -> None:
+        # Without the package the reader falls back to archive order; the spine
+        # deliberately lists chapter two first so the order proves the OPF was
+        # found through the absolute rootfile path.
+        opf = (
+            '<?xml version="1.0"?>'
+            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+            "<manifest>"
+            '<item id="c1" href="chap1.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="c2" href="chap2.xhtml" media-type="application/xhtml+xml"/>'
+            "</manifest>"
+            '<spine><itemref idref="c2"/><itemref idref="c1"/></spine>'
+            "</package>"
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip")
+            zf.writestr(
+                "META-INF/container.xml",
+                _CONTAINER_XML.format(opf="/OEBPS/content.opf"),
+            )
+            zf.writestr("OEBPS/content.opf", opf)
+            zf.writestr(
+                "OEBPS/chap1.xhtml",
+                '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                "<h1>Chapter One</h1><p>Alpha text.</p></body></html>",
+            )
+            zf.writestr(
+                "OEBPS/chap2.xhtml",
+                '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                "<h1>Chapter Two</h1><p>Beta text.</p></body></html>",
+            )
+
+        text = extract_text_from_bytes("book.epub", buf.getvalue())
+
+        assert text.index("Chapter Two") < text.index("Chapter One")
+
     def test_archive_normalization_preserves_a_root_level_book(self) -> None:
         data = _make_epub({"a.xhtml": "<p>Readable.</p>"})
 
@@ -423,7 +778,15 @@ class TestExtractEpub:
         assert infos[0].compress_type == zipfile.ZIP_STORED
         assert mimetype == b"application/epub+zip"
 
-    def test_malformed_xhtml_uses_tolerant_html_fallback(self) -> None:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "</head><body><p>Broken &nbsp; chapter</p></body>",
+            "<body><p>Broken &nbsp; chapter</p></body>",
+            "<span>Broken &nbsp; chapter</span>",
+        ],
+    )
+    def test_malformed_xhtml_uses_tolerant_html_fallback(self, body: str) -> None:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("mimetype", "application/epub+zip")
@@ -436,13 +799,19 @@ class TestExtractEpub:
                 '<item id="c1" href="good.xhtml"/></manifest>'
                 '<spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
             )
-            zf.writestr("OEBPS/bad.xhtml", "<html><body><p>Broken &nbsp; chapter</p></body></html>")
+            zf.writestr(
+                "OEBPS/bad.xhtml",
+                "<html><head><title>Book metadata</title><style>p { color: red }</style>"
+                f"{body}</html>",
+            )
             zf.writestr("OEBPS/good.xhtml", "<html><body><p>Readable chapter.</p></body></html>")
 
         text = extract_text_from_bytes("book.epub", buf.getvalue())
 
         assert "Readable chapter." in text
         assert "Broken chapter" in text
+        assert "Book metadata" not in text
+        assert "color: red" not in text
 
     def test_rejects_suspicious_compression_ratio(self) -> None:
         buf = io.BytesIO()
@@ -600,6 +969,160 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10), (10, 20), (10, 40)])
+    def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
+        limits = (200, 200, per_doc, total)
+        first, records = extract_documents_from_records(
+            [{"filename": "a.txt", "base64": base64.b64encode(b"a" * 50).decode()}],
+            limits=limits,
+        )
+        replay, _ = extract_documents_from_records(
+            [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
+            limits=limits,
+        )
+        expected = "41 chars total" if per_doc == 10 and total < 41 else "50 chars total"
+        assert expected in first[0]
+        assert replay == first
+
+    @pytest.mark.parametrize("per_doc,total", [(100, 5), (7, 10), (3, 2), (50, 70)])
+    def test_replay_matches_fresh_limits(self, per_doc, total):
+        data = b"a" * 60 + b"... (truncated, 1234 chars total)"
+        upload = {"filename": "a.txt", "base64": base64.b64encode(data).decode()}
+        _, records = extract_documents_from_records([upload], limits=(200, 200, 100, 100))
+        saved = records[0]
+        limits = (200, 200, per_doc, total)
+        fresh, _ = extract_documents_from_records([upload], limits=limits)
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": "a.txt",
+                    "_replay_text": saved["extracted_text"],
+                    "_replay_limits": saved["extraction_limits"],
+                }
+            ],
+            limits=limits,
+        )
+        assert replay == fresh
+
+    @pytest.mark.parametrize(
+        "sizes,previous,current",
+        [
+            ([50_000], (100_000, 10_020), (10_000, 100_000)),
+            ([12_000, 11_000], (15_000, 22_000), (10_000, 21_000)),
+            ([50_000], (100_000, 10_000), (10_000, 10_010)),
+            ([50_000], (10_000, 30_000), (20_000, 10_000)),
+        ],
+    )
+    def test_replay_renders_new_notice_with_current_turn_budget(self, sizes, previous, current):
+        uploads = [
+            {"filename": "notes.txt", "base64": base64.b64encode(b"a" * size).decode()}
+            for size in sizes
+        ]
+        _, saved = extract_documents_from_records(uploads, limits=(100_000, 100_000, *previous))
+        limits = (100_000, 100_000, *current)
+        fresh, _ = extract_documents_from_records(uploads, limits=limits)
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": item["filename"],
+                    "_replay_text": item["extracted_text"],
+                    "_replay_limits": item["extraction_limits"],
+                }
+                for item in saved
+            ],
+            limits=limits,
+        )
+        assert replay == fresh
+
+    def test_replay_cannot_expand_a_saved_prefix_when_limits_increase(self):
+        upload = {"filename": "a.txt", "base64": base64.b64encode(b"abcdeXYZ").decode()}
+        first, saved = extract_documents_from_records([upload], limits=(100, 100, 10, 5))
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": "a.txt",
+                    "_replay_text": saved[0]["extracted_text"],
+                    "_replay_limits": saved[0]["extraction_limits"],
+                }
+            ],
+            limits=(100, 100, 100, 100),
+        )
+        assert replay == first
+
+    @pytest.mark.parametrize(
+        "preview", ["abcdef", "abcd... (truncated, 6 chars total; turn quota hit)"]
+    )
+    def test_legacy_zip_replay_clips_the_preview_before_the_turn_limit(self, preview):
+        replay, _ = extract_documents_from_records(
+            [{"filename": "notes.zip", "_replay_text": preview}], limits=(100, 100, 3, 5)
+        )
+        assert replay == ["[File: notes.zip]\nabc"]
+
+    def test_legacy_replay_preserves_image_notices_outside_budget(self):
+        notices = (
+            "\n[1 more embedded images in this file not attached (count/size limit)]"
+            "\n[2 embedded images from this file are attached to this message; "
+            "their numbers match the [图片 N] markers in this text]"
+        )
+        saved = "abcde... (truncated, 100 chars total)" + notices
+        replay, _ = extract_documents_from_records(
+            [{"filename": "notes.docx", "_replay_text": saved}], limits=(200, 200, 3, 100)
+        )
+        assert replay == ["[File: notes.docx]\nabc... (truncated, 100 chars total)" + notices]
+
+    def test_replay_obeys_reduced_text_budget(self) -> None:
+        records = [
+            {"filename": "notes.docx", "_replay_text": "First"},
+            {"filename": "notes.md", "_replay_text": "Second"},
+            {"filename": "notes.txt", "_replay_text": "Third"},
+        ]
+        contexts, updated = extract_documents_from_records(records, limits=(200, 200, 5, 8))
+        assert contexts[0] == "[File: notes.docx]\nFirst"
+        assert contexts[1].startswith("[File: notes.md]\nSec... (truncated")
+        assert "quota exceeded" in contexts[2]
+        assert updated[1]["extracted_chars"] == len(updated[1]["extracted_text"])
+        assert not updated[2].get("extracted_text")
+        assert all("_replay_text" not in record for record in updated)
+
+    def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from PIL import Image
+        import pymupdf
+
+        image = io.BytesIO()
+        Image.frombytes("RGB", (100, 100), Random(0).randbytes(30_000)).save(image, format="PNG")
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((40, 60), "Figure on page one")
+            page.insert_image(pymupdf.Rect(40, 90, 140, 190), stream=image.getvalue())
+            pdf_bytes = pdf.tobytes()
+
+        harvest = document_extractor_module.extract_pdf_images
+        calls = []
+
+        def count_harvest(data: bytes):
+            calls.append(len(data))
+            return harvest(data)
+
+        monkeypatch.setattr(document_extractor_module, "extract_pdf_images", count_harvest)
+        texts, records = extract_documents_from_records(
+            [
+                {
+                    "id": "pdf",
+                    "filename": "figure.pdf",
+                    "base64": base64.b64encode(pdf_bytes).decode(),
+                }
+            ]
+        )
+
+        assert calls == [len(pdf_bytes)]
+        assert "Figure on page one" in texts[0]
+        assert "[图片 1:" in texts[0]
+        assert records[0]["id"] == "pdf-e01"
+        assert records[0]["embedded"] is True
+        assert records[1]["id"] == "pdf"
+
     def test_native_word_equations_reach_chat_attachment_text(self) -> None:
         records = [
             {
@@ -657,7 +1180,7 @@ class TestExtractDocumentsFromRecords:
 
     def test_unsupported_record_is_passthrough(self) -> None:
         records = [
-            {"type": "file", "filename": "foo.zip", "base64": "AAAA", "mime_type": "", "url": ""}
+            {"type": "file", "filename": "foo.exe", "base64": "AAAA", "mime_type": "", "url": ""}
         ]
         doc_texts, updated = extract_documents_from_records(records)
         assert doc_texts == []
@@ -766,3 +1289,57 @@ class TestExtractDocumentsFromRecords:
         assert updated[0]["extracted_chars"] <= 10 + len(
             "... (truncated, 40 chars total; turn quota hit)"
         )
+
+
+def _png(seed: int) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (64, 64), Random(seed).randbytes(64 * 64 * 3)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _docx_with_images(count: int) -> bytes:
+    from docx.shared import Inches as DocxInches
+
+    doc = DocxDocument()
+    for index in range(count):
+        doc.add_paragraph(f"Figure {index + 1}")
+        doc.add_picture(io.BytesIO(_png(index)), width=DocxInches(0.5))
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _pptx_with_images(count: int) -> bytes:
+    prs = Presentation()
+    for index in range(count):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(_png(index)), Inches(1), Inches(1))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("filename", "builder"),
+    [("deck.docx", _docx_with_images), ("deck.pptx", _pptx_with_images)],
+)
+def test_embedded_images_over_turn_cap_get_english_notice_and_names(
+    monkeypatch: pytest.MonkeyPatch, filename: str, builder
+) -> None:
+    from deeptutor.utils.document_images import find_markers
+
+    monkeypatch.setattr(document_extractor_module, "MAX_EMBEDDED_IMAGES_PER_TURN", 2)
+    texts, records = extract_documents_from_records(
+        [{"id": "doc", "filename": filename, "base64": base64.b64encode(builder(3)).decode()}]
+    )
+
+    images = [record for record in records if record.get("embedded")]
+    assert [record["filename"] for record in images] == [
+        "deck-image-01.png",
+        "deck-image-02.png",
+    ]
+    assert "[1 more embedded images in this file not attached (count/size limit)]" in texts[0]
+    assert "[2 embedded images from this file are attached to this message;" in texts[0]
+    assert [index for index, _ in find_markers(texts[0])] == [1, 2, 3]

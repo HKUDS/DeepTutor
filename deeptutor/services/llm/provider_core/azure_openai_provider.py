@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 import uuid
 
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from deeptutor.services.llm.openai_http_client import openai_client_kwargs
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
@@ -22,6 +22,9 @@ from deeptutor.services.llm.provider_core.openai_responses import (
     parse_response_output,
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import responses_effort
+from deeptutor.services.provider_registry import is_openai_reasoning_model
 
 _ENDPOINT_SUFFIXES = (
     "/chat/completions",
@@ -119,8 +122,7 @@ class AzureOpenAIProvider(LLMProvider):
     ) -> bool:
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
-        name = deployment_name.lower()
-        return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
+        return not is_openai_reasoning_model(deployment_name)
 
     def _build_body(
         self,
@@ -145,20 +147,31 @@ class AzureOpenAIProvider(LLMProvider):
         }
         if self._supports_temperature(deployment, reasoning_effort):
             body["temperature"] = temperature
-        if reasoning_effort and reasoning_effort.lower() != "none":
-            body["reasoning"] = {"effort": reasoning_effort}
+        effort = responses_effort("azure_openai", deployment, reasoning_effort)
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        if effort or is_openai_reasoning_model(deployment):
+            # Nothing is stored, so a tool round must send the reasoning back.
             body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(tools)
             body["tool_choice"] = convert_tool_choice(tool_choice) or "auto"
         return body
 
-    @staticmethod
-    def _handle_error(exc: Exception) -> LLMResponse:
+    @classmethod
+    def _handle_error(cls, exc: Exception) -> LLMResponse:
+        status_code = (
+            cls._status_code_from_exception(exc) if isinstance(exc, APIStatusError) else None
+        )
+        status = f"HTTP {status_code}: " if status_code is not None else ""
         response = getattr(exc, "response", None)
         body = getattr(exc, "body", None) or getattr(response, "text", None)
         body_text = str(body).strip() if body is not None else ""
-        message = f"Error: {body_text[:500]}" if body_text else f"Error calling Azure OpenAI: {exc}"
+        message = (
+            f"Error: {status}{body_text[:500]}"
+            if body_text
+            else f"Error calling Azure OpenAI: {status}{exc}"
+        )
         return LLMResponse(content=message, finish_reason="error")
 
     async def chat(
@@ -211,7 +224,16 @@ class AzureOpenAIProvider(LLMProvider):
         )
         body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
         body["stream"] = True
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
+
+        native_output_items: list[dict[str, Any]] = []
+        native_citations: list[dict[str, Any]] = []
+
+        def _collect_provider_event(kind: str, payload: dict[str, Any]) -> None:
+            if kind == "output_item":
+                native_output_items.append(payload)
+            elif kind == "citation":
+                native_citations.append(payload)
 
         try:
             stream = await self._client.responses.create(**body)
@@ -238,13 +260,27 @@ class AzureOpenAIProvider(LLMProvider):
                     _timed_stream(),
                     on_content_delta,
                     on_reasoning_delta=on_reasoning_delta,
+                    on_provider_event=_collect_provider_event,
                 )
+                # Match parse_response_output: only reasoning turns need verbatim
+                # message/function items replayed alongside their private state.
+                if not any(item.get("type") == "reasoning" for item in native_output_items):
+                    native_output_items = [
+                        item
+                        for item in native_output_items
+                        if item.get("type") in {"web_search_call", "web_search"}
+                    ]
                 return LLMResponse(
                     content=content or None,
                     tool_calls=tool_calls,
                     finish_reason=finish_reason,
                     usage=usage,
                     reasoning_content=reasoning_content,
+                    provider_specific_fields=(
+                        {"native_output_items": native_output_items, "citations": native_citations}
+                        if native_output_items or native_citations
+                        else {}
+                    ),
                 )
         except asyncio.TimeoutError:
             return LLMResponse(

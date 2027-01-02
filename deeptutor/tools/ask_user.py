@@ -21,10 +21,10 @@ normalised to a single-element list internally.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
-import json_repair
-
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.utils.text_display import decode_escaped_unicode_for_display
 
 MAX_QUESTIONS = 4
@@ -64,6 +64,36 @@ class AskUserQuestion:
     multi_select: bool = False
     allow_free_text: bool = True
     placeholder: str | None = None
+
+    def missing_choices(self) -> bool:
+        """Check only completed cards that explicitly promise selectable items."""
+        if self.multi_select and len(self.options) < 2:
+            return True
+        # Some providers drop the structured flag but retain a count in the
+        # question. Avoid inferring choices from general open-ended questions.
+        match = re.search(
+            r"(?:下面|以下|下列)\s*([二两三四五六2-6])\s*(?:道题|个(?:式子|公式|选项|例子|问题)|项)"
+            r"|which of the following (two|three|four|five|six|[2-6])\b",
+            self.prompt,
+            re.IGNORECASE,
+        )
+        if not match:
+            return False
+        count = (match[1] or match[2]).lower()
+        numbers = {
+            "二": 2,
+            "两": 2,
+            "三": 3,
+            "四": 4,
+            "五": 5,
+            "六": 6,
+            "two": 2,
+            "three": 3,
+            "four": 4,
+            "five": 5,
+            "six": 6,
+        }
+        return len(self.options) < (int(count) if count.isdigit() else numbers[count])
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -179,7 +209,7 @@ def build_ask_user_preview(raw_arguments: str) -> dict[str, Any] | None:
     if not text:
         return None
     try:
-        data = json_repair.loads(text)
+        data = load_tool_arguments(text)
     except Exception:
         return None
     if not isinstance(data, dict):

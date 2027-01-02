@@ -34,14 +34,17 @@ vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
   },
 }));
 
-const session = (replyLanguageOverride: string | null) => ({
+const session = (
+  replyLanguageOverride: string | null,
+  messages: Record<string, unknown>[] = [],
+) => ({
   id: "session-1",
   session_id: "session-1",
   title: "Math",
   status: "completed",
   created_at: 1,
   updated_at: 1,
-  messages: [],
+  messages,
   preferences: {
     language: "zh",
     reply_language_override: replyLanguageOverride,
@@ -49,13 +52,20 @@ const session = (replyLanguageOverride: string | null) => ({
 });
 
 function Harness() {
-  const { state, loadSession, setReplyLanguageOverride, sendMessage } = useChatStateAdapter();
+  const {
+    state,
+    loadSession,
+    setReplyLanguageOverride,
+    sendMessage,
+    regenerateLastMessage,
+  } = useChatStateAdapter();
   return (
     <>
       <button onClick={() => void loadSession("session-1")}>Load</button>
       <button onClick={() => void setReplyLanguageOverride("de").catch(() => undefined)}>Fix German</button>
       <button onClick={() => void setReplyLanguageOverride(null).catch(() => undefined)}>Use account</button>
       <button onClick={() => sendMessage("Explain this")}>Send</button>
+      <button onClick={() => regenerateLastMessage()}>Regenerate</button>
       <output data-testid="session-language">
         {state.sessionId ?? "draft"}:{state.replyLanguageOverride ?? "account"}:{state.language}
       </output>
@@ -64,6 +74,7 @@ function Harness() {
 }
 
 const starts = () => mocks.requests.filter((request) => request.type === "start_turn");
+const regenerates = () => mocks.requests.filter((request) => request.type === "regenerate");
 
 beforeEach(() => {
   localStorage.clear();
@@ -110,5 +121,20 @@ describe("conversation reply language", () => {
     fireEvent.click(screen.getByText("Fix German"));
     await waitFor(() => expect(mocks.updateReplyLanguage).toHaveBeenCalled());
     expect(screen.getByTestId("session-language")).toHaveTextContent("session-1:fr:fr");
+  });
+
+  it("preserves a conversation reply language override on regenerate", async () => {
+    mocks.getSession.mockResolvedValue(
+      session("fr", [
+        { id: "m1", role: "user", content: "Explain this" },
+        { id: "m2", role: "assistant", content: "Réponse" },
+      ]),
+    );
+    render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+    fireEvent.click(screen.getByText("Load"));
+    await waitFor(() => expect(screen.getByTestId("session-language")).toHaveTextContent("session-1:fr:fr"));
+    fireEvent.click(screen.getByText("Regenerate"));
+    expect(regenerates()).toHaveLength(1);
+    expect(regenerates()[0].overrides).toMatchObject({ language: "fr" });
   });
 });

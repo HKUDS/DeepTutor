@@ -33,6 +33,9 @@ import {
   isChoiceQuizQuestion,
   isConceptQuizQuestion,
   isFillInBlankQuizQuestion,
+  isMultipleSelectQuizQuestion,
+  normalizeQuizQuestionType,
+  parseOptionKeys,
   resolveChoiceAnswerKey,
   resolveConceptAnswer,
 } from "@/lib/quiz-question-type";
@@ -41,7 +44,14 @@ import {
   startQuizJudge,
   type QuizJudgeHandle,
 } from "@/lib/quiz-judge";
-import { type QuizQuestion } from "@/lib/quiz-types";
+import { numericEquivalent, sameAnswerText } from "@/lib/numeric-answer";
+import { QUIZ_TYPE_LABEL_KEYS, type QuizQuestion } from "@/lib/quiz-types";
+import {
+  parseQuizVerdict,
+  resolveQuizAssessment,
+  type QuizVerdict,
+} from "@/lib/quiz-verdict";
+import QuizVerdictSummary from "@/components/quiz/QuizVerdictSummary";
 import CategoryMenu from "@/components/space/question-bank/CategoryMenu";
 import {
   addEntryToCategory,
@@ -55,6 +65,7 @@ import {
 import { recordQuizResults } from "@/lib/session-api";
 import { apiUrl } from "@/lib/api";
 import Tooltip from "@/shared/ui/Tooltip";
+import { normalizeLanguage } from "@/i18n/languages";
 
 import { randomUuid } from "@/lib/random-uuid";
 
@@ -104,6 +115,9 @@ type AnswerState = {
   typed: string;
   submitted: boolean;
   images: AnswerImage[];
+  restoredVerdict?: QuizVerdict | null;
+  quizAttemptId?: string;
+  submissionId?: string;
 };
 
 const EMPTY_ANSWER: AnswerState = {
@@ -121,12 +135,21 @@ type JudgmentState = {
   text: string;
   isStreaming: boolean;
   error: string | null;
+  verdict?: QuizVerdict | null;
+};
+
+/** i18n keys for the difficulty badge; unknown values are shown as-is. */
+const DIFFICULTY_LABEL_KEYS: Record<string, string> = {
+  easy: "Easy",
+  medium: "Medium",
+  hard: "Hard",
 };
 
 const EMPTY_JUDGMENT: JudgmentState = {
   text: "",
   isStreaming: false,
   error: null,
+  verdict: null,
 };
 
 type AnswerView = "reference" | "judgment";
@@ -143,6 +166,14 @@ function isMultipleChoice(question: QuizQuestion): boolean {
   );
 }
 
+function isMultipleSelect(question: QuizQuestion): boolean {
+  return (
+    isMultipleSelectQuizQuestion(question.question_type) &&
+    !!question.options &&
+    Object.keys(question.options).length > 0
+  );
+}
+
 /**
  * Auto-gradable question types: choice, concept (T/F), fill_in_blank.
  * Open-ended types (short_answer, written, coding) are excluded — their
@@ -152,6 +183,7 @@ function isMultipleChoice(question: QuizQuestion): boolean {
 function isAutoGradable(question: QuizQuestion): boolean {
   return (
     isMultipleChoice(question) ||
+    isMultipleSelect(question) ||
     isConceptQuizQuestion(question.question_type) ||
     isFillInBlankQuizQuestion(question.question_type)
   );
@@ -161,6 +193,7 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
   // Choice + concept use the ``selected`` field (option key / "true" / "false").
   if (
     isMultipleChoice(question) ||
+    isMultipleSelect(question) ||
     isConceptQuizQuestion(question.question_type)
   ) {
     return answer.selected ?? "";
@@ -169,23 +202,87 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
   return answer.typed.trim();
 }
 
-function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
+function resolveObjectiveChoiceKey(question: QuizQuestion): string {
+  return resolveChoiceAnswerKey(question.correct_answer, question.options);
+}
+
+/** Null means the numeric labels could not be paired. */
+function matchAnswer(question: QuizQuestion, answer: AnswerState): boolean | null {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
   const correct = question.correct_answer.trim();
-  if (isMultipleChoice(question)) {
-    const correctChoiceKey = resolveChoiceAnswerKey(correct, question.options);
+  if (isMultipleSelect(question)) {
+    // Exact set match: A+C and C+A are correct; A alone or A+B+C are not.
+    const expected = parseOptionKeys(correct);
+    const actual = parseOptionKeys(userAnswer);
     return (
-      userAnswer.toUpperCase() === correctChoiceKey ||
-      userAnswer.toUpperCase() === correct.toUpperCase() ||
-      userAnswer.toUpperCase() === correct.charAt(0).toUpperCase()
+      expected.length > 0 &&
+      expected.length === actual.length &&
+      expected.every((key) => actual.includes(key))
     );
+  }
+  if (isMultipleChoice(question)) {
+    return userAnswer.toUpperCase() === resolveObjectiveChoiceKey(question);
   }
   if (isConceptQuizQuestion(question.question_type)) {
     const correctTF = resolveConceptAnswer(correct);
     return userAnswer.toLowerCase() === correctTF;
   }
-  return userAnswer.toLowerCase() === correct.toLowerCase();
+  // Numeric keys also accept other notations ("1.250,50" for "1250.50").
+  if (sameAnswerText(userAnswer, correct)) return true;
+  const numeric = numericEquivalent(userAnswer, correct);
+  return numeric.unresolvedLabels ? null : numeric.correct;
+}
+
+/**
+ * Choice / true-false items graded by exact match. A key that names no
+ * option or no truth value ("Richtig, weil …", or no key at all) leaves the
+ * item to the AI judge instead.
+ */
+function hasObjectiveKey(question: QuizQuestion): boolean {
+  const key = question.correct_answer.trim();
+  if (!key) return false;
+  if (isMultipleSelect(question)) {
+    const keys = parseOptionKeys(key);
+    return (
+      keys.length >= 2 &&
+      keys.every((k) => k in (question.options ?? {}))
+    );
+  }
+  if (isMultipleChoice(question)) {
+    return resolveObjectiveChoiceKey(question) !== "";
+  }
+  if (isConceptQuizQuestion(question.question_type)) {
+    return resolveConceptAnswer(key) !== "";
+  }
+  return false;
+}
+
+/** Exact matching first; the AI verdict only grades what it cannot. */
+function getAssessment(
+  question: QuizQuestion,
+  answer: AnswerState,
+  verdict: QuizVerdict | null | undefined,
+) {
+  const objective = hasObjectiveKey(question);
+  if ((isMultipleChoice(question) || isMultipleSelect(question)) && !objective && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
+  const match = matchAnswer(question, answer);
+  if (isFillInBlankQuizQuestion(question.question_type) && match === null && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
+  return resolveQuizAssessment({
+    exactCorrect: match === true,
+    objective,
+    hasImages: answer.images.length > 0,
+    verdict,
+  });
+}
+
+function assessmentCorrectness(assessment: ReturnType<typeof getAssessment>): boolean | null {
+  if (assessment.result === "ungraded" || assessment.result === "partial") return null;
+  return assessment.is_correct;
 }
 
 export default function QuizViewer({
@@ -202,9 +299,14 @@ export default function QuizViewer({
   const followupThreads = useAllFollowupThreads();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, AnswerState>>({});
+  const editedAnswersRef = useRef(new Set<number>());
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
+  const pendingSubmissions = useRef(new Map<
+    string,
+    { id: string; saved: Promise<{ entryId: number; attemptId: string } | undefined> }
+  >());
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   // Captured from the notebook entry on lookup so QuizFollowupTabBody
   // can hydrate prior chat history when the follow-up tab opens.
@@ -245,11 +347,13 @@ export default function QuizViewer({
   );
 
   const updateAnswer = useCallback(
-    (patch: Partial<AnswerState>) =>
+    (patch: Partial<AnswerState>) => {
+      editedAnswersRef.current.add(idx);
       setAnswers((prev) => ({
         ...prev,
         [idx]: { ...(prev[idx] ?? EMPTY_ANSWER), ...patch },
-      })),
+      }));
+    },
     [idx],
   );
 
@@ -282,51 +386,54 @@ export default function QuizViewer({
               previewUrl: null,
             }),
           );
-          if (
-            questionIndex !== undefined &&
-            (entry.user_answer || persistedImages.length > 0)
-          ) {
+          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
+          if (questionIndex !== undefined &&
+              !editedAnswersRef.current.has(questionIndex) &&
+              (entry.user_answer || persistedImages.length > 0)) {
+            const restoredAnswer: AnswerState = {
+              ...EMPTY_ANSWER,
+              selected: entry.user_answer || null,
+              typed: entry.user_answer || "",
+              images: persistedImages,
+              restoredVerdict: storedVerdict,
+              quizAttemptId: entry.quiz_attempt_id ?? undefined,
+              submitted: true,
+            };
             setAnswers((prev) => {
               if (prev[questionIndex]?.submitted) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  ...EMPTY_ANSWER,
-                  selected: entry.user_answer || null,
-                  typed: entry.user_answer || "",
-                  images: persistedImages,
-                  submitted: true,
-                },
-              };
+              return { ...prev, [questionIndex]: restoredAnswer };
             });
-          }
-          // Rehydrate the AI judgment so the learner can keep reading
-          // it across page refreshes. We only overwrite when local state
-          // is still empty so an in-flight judge run isn't clobbered.
-          if (
-            questionIndex !== undefined &&
-            entry.ai_judgment &&
-            entry.ai_judgment.length > 0
-          ) {
-            setJudgments((prev) => {
-              const current = prev[questionIndex];
-              if (current?.text || current?.isStreaming) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  text: entry.ai_judgment ?? "",
-                  isStreaming: false,
-                  error: null,
-                },
-              };
-            });
+            // Older upserts could clear the verdict but retain another
+            // attempt's prose. It cannot be attributed on a neutral binding.
+            const question = questions[questionIndex];
+            const legacyUnbound =
+              !storedVerdict &&
+              entry.result === "ungraded" &&
+              question &&
+              isFillInBlankQuizQuestion(question.question_type) &&
+              matchAnswer(question, restoredAnswer) === null;
+            if (!legacyUnbound && (entry.ai_judgment || storedVerdict)) {
+              setJudgments((prev) => {
+                const current = prev[questionIndex];
+                if (current?.text || current?.isStreaming) return prev;
+                return {
+                  ...prev,
+                  [questionIndex]: {
+                    text: entry.ai_judgment ?? "",
+                    isStreaming: false,
+                    error: null,
+                    verdict: storedVerdict,
+                  },
+                };
+              });
+            }
           }
         }
       } catch {
         /* entry may not exist yet */
       }
     },
-    [turnId],
+    [questions, turnId],
   );
 
   useEffect(() => {
@@ -400,6 +507,7 @@ export default function QuizViewer({
   );
 
   const isChoice = q ? isMultipleChoice(q) : false;
+  const isMultiSelect = q ? isMultipleSelect(q) : false;
   const isConcept = q ? isConceptQuizQuestion(q.question_type) : false;
   const isFillBlank = q ? isFillInBlankQuizQuestion(q.question_type) : false;
   const isGradable = q ? isAutoGradable(q) : false;
@@ -409,14 +517,25 @@ export default function QuizViewer({
   const canAttachImage = isFillBlank || !isGradable;
   const currentUserAnswer = q ? getUserAnswer(q, ans) : "";
   const canShowCorrectness = isGradable && currentUserAnswer.length > 0;
+  const currentJudgment = judgments[idx];
 
   const isCorrect = useMemo(() => {
     // An image-only fill-in-the-blank answer needs the multimodal AI judge;
     // exact string matching would otherwise label it incorrectly as wrong.
     if (!q || !ans.submitted || !canShowCorrectness) return null;
-    return isAnswerCorrect(q, ans);
-  }, [ans, canShowCorrectness, q]);
+    return assessmentCorrectness(getAssessment(q, ans, judgments[idx]?.verdict));
+  }, [ans, canShowCorrectness, idx, judgments, q]);
 
+  // A final AI verdict on an answer exact matching could not accept replaces
+  // the exact-match badge (the verdict summary shows the judged result).
+  const judgedResult = q
+    ? getAssessment(q, ans, judgments[idx]?.verdict).result
+    : undefined;
+
+  // Reported once per set of answers, using the submit-time grade or restored
+  // verdict: each post
+  // adds a ``[Quiz Performance]`` chat message, so a verdict that arrives
+  // later is stored through the entry PATCH only (the server keeps it).
   const submittedResults = useMemo(
     () =>
       questions.flatMap((question, questionIdx) => {
@@ -432,7 +551,7 @@ export default function QuizViewer({
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
-            is_correct: isAnswerCorrect(question, answer),
+            ...getAssessment(question, answer, answer.restoredVerdict),
           },
         ];
       }),
@@ -498,7 +617,8 @@ export default function QuizViewer({
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
           user_answer_images: imagePayload,
-          is_correct: isAnswerCorrect(question, answer),
+          start_quiz_attempt: true,
+          ...getAssessment(question, answer, null),
         });
         setEntryIds((prev) => ({ ...prev, [key]: entry.id }));
         setBookmarked((prev) => ({ ...prev, [key]: entry.bookmarked }));
@@ -510,7 +630,7 @@ export default function QuizViewer({
         if (persisted.length > 0) {
           setAnswers((prev) => {
             const current = prev[questionIndex];
-            if (!current) return prev;
+            if (!current || current.submissionId !== answer.submissionId) return prev;
             const byId = new Map(persisted.map((image) => [image.id, image]));
             const nextImages = current.images.map((image) => {
               const match = byId.get(image.id);
@@ -528,6 +648,9 @@ export default function QuizViewer({
             };
           });
         }
+        if (entry.quiz_attempt_id) {
+          return { entryId: entry.id, attemptId: entry.quiz_attempt_id };
+        }
       } catch {
         /* best-effort */
       }
@@ -537,15 +660,24 @@ export default function QuizViewer({
 
   const handleSubmit = () => {
     if (ans.submitted || !q) return;
-    const newAnswer = { ...(answers[idx] ?? EMPTY_ANSWER), submitted: true };
-    updateAnswer({ submitted: true });
-    void upsertSingleQuestion(q, newAnswer, idx);
+    const key = getQuestionKey(q, idx);
+    const id = randomUuid();
+    const newAnswer = { ...ans, submitted: true, submissionId: id };
+    updateAnswer(newAnswer);
+    // Keep explicit submissions in order even when an earlier image upload
+    // is still pending. A judge captures this particular save, not the latest ID.
+    const previous = pendingSubmissions.current.get(key)?.saved ?? Promise.resolve();
+    const saved = previous.then(() => upsertSingleQuestion(q, newAnswer, idx));
+    pendingSubmissions.current.set(key, { id, saved });
   };
 
   const handleReset = () => {
     // Reset typed/selected state but keep an attached image so the learner
     // doesn't have to re-upload it when retrying.
-    updateAnswer({ selected: null, typed: "", submitted: false });
+    updateAnswer({
+      selected: null, typed: "", submitted: false, restoredVerdict: null,
+      quizAttemptId: undefined, submissionId: undefined,
+    });
     setJudgments((prev) => {
       const next = { ...prev };
       delete next[idx];
@@ -626,6 +758,11 @@ export default function QuizViewer({
     const answer = answers[idx] ?? EMPTY_ANSWER;
     const userAnswer = getUserAnswer(q, answer);
     if (!userAnswer && answer.images.length === 0) return;
+    const key = getQuestionKey(q, idx);
+    const submission = pendingSubmissions.current.get(key);
+    const entry = answer.submissionId
+      ? (submission?.id === answer.submissionId ? submission.saved : Promise.resolve(undefined))
+      : Promise.resolve({ entryId: entryIds[key], attemptId: answer.quizAttemptId });
 
     // Cancel any in-flight judge for this question before starting a new run.
     const existing = judgeHandlesRef.current.get(idx);
@@ -636,14 +773,15 @@ export default function QuizViewer({
 
     setJudgments((prev) => ({
       ...prev,
-      [idx]: { text: "", isStreaming: true, error: null },
+      [idx]: { text: "", isStreaming: true, error: null, verdict: null },
     }));
+    let verdict: QuizVerdict | null = null;
     setAnswerViews((prev) => ({ ...prev, [idx]: "judgment" }));
 
     // Pass the UI language through; the backend falls back to English for
     // any language it has no judge prompt for. Collapsing to "en" here
     // meant a Ukrainian quiz was always graded in English.
-    const judgeLanguage = language;
+    const judgeLanguage = normalizeLanguage(language);
 
     const handle = startQuizJudge(
       {
@@ -671,6 +809,13 @@ export default function QuizViewer({
             };
           });
         },
+        onVerdict: (next) => {
+          verdict = next;
+          setJudgments((prev) => ({
+            ...prev,
+            [idx]: { ...(prev[idx] ?? EMPTY_JUDGMENT), verdict: next },
+          }));
+        },
         onDone: (finalText) => {
           setJudgments((prev) => {
             const current = prev[idx] ?? EMPTY_JUDGMENT;
@@ -687,12 +832,34 @@ export default function QuizViewer({
           // Persist the AI judgment text on the notebook entry so it
           // survives a page refresh. Best-effort — a failed write just
           // means the next reload won't have the judgment cached.
-          const key = q ? getQuestionKey(q, idx) : "";
-          const eId = key ? entryIds[key] : undefined;
-          if (eId && finalText.trim().length > 0) {
-            void updateNotebookEntry(eId, { ai_judgment: finalText }).catch(
-              () => {},
+          if (finalText.trim().length > 0 || verdict) {
+            const assessment = q ? getAssessment(q, answer, verdict) : null;
+            // Preserve completed prose from a text-only judge response without
+            // treating it as a grade or confusing it with legacy orphaned text.
+            const storedVerdict: QuizVerdict | null = verdict ?? (
+              q && isFillInBlankQuizQuestion(q.question_type) && matchAnswer(q, answer) === null
+                ? {
+                    result: "ungraded", is_correct: null, final: false,
+                    confidence: 0, steps: [], reason: "missing_verdict",
+                  }
+                : null
             );
+            void entry.then((target) => {
+              if (target?.entryId === undefined) return;
+              return updateNotebookEntry(target.entryId, {
+                ...(target.attemptId ? { quiz_attempt_id: target.attemptId } : {}),
+                ai_judgment: finalText,
+                ...(storedVerdict ? { ai_verdict: storedVerdict } : {}),
+                ...(verdict?.final && assessment
+                  ? {
+                      is_correct: assessment.is_correct,
+                      result:
+                        assessment.result ??
+                        (assessment.is_correct ? "correct" : "incorrect"),
+                    }
+                  : {}),
+              });
+            }).catch(() => {});
           }
         },
         onError: (message) => {
@@ -741,7 +908,9 @@ export default function QuizViewer({
       questionKey: key,
       question: q,
       userAnswer: getUserAnswer(q, answer),
-      isCorrect: isAutoGradable(q) ? isAnswerCorrect(q, answer) : null,
+      isCorrect: answer.submitted && (isAutoGradable(q) || judgment.verdict?.final)
+        ? assessmentCorrectness(getAssessment(q, answer, judgment.verdict))
+        : null,
       answerImages: answer.images.map((image) => ({
         id: image.id,
         base64: image.base64,
@@ -818,12 +987,10 @@ export default function QuizViewer({
             const autoGradable = isAutoGradable(question);
             const hasAutoGradableAnswer =
               !!answer && getUserAnswer(question, answer).length > 0;
-            const correctness: "correct" | "incorrect" | null =
-              done && answer && autoGradable && hasAutoGradableAnswer
-                ? isAnswerCorrect(question, answer)
-                  ? "correct"
-                  : "incorrect"
-                : null;
+            const assessed = done && answer && autoGradable && hasAutoGradableAnswer
+              ? assessmentCorrectness(getAssessment(question, answer, judgments[questionIndex]?.verdict))
+              : null;
+            const correctness = assessed === null ? null : assessed ? "correct" : "incorrect";
             const baseChip =
               "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold transition-all";
             const chipClass = isCurrent
@@ -903,22 +1070,34 @@ export default function QuizViewer({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {q.difficulty}
+                {t(DIFFICULTY_LABEL_KEYS[q.difficulty] ?? q.difficulty)}
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-              {q.question_type}
+              {t(
+                QUIZ_TYPE_LABEL_KEYS[
+                  normalizeQuizQuestionType(q.question_type)
+                ],
+              )}
             </span>
           </div>
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
+              <Tooltip
+                label={
+                  currentBookmarked ? t("Unmark question") : t("Mark question")
+                }
+              >
                 <button
                   type="button"
                   onClick={handleToggleBookmark}
                   disabled={!currentEntryId}
-                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
+                  aria-label={
+                    currentBookmarked
+                      ? t("Unmark question")
+                      : t("Mark question")
+                  }
                   className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
                     currentBookmarked
                       ? "scale-110 text-amber-500 dark:text-amber-400"
@@ -972,15 +1151,33 @@ export default function QuizViewer({
           />
         </div>
 
-        {isChoice ? (
+        {isChoice || isMultiSelect ? (
           <div className="space-y-1.5">
+            {isMultiSelect && (
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]/70">
+                {t("Select all that apply.")}
+              </div>
+            )}
             {Object.entries(q.options!).map(([key, text]) => {
-              const isSelected = ans.selected === key;
-              const correctKey = q.correct_answer
-                .trim()
-                .charAt(0)
-                .toUpperCase();
-              const isCorrectOption = key.toUpperCase() === correctKey;
+              const selectedKeys = parseOptionKeys(ans.selected ?? "");
+              const isSelected = isMultiSelect
+                ? selectedKeys.includes(key.toUpperCase())
+                : ans.selected === key;
+              const correctKey = resolveObjectiveChoiceKey(q);
+              // Multiple-select has no single correctKey; feedback styling
+              // keys off the validated answer set instead, so a wrong pick
+              // (B against A,C) paints red while an unselected option (D)
+              // stays neutral. An unvalidated set paints nothing wrong.
+              const correctKeys = isMultiSelect
+                ? parseOptionKeys(q.correct_answer)
+                : [];
+              const hasValidatedAnswer = isMultiSelect
+                ? correctKeys.length >= 2 &&
+                  correctKeys.every((k) => k in (q.options ?? {}))
+                : !!correctKey;
+              const isCorrectOption = isMultiSelect
+                ? correctKeys.includes(key.toUpperCase())
+                : key.toUpperCase() === correctKey;
               const showFeedback = ans.submitted;
 
               let optionClass =
@@ -992,7 +1189,7 @@ export default function QuizViewer({
               } else if (showFeedback && isCorrectOption) {
                 optionClass =
                   "border-green-500 bg-green-50 text-green-800 dark:bg-green-950/20 dark:text-green-300 dark:border-green-700";
-              } else if (showFeedback && isSelected && !isCorrectOption) {
+              } else if (showFeedback && hasValidatedAnswer && isSelected && !isCorrectOption) {
                 optionClass =
                   "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-300 dark:border-red-700";
               }
@@ -1000,8 +1197,21 @@ export default function QuizViewer({
               return (
                 <button
                   key={key}
+                  aria-pressed={isMultiSelect ? isSelected : undefined}
                   disabled={ans.submitted}
-                  onClick={() => updateAnswer({ selected: key })}
+                  onClick={() =>
+                    updateAnswer({
+                      selected: isMultiSelect
+                        ? parseOptionKeys(
+                            isSelected
+                              ? selectedKeys.filter(
+                                  (k) => k !== key.toUpperCase(),
+                                )
+                              : [...selectedKeys, key.toUpperCase()],
+                          ).join(",") || null
+                        : key,
+                    })
+                  }
                   className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-all ${optionClass}`}
                 >
                   <span
@@ -1010,7 +1220,7 @@ export default function QuizViewer({
                         ? "border-[var(--primary)] bg-[var(--primary)] text-white"
                         : showFeedback && isCorrectOption
                           ? "border-green-500 bg-green-500 text-white"
-                          : showFeedback && isSelected && !isCorrectOption
+                          : showFeedback && hasValidatedAnswer && isSelected && !isCorrectOption
                             ? "border-red-400 bg-red-400 text-white"
                             : "border-[var(--border)] text-[var(--muted-foreground)]"
                     }`}
@@ -1021,7 +1231,9 @@ export default function QuizViewer({
                       key
                     )}
                   </span>
-                  <div className="min-w-0 leading-relaxed">
+                  {/* Wrap prose and long code tokens; keep unbreakable math
+                      reachable without overflowing the choice row. */}
+                  <div className="min-w-0 overflow-x-auto overscroll-x-contain [overflow-wrap:anywhere] leading-relaxed">
                     <MarkdownRenderer
                       content={text}
                       variant="compact"
@@ -1195,12 +1407,28 @@ export default function QuizViewer({
           </div>
         )}
 
+        {ans.submitted &&
+          isFillBlank &&
+          judgedResult === "ungraded" &&
+          (currentJudgment?.isStreaming ||
+            (!currentJudgment?.text && !currentJudgment?.error && !currentJudgment?.verdict)) &&
+          matchAnswer(q, ans) === null && (
+            <div role="status" className="mt-3 rounded-lg bg-[var(--muted)] px-3 py-2 text-[12px]">
+              <p className="font-semibold">{t("Not Graded")}</p>
+              <p className="text-[var(--muted-foreground)]">
+                {currentJudgment?.isStreaming
+                  ? t("Judging...")
+                  : t("Review your answer and retry, or use AI Judge.")}
+              </p>
+            </div>
+          )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {!ans.submitted ? (
             <button
               onClick={handleSubmit}
               disabled={(() => {
-                if (isChoice || isConcept) return !ans.selected;
+                if (isChoice || isMultiSelect || isConcept)
+                  return !ans.selected;
                 // For free-text / fill-blank, accept either a typed answer or
                 // an image when this question type supports image answers.
                 if (ans.typed.trim()) return false;
@@ -1214,7 +1442,7 @@ export default function QuizViewer({
             </button>
           ) : (
             <>
-              {isGradable && isCorrect !== null && (
+              {isGradable && isCorrect !== null && !judgedResult && (
                 <span
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                     isCorrect
@@ -1269,7 +1497,7 @@ export default function QuizViewer({
             const view: AnswerView =
               answerViews[idx] ?? (hasJudgment ? "judgment" : "reference");
             const showReferenceAnswer =
-              !isChoice && !isConcept && !!q.correct_answer;
+              !isChoice && !isMultiSelect && !isConcept && !!q.correct_answer;
             const showAnyReference = showReferenceAnswer || !!q.explanation;
             if (!showAnyReference && !hasJudgment) return null;
 
@@ -1354,6 +1582,13 @@ export default function QuizViewer({
                         />
                       )}
                     </div>
+                    {judgment.verdict && !judgment.isStreaming && (
+                      <QuizVerdictSummary
+                        verdict={judgment.verdict}
+                        // Exact matching decided: no contradicting badge.
+                        showResult={judgedResult !== undefined}
+                      />
+                    )}
                     {judgment.error ? (
                       <div className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[12px] text-red-700 dark:border-red-950/50 dark:bg-red-950/20 dark:text-red-300">
                         {judgment.error}

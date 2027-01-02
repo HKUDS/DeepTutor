@@ -6,10 +6,12 @@ one collector; different turns/users get different ContextVar bindings.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
 import time
-from typing import Any
+from typing import Any, Literal
 import uuid
 
 from .usage_estimation import estimate_prompt_tokens
@@ -71,11 +73,28 @@ current_usage: ContextVar[TurnUsage | None] = ContextVar("llm_turn_usage", defau
 measurement_active: ContextVar[bool] = ContextVar("llm_measurement_active", default=False)
 
 
+MasteryStage = Literal["loop", "preparation", "question_check", "grading", "summary"]
+_stage: ContextVar[MasteryStage | None] = ContextVar("mastery_stage", default=None)
+
+
+@contextmanager
+def mastery_stage(stage: MasteryStage) -> Iterator[None]:
+    """Attribute nested model calls without mutating a shared turn collector."""
+    token = _stage.set(stage)
+    try:
+        yield
+    finally:
+        _stage.reset(token)
+
+
 class CallMeasurement:
     def __init__(self, *, model: str = "", provider: str = "", messages: Any = None):
         self.enabled = not measurement_active.get()
         self.collector = current_usage.get() if self.enabled else None
         self.call_id = uuid.uuid4().hex
+        self.stage = _stage.get()
+        if self.stage is None and self.collector and self.collector.source == "mastery_path":
+            self.stage = "loop"
         self.started_at = time.time()
         self.ledger = None
         if self.enabled:
@@ -93,6 +112,9 @@ class CallMeasurement:
         # Estimate only when the API does not report usage; never persist message text.
         self.estimated_prompt_tokens = estimate_prompt_tokens(messages) if self.enabled else 0
         self.usage: Any = None
+        # Last ``finish_reason`` a streamed choice reported. Once it is set the
+        # model has finished; only an optional usage trailer and EOF remain.
+        self.finish_reason: str | None = None
         self.finished = False
 
     def delta(self, value: Any) -> None:
@@ -108,6 +130,8 @@ class CallMeasurement:
         if usage := usage_breakdown(getattr(chunk, "usage", None)):
             self.usage = usage
         for choice in getattr(chunk, "choices", []) or []:
+            if reason := getattr(choice, "finish_reason", None):
+                self.finish_reason = str(reason)
             delta = getattr(choice, "delta", None)
             if delta is not None:
                 self.delta(getattr(delta, "content", None))
@@ -116,6 +140,17 @@ class CallMeasurement:
                 )
                 for tool in getattr(delta, "tool_calls", []) or []:
                     self.delta(getattr(getattr(tool, "function", None), "arguments", None))
+
+    def stopped_status(self) -> str:
+        """Status for a stream the caller stops reading before EOF.
+
+        Consumers may close right after the terminal choice and its usage
+        trailer instead of waiting for EOF. That call still succeeded; only a
+        stop before any ``finish_reason`` is a real interruption.
+        """
+        if self.finish_reason is None:
+            return "interrupted"
+        return "failed" if self.finish_reason == "error" else "completed"
 
     def finish(self, response: Any = None, *, status: str = "completed") -> None:
         if self.finished or not self.enabled:
@@ -126,13 +161,15 @@ class CallMeasurement:
         counts = usage_breakdown(self.usage)
         estimated = not bool(counts)
         if estimated:
-            response_text = getattr(response, "content", "") or ""
-            if not response_text:
-                for choice in getattr(response, "choices", []) or []:
-                    message = getattr(choice, "message", None)
-                    response_text += str(getattr(message, "content", "") or "")
-                    response_text += str(getattr(message, "reasoning_content", "") or "")
-            output = self.output_chars or len(response_text)
+            output = self.output_chars
+            if not output and status == "completed":
+                response_text = getattr(response, "content", "") or ""
+                if not response_text:
+                    for choice in getattr(response, "choices", []) or []:
+                        message = getattr(choice, "message", None)
+                        response_text += str(getattr(message, "content", "") or "")
+                        response_text += str(getattr(message, "reasoning_content", "") or "")
+                output = len(response_text)
             counts = {
                 "prompt_tokens": self.estimated_prompt_tokens,
                 "completion_tokens": int(output / 3.5),
@@ -162,6 +199,12 @@ class CallMeasurement:
                 else None
             ),
         }
+        if self.stage is not None:
+            record["mastery_stage"] = self.stage
+            cached = counts.get("cache_read_input_tokens")
+            record["cache_miss_input_tokens"] = (
+                counts["prompt_tokens"] - cached if cached is not None else None
+            )
         if self.collector is not None:
             self.collector.calls.append(record)
         if self.ledger is not None:
@@ -234,13 +277,13 @@ class MeasuredStream:
             self.meter.finish()
             raise
         except BaseException:
-            self.meter.finish(status="interrupted")
+            self.meter.finish(status=self.meter.stopped_status())
             raise
         finally:
             measurement_active.reset(token)
 
     async def close(self) -> None:
-        self.meter.finish(status="interrupted")
+        self.meter.finish(status=self.meter.stopped_status())
         close = getattr(self.stream, "close", None) or getattr(self.stream, "aclose", None)
         if close:
             await close()

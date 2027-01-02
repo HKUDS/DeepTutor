@@ -1,7 +1,9 @@
 "use client";
 
+import { useSettingsAccess } from "@/features/settings/navigation/SettingsAccessProvider";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
@@ -9,6 +11,7 @@ import {
   CircleAlert,
   Download,
   Github,
+  MessageSquare,
   RefreshCw,
   RotateCw,
   ShieldCheck,
@@ -16,7 +19,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { normalizeLanguage } from "@/i18n/languages";
 import { formatDate } from "@/lib/datetime";
+import { NEW_ISSUE_URL } from "@/lib/feedback-api";
 
+import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Toggle } from "@/components/settings/Toggle";
 import {
   SettingRow,
@@ -49,6 +54,7 @@ const INSTALLATION_LABELS: Record<InstallMode, string> = {
   pypi: "PyPI package",
   source: "Source checkout",
   docker: "Docker container",
+  desktop: "Desktop app",
   unknown: "Unknown installation",
 };
 
@@ -69,6 +75,8 @@ export default function AboutSettingsPage() {
   const [checks, setChecks] = useStagedSettings("update-checks", liveChecks, setLiveChecks);
   const [requesting, setRequesting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const { showLearnerOnly: isLearner } = useSettingsAccess();
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -364,7 +372,16 @@ export default function AboutSettingsPage() {
           </div>
         )}
 
-        {status && !status.installation.automatic_update && (
+        {installMode === "desktop" && (
+          <ResourceRow
+            title={t("Download desktop app")}
+            description="GitHub Releases"
+            href="https://github.com/HKUDS/DeepTutor/releases/latest"
+            icon={<ArrowUpRight className="h-4 w-4" />}
+          />
+        )}
+
+        {status && installMode !== "desktop" && !status.installation.automatic_update && (
           <div className="border-t border-[var(--border)]/50 py-4">
             <div className="mb-2 flex items-center gap-2 text-[12.5px] font-medium text-[var(--foreground)]">
               <ShieldCheck className="h-4 w-4 text-[var(--muted-foreground)]" />
@@ -418,6 +435,41 @@ export default function AboutSettingsPage() {
           href="https://docs.deeptutor.info"
           icon={<ArrowUpRight className="h-4 w-4" />}
         />
+        <ResourceRow
+          title={t("profileMenu.feedback")}
+          description={t("feedback.aboutHint")}
+          href={isLearner ? NEW_ISSUE_URL : undefined}
+          onClick={() => setReporting(true)}
+          icon={<MessageSquare className="h-4 w-4" />}
+        />
+      </SettingSection>
+      {reporting && <FeedbackDialog close={() => setReporting(false)} />}
+
+      <SettingSection title={t("Technology partner")}>
+        <p className="mb-3 pt-3.5 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+          {t("Thanks to SiliconFlow for supporting DeepTutor with model inference services.")}
+        </p>
+        <a
+          href="https://www.siliconflow.cn/"
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-block max-w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          <Image
+            src="/partners/powered-by-siliconflow.svg"
+            alt={t("Powered by SiliconFlow")}
+            width={199}
+            height={53}
+            className="h-auto max-w-full dark:hidden"
+          />
+          <Image
+            src="/partners/powered-by-siliconflow-dark.svg"
+            alt={t("Powered by SiliconFlow")}
+            width={199}
+            height={53}
+            className="hidden h-auto max-w-full dark:block"
+          />
+        </a>
       </SettingSection>
 
       <ConfirmDialog
@@ -450,20 +502,19 @@ function ResourceRow({
   title,
   description,
   href,
+  onClick,
   icon,
 }: {
   title: string;
   description: string;
-  href: string;
+  href?: string;
+  onClick?: () => void;
   icon: React.ReactNode;
 }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="group flex items-center justify-between gap-5 border-t border-[var(--border)]/50 py-3.5 first:border-t-0"
-    >
+  const className =
+    "group flex w-full items-center justify-between gap-5 border-t border-[var(--border)]/50 py-3.5 text-left first:border-t-0";
+  const content = (
+    <>
       <div>
         <div className="text-[13.5px] font-medium text-[var(--foreground)]">
           {title}
@@ -475,6 +526,15 @@ function ResourceRow({
       <span className="text-[var(--muted-foreground)] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--foreground)]">
         {icon}
       </span>
+    </>
+  );
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer noopener" className={className}>
+      {content}
     </a>
+  ) : (
+    <button type="button" onClick={onClick} className={className}>
+      {content}
+    </button>
   );
 }

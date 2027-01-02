@@ -4,16 +4,14 @@ name: Desktop Notarization Diagnostics
 # publishing. Only DeepTutor submissions are included in the saved reports.
 on:
   workflow_dispatch:
-  push:
-    branches: [dev]
-    paths:
-      - .github/workflows/desktop-notarization-diagnostics.yml
 
 permissions:
   contents: read
 
 jobs:
   inspect:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment: desktop-release
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -64,7 +62,7 @@ jobs:
 
       - name: Save Apple reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: desktop-notarization-reports
           path: ${{ runner.temp }}/notarization-reports/*.json

@@ -360,6 +360,58 @@ def test_loader_falls_back_to_installed_liteparse_for_scanned_pdf(
     assert [document.text for document in documents] == ["Recovered scanned text"]
 
 
+@pytest.mark.parametrize("case", ["scan", "unavailable", "mixed"])
+def test_text_only_pdf_markers_do_not_prevent_ocr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: str
+) -> None:
+    pytest.importorskip("llama_index.core")
+    pymupdf = pytest.importorskip("pymupdf")
+    from deeptutor.services.parsing.types import ParsedDocument, ParserError
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import LlamaIndexDocumentLoader
+    from deeptutor.utils.document_extractor import extract_text_from_path
+
+    path = tmp_path / "raw" / "scan.pdf"
+    path.parent.mkdir()
+    with pymupdf.open() as source, pymupdf.open() as pdf:
+        original = source.new_page(width=250, height=200)
+        original.insert_text((24, 48), "Scanned text")
+        page = pdf.new_page(width=250, height=200)
+        page.insert_image(page.rect, pixmap=original.get_pixmap())
+        if case == "mixed":
+            pdf.new_page().insert_text((24, 48), "Native text")
+        pdf.save(path)
+
+    # The built-in extractor emits page headers even without a text layer.
+    markdown = extract_text_from_path(path)
+    assert markdown.strip() and "Scanned text" not in markdown
+    fallback = ParsedDocument(
+        engine="liteparse",
+        markdown="Scanned text",
+        blocks=[{"type": "text", "text": "Scanned text", "page_idx": 0}],
+    )
+    calls = _install_sequential_parse_service(
+        monkeypatch,
+        [
+            ParsedDocument(markdown=markdown, engine="text_only"),
+            ParserError("LiteParse not installed") if case == "unavailable" else fallback,
+        ],
+    )
+    documents = asyncio.run(LlamaIndexDocumentLoader().load([str(path)], kb_dir=tmp_path))
+
+    if case == "mixed":
+        assert calls == [("scan.pdf", None)]
+        assert documents[1].text == "Native text"
+        return
+    assert calls == [("scan.pdf", None), ("scan.pdf", "liteparse")]
+    if case == "unavailable":
+        assert documents == []
+        assert "Install LiteParse" in caplog.text
+    else:
+        assert [doc.text for doc in documents] == ["Scanned text"]
+        assert documents[0].metadata["page_index"] == 0
+        assert documents[0].metadata["page_status"] == "searchable"
+
+
 def test_loader_reports_scanned_pdf_when_ocr_fallback_is_unavailable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -555,7 +607,8 @@ def test_loader_embeds_images_with_qwen38_max_vision_capability(
     from deeptutor.services.llm.config import LLMConfig
     from deeptutor.services.rag.pipelines.llamaindex import document_loader as loader_module
 
-    image_path = tmp_path / "photo.png"
+    image_path = tmp_path / "raw/figures/photo.png"
+    image_path.parent.mkdir(parents=True)
     image_path.write_bytes(b"\x89PNG\r\n")
     captured: dict[str, object] = {}
 
@@ -588,12 +641,15 @@ def test_loader_embeds_images_with_qwen38_max_vision_capability(
     monkeypatch.setattr(loader_module, "get_embedding_client", lambda: _MultimodalClient())
     monkeypatch.setattr(loader_module, "get_image_description_client", lambda: vision_client)
 
-    documents = asyncio.run(loader_module.LlamaIndexDocumentLoader().load([str(image_path)]))
+    documents = asyncio.run(
+        loader_module.LlamaIndexDocumentLoader().load([str(image_path)], kb_dir=tmp_path)
+    )
 
     assert len(documents) == 1
     assert isinstance(documents[0], ImageNode)
     assert documents[0].embedding == [0.1, 0.2, 0.3]
     assert documents[0].metadata["content_type"] == "image"
+    assert documents[0].metadata["document_key"] == "figures/photo.png"
     assert documents[0].metadata["image_description"] == "A logo image with visible HKU text."
     assert "A logo image with visible HKU text." in documents[0].text
     assert captured["contents"][0]["image"].startswith("data:image/png;base64,")
@@ -744,3 +800,32 @@ def test_loader_falls_back_to_ocr_when_scanned_pdf_has_no_extracted_assets(
     documents = asyncio.run(LlamaIndexDocumentLoader().load([str(pdf_path)]))
     assert calls == [("scan.pdf", None), ("scan.pdf", "liteparse")]
     assert [item.text for item in documents] == ["Recovered scan"]
+
+
+def test_loader_records_document_statuses_with_one_journal_write_per_status(tmp_path, monkeypatch):
+    """#3046: per-source journal rewrites made status recording O(n^2) on the event loop."""
+    pytest.importorskip("llama_index.core")
+    from deeptutor.knowledge.indexing_run import IndexingRun
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import LlamaIndexDocumentLoader
+
+    sources = []
+    for index in range(30):
+        source = tmp_path / f"note-{index}.txt"
+        source.write_text(f"usable note {index}", encoding="utf-8")
+        sources.append(source)
+    empty = tmp_path / "empty.txt"
+    empty.write_text("   ", encoding="utf-8")
+    sources.append(empty)
+    names = [str(source) for source in sources]
+
+    with IndexingRun(tmp_path, names) as run:
+        saves = []
+        save = run._save
+        monkeypatch.setattr(run, "_save", lambda: (saves.append(1), save())[1])
+        documents = asyncio.run(LlamaIndexDocumentLoader().load(names))
+
+        assert len(documents) == 30
+        assert len(saves) == 2
+        statuses = {key: doc["status"] for key, doc in run.data["documents"].items()}
+        assert statuses.pop(run.source_key(empty)) == "failed"
+        assert set(statuses.values()) == {"embedding"}

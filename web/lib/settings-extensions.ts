@@ -18,23 +18,78 @@ export const EXTENSION_ENDPOINTS = {
   tools: "/api/settings/enabled-tools",
   workspace: "/api/settings/workspace",
   "video-learning": "/api/settings/video-learning",
+  mastery: "/api/settings/mastery",
   "learner-profile": "/api/auth/profile/learner-profile",
   "document-parsing": "/api/settings/document-parsing",
   mineru: "/api/settings/mineru",
   "update-checks": "/api/system/update/settings",
   "chat-starters": "/api/settings/chat-starters",
+  "chat-consult": "/api/settings/chat-consult",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",
+  "default-persona": "/api/settings/default-persona",
   capabilities: "/api/capabilities/settings",
   memory: "/api/memory/settings",
   network: "/api/settings/network",
   "web-fetch": "/api/settings/web-fetch",
+  harness: "/api/settings/harness",
 } as const;
 
 export type ExtensionKey = keyof typeof EXTENSION_ENDPOINTS;
 
 export function isExtensionKey(value: string): value is ExtensionKey {
   return value in EXTENSION_ENDPOINTS;
+}
+
+export function repairTimeoutError(value: unknown): string | null {
+  const numeric =
+    typeof value === "number" || (typeof value === "string" && value.trim() !== "")
+      ? Number(value)
+      : NaN;
+  return Number.isInteger(numeric) && numeric >= 1 && numeric <= 3600
+    ? null
+    : "Enter a whole number between 1 and 3600 seconds for code repair.";
+}
+
+export function contextWindowError(value: unknown): string | null {
+  const tokens = typeof value === "string" && /^\d+$/.test(value.trim())
+    ? Number(value)
+    : value;
+  return typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0 && tokens <= 1_000_000
+    ? null
+    : "settings.globalContext.invalid";
+}
+
+export function settingsExtensionValidationError(
+  key: string,
+  payload: unknown,
+): string | null {
+  if (key !== "capabilities" || !payload || typeof payload !== "object") return null;
+  const chat = (payload as Record<string, unknown>).chat;
+  if (chat && typeof chat === "object" && "context_window" in chat) {
+    const error = contextWindowError(chat.context_window);
+    if (error) return error;
+  }
+  const animator = (payload as Record<string, unknown>).math_animator;
+  if (!animator || typeof animator !== "object" || !("repair_timeout" in animator)) return null;
+  return repairTimeoutError(animator.repair_timeout);
+}
+
+/** Keep raw numeric edits in the UI; only validated numbers cross the API boundary. */
+export function normalizeSettingsExtensionPayload(
+  key: string,
+  payload: unknown,
+): unknown {
+  const error = settingsExtensionValidationError(key, payload);
+  if (error) throw new Error(error);
+  if (key !== "capabilities" || !payload || typeof payload !== "object") return payload;
+  const { chat, math_animator } = payload as Record<string, unknown>;
+  const normalized = { ...payload } as Record<string, unknown>;
+  if (chat && typeof chat === "object" && "context_window" in chat)
+    normalized.chat = { ...chat, context_window: Number(chat.context_window) };
+  if (math_animator && typeof math_animator === "object" && "repair_timeout" in math_animator)
+    normalized.math_animator = { ...math_animator, repair_timeout: Number(math_animator.repair_timeout) };
+  return normalized;
 }
 
 /** Write one drafted payload to the endpoint that owns it. */
@@ -67,7 +122,7 @@ export async function applyExtensionPayload(
     ? `/api/multi-user/learners/${encodeURIComponent(guardian[2])}/${guardian[1]}`
     : isExtensionKey(key) ? EXTENSION_ENDPOINTS[key] : null;
   if (!endpoint) throw new Error(`Unknown settings section: ${key}`);
-  let body = guardian?.[1] === "materials" ? { book_ids: payload } : payload;
+  let body = guardian?.[1] === "materials" ? { book_ids: payload } : normalizeSettingsExtensionPayload(key, payload);
   if (key === "document-parsing") {
     const { engine, engines, image_description_model } = payload as {
       engine: string;
@@ -89,5 +144,10 @@ export async function applyExtensionPayload(
   if (key === "tools") {
     const { invalidateEnabledOptionalToolsCache } = await import("@/lib/tools-settings");
     invalidateEnabledOptionalToolsCache();
+  }
+  if (key === "default-persona") {
+    const { publishDefaultPersona } = await import("@/lib/default-persona");
+    const name = (payload as { default_persona?: unknown }).default_persona;
+    publishDefaultPersona(typeof name === "string" ? name : "");
   }
 }

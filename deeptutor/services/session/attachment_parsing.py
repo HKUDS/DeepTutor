@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable, Iterable
+from hashlib import file_digest
 import logging
+from os import linesep
+from pathlib import Path
 import re
 from typing import Any
 
@@ -16,6 +20,18 @@ logger = logging.getLogger(__name__)
 _PDF_PAGE_HEADER = re.compile(r"--- Page (\d+) ---")
 
 
+def _stored_pdf_digest(path: Path) -> str | None:
+    from deeptutor.utils.document_validator import DocumentValidator
+
+    try:
+        if path.stat().st_size <= DocumentValidator.MAX_FILE_SIZE:
+            with path.open("rb") as source:
+                return file_digest(source, "sha256").hexdigest()
+    except OSError:
+        pass  # Let the configured parser handle unreadable or missing files.
+    return None
+
+
 async def parse_chat_pdf_attachments(
     records: Iterable[dict[str, Any]],
     *,
@@ -24,7 +40,7 @@ async def parse_chat_pdf_attachments(
     document_texts: Iterable[str],
     on_progress: Callable[[str, str, str], None] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Parse every chat PDF with the active engine and update model context."""
+    """Resolve active-engine Markdown for each chat PDF and update model context."""
     updated = [dict(record) for record in records]
     contexts = list(document_texts)
     if not any(str(record.get("filename") or "").lower().endswith(".pdf") for record in updated):
@@ -41,7 +57,11 @@ async def parse_chat_pdf_attachments(
         if not str(record.get("filename") or "").lower().endswith(".pdf")
     )
 
+    # Native extraction emits one block per document in upload order. Two
+    # PDFs may share a name, so consume each original slot at most once.
+    slots: dict[str, deque[int]] = {}
     for record in updated:
+        native_markdown = record.pop("_native_pdf_markdown", None)
         filename = str(record.get("filename") or "")
         if not filename.lower().endswith(".pdf"):
             continue
@@ -62,16 +82,33 @@ async def parse_chat_pdf_attachments(
             error = "total extracted-text quota exceeded"
         else:
             try:
-                parsed = await asyncio.to_thread(
-                    get_parse_service().parse,
-                    path,
-                    on_output=lambda message: (
-                        on_progress(attachment_id, "parsing", message) if on_progress else None
-                    ),
-                )
+                parser = get_parse_service()
+                if (
+                    native_markdown
+                    and parser.active_engine().strip().lower() == "text_only"
+                    and await asyncio.to_thread(_stored_pdf_digest, path) == native_markdown[0]
+                ):
+                    if on_progress:
+                        on_progress(attachment_id, "parsing", "Reusing extracted PDF text")
+                    # Match the configured parser's text-mode write and read.
+                    text = (
+                        native_markdown[1]
+                        .replace("\n", linesep)
+                        .replace("\r\n", "\n")
+                        .replace("\r", "\n")
+                        .strip()
+                    )
+                else:
+                    parsed = await asyncio.to_thread(
+                        parser.parse,
+                        path,
+                        on_output=lambda message: (
+                            on_progress(attachment_id, "parsing", message) if on_progress else None
+                        ),
+                    )
+                    text = str(parsed.markdown or "").strip()
                 if on_progress:
                     on_progress(attachment_id, "retrieving", "Retrieving parsed document result")
-                text = str(parsed.markdown or "").strip()
                 if not text:
                     error = "configured parser produced no content"
             except Exception as exc:
@@ -111,18 +148,33 @@ async def parse_chat_pdf_attachments(
             record.pop("extraction_error", None)
             record["parser_error"] = error
             total_chars += len(text)
-            _replace_context(contexts, filename, text, "")
             phase = "fallback"
             detail = f"Configured parser failed; using local PDF text: {error}"
         else:
             record["extracted_text"] = ""
             record["extracted_chars"] = 0
             record["extraction_error"] = error
-            _replace_context(contexts, filename, text, error)
             phase = "failed"
             detail = f"Document parsing failed: {error}"
-        if text and phase == "completed":
-            _replace_context(contexts, filename, text, "")
+
+        header = f"[File: {filename}]"
+        if filename not in slots:
+            # Native skip and error notices sit inside the file header.
+            prefixes = (
+                header + "\n",
+                f"[File: {filename} — skipped:",
+                f"[File: {filename} — could not be read:",
+            )
+            slots[filename] = deque(
+                i for i, context in enumerate(contexts) if context.startswith(prefixes)
+            )
+        replacement = (
+            f"{header}\n{text}" if text else f"[File: {filename} - could not be read: {error}]"
+        )
+        if slots[filename]:
+            contexts[slots[filename].popleft()] = replacement
+        else:
+            contexts.append(replacement)
         if on_progress:
             on_progress(
                 attachment_id,
@@ -147,16 +199,3 @@ def _pdf_image_locations(native_text: str, parsed_text: str) -> list[str]:
                 if location not in parsed_text and location not in locations:
                     locations.append(location)
     return locations
-
-
-def _replace_context(contexts: list[str], filename: str, text: str, error: str) -> None:
-    replacement = (
-        f"[File: {filename}]\n{text}"
-        if not error
-        else f"[File: {filename} - could not be read: {error}]"
-    )
-    for index, context in enumerate(contexts):
-        if context.startswith(f"[File: {filename}]"):
-            contexts[index] = replacement
-            return
-    contexts.append(replacement)

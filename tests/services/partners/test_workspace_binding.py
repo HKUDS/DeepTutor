@@ -72,6 +72,49 @@ async def test_shared_turn_reads_live_resources_and_preserves_private_memory(
         assert seen == ["first version", "updated live"]
 
 
+@pytest.mark.asyncio
+async def test_bound_workspace_search_uses_the_callers_history(
+    partners_root, fake_orchestrator, monkeypatch
+):
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user
+    from deeptutor.services.partners.interaction import session_store_for
+    from deeptutor.tools.partner_memory import PartnerSearchTool
+    from tests.services.partners.scripts import finish
+
+    admin = local_admin_user()
+    alice = CurrentUser("u_alice", "alice", "user", scope_for_user("u_alice", is_admin=False))
+    bob = CurrentUser("u_bob", "bob", "user", scope_for_user("u_bob", is_admin=False))
+    with user_context(admin):
+        workspace = get_content_workspace_service().create_workspace("Research")
+        config = PartnerConfig(name="Ada", workspace_id=workspace["workspace_id"])
+        runner = PartnerRunner("ada", config, MessageBus())
+        actors = (admin, alice, bob)
+        for actor in actors:
+            session_store_for("ada", actor).append("web:42", "user", f"notes for {actor.id}")
+
+        results = []
+
+        async def handle(self, context):
+            results.append(await PartnerSearchTool().execute(query="notes"))
+            for event in finish("Done"):
+                yield event
+
+        monkeypatch.setattr(fake_orchestrator, "handle", handle)
+        for actor in actors:
+            await runner.process_message(
+                InboundMessage(
+                    channel="web", sender_id=actor.id, chat_id="42", content="Search", actor=actor
+                )
+            )
+
+        assert len(results) == len(actors)
+        for actor, result in zip(actors, results, strict=True):
+            assert result.success, result.content
+            assert result.metadata["count"] == 1
+            assert f"notes for {actor.id}" in result.content
+
+
 def test_shared_workspace_filters_agents_and_honors_resource_selection(partners_root):
     with user_context(local_admin_user()):
         service = get_content_workspace_service()
@@ -90,7 +133,7 @@ def test_shared_workspace_filters_agents_and_honors_resource_selection(partners_
         )
         with partner_content_context("ada", config):
             assert runner._list_kb_names() == []
-            assert runner._build_skills_manifest() == ""
+            assert runner._build_skill_context() == ("", "")
 
 
 def test_archived_workspace_fails_instead_of_falling_back(partners_root):

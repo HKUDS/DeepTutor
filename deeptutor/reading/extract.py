@@ -12,8 +12,8 @@ Per-format strategy, and why:
   string; we need them apart. Physical pages are also the only unit that lines
   up with what the reader renders, so PDFs are the one format with a faithful
   raw view.
-* **PPTX** — the shared extractor already emits ``--- Slide N ---`` separators,
-  so we split on those instead of re-implementing python-pptx handling.
+* **PPTX** — the shared rich and text-only extractors return one unit per
+  physical slide, including empty slides.
 * **Markdown** — the shared extractor's text, cut at usable ATX headings and
   then at paragraph boundaries for long sections.
 * **everything else** (EPUB, DOCX, XLSX, TXT, code, …) — the shared
@@ -56,9 +56,9 @@ SECTION_TARGET_CHARS = 2800
 # a minified file or a single 200k-character line must still be addressable.
 SECTION_HARD_CHARS = 4200
 
-_SLIDE_SEPARATOR = re.compile(r"^--- Slide \d+ ---$", re.MULTILINE)
 # Title candidates: a markdown heading, or the first non-trivial line.
-_MD_HEADING = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<title>.+?)\s*#*\s*$")
+# A closing run of #s only counts after whitespace (CommonMark), so `C#` keeps its #.
+_MD_HEADING = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<title>.+?)(?:\s+#+)?\s*$")
 _MD_FENCE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 
 # Formats whose original bytes the browser can render faithfully next to the
@@ -157,7 +157,10 @@ def extract_material(path: str | Path, *, data: bytes | None = None) -> Extracti
     elif suffix == ".pptx":
         extraction = _extract_slides(source)
     elif suffix in MARKDOWN_SUFFIXES:
+        from deeptutor.reading.latex_delimit import delimit_bare_latex
+
         units, outline = split_markdown_by_headings(_shared_extract(source))
+        units = tuple(delimit_bare_latex(unit) for unit in units)
         extraction = Extraction(units=units, unit="section", extractor="text", outline=outline)
     else:
         extraction = _extract_sections(source)
@@ -322,44 +325,47 @@ def _pdf_outline(doc: object, *, page_count: int) -> tuple[OutlineEntry, ...]:
 
 
 def _extract_slides(source: Path) -> Extraction:
-    text, images = _slides_text_and_images(source)
-    parts = [part.strip() for part in _SLIDE_SEPARATOR.split(text)]
-    units = tuple(part for part in parts if part)
-    if not units:
-        # The extractor found text but no slide separators (legacy .ppt via the
-        # raw-OOXML fallback). Treat it as flat text rather than losing it.
-        return _sections_from_text(text, extractor="pptx-text")
-    return Extraction(
-        units=units,
-        unit="slide",
-        extractor="pptx",
-        media=_media_for_units(units, images),
-    )
+    """Use the shared per-slide text and preserve physical slide locators."""
+    from deeptutor.utils.document_extractor import DocumentExtractionError, extract_pptx_text_slides
+    from deeptutor.utils.document_validator import DocumentValidator
 
-
-def _slides_text_and_images(source: Path) -> tuple[str, tuple[EmbeddedImage, ...]]:
-    """Slide text with image markers, preferring the rich extraction.
-
-    Falls back to the shared extractor (text only) when the rich path cannot
-    read the deck, so ingest never fails on a picture quirk. The reading budget
-    keeps slide pictures at source resolution, like the PDF ingest above.
-    """
     try:
-        rich = extract_pptx_rich(source.read_bytes(), budget=reading_image_budget())
-    except Exception:
-        rich = None
-    if rich is not None and any(slide.strip() for slide in rich.slides):
-        parts = [
-            f"--- Slide {index} ---\n{slide}".rstrip()
-            for index, slide in enumerate(rich.slides, 1)
-            if slide.strip()
-        ]
-        text = "\n\n".join(parts)
+        data = source.read_bytes()
+    except OSError as exc:
+        raise ReadingError(f"{source.name}: could not be read ({exc})") from exc
+    max_bytes = DocumentValidator.MAX_FILE_SIZE
+    # The shared budget can resize an image that the source-resolution reading
+    # budget skipped. Keep those markers for compatibility, without storing
+    # resized images as reading media.
+    for budget in (reading_image_budget(), None):
+        if budget is None and len(data) > max_bytes:
+            raise ReadingError(
+                f"{source.name} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit"
+            )
+        try:
+            rich = extract_pptx_rich(data, budget=budget)
+        except Exception:
+            continue
+        if not any(slide.strip() for slide in rich.slides):
+            continue
+        slides = [slide.strip() for slide in rich.slides]
         note = rich.collection.summary_note()
         if note:
-            text += f"\n\n{note}"
-        return text, rich.collection.images
-    return _shared_extract(source), ()
+            last_text = next(index for index in reversed(range(len(slides))) if slides[index])
+            slides[last_text] += f"\n\n{note}"
+        units = tuple(slides)
+        return Extraction(
+            units=units,
+            unit="slide",
+            extractor="pptx",
+            media=_media_for_units(units, rich.collection.images) if budget is not None else (),
+        )
+
+    try:
+        units = tuple(slide.strip() for slide in extract_pptx_text_slides(data, source.name))
+    except DocumentExtractionError as exc:
+        raise ReadingError(str(exc)) from exc
+    return Extraction(units=units, unit="slide", extractor="pptx")
 
 
 # ---------------------------------------------------------------------------
@@ -400,17 +406,28 @@ def _sections_from_text(text: str, *, extractor: str) -> Extraction:
     return Extraction(units=split_into_sections(text), unit="section", extractor=extractor)
 
 
-def split_into_sections(text: str) -> tuple[str, ...]:
+def split_into_sections(text: str, *, markdown: bool = False) -> tuple[str, ...]:
     """Cut flat text into sections, preferring paragraph boundaries.
 
     Greedy accumulation up to :data:`SECTION_TARGET_CHARS`, flushing at the
     paragraph that crosses it. A single paragraph longer than
     :data:`SECTION_HARD_CHARS` is hard-split so that pathological input (one
     enormous line) stays addressable.
+
+    With *markdown*, a blank line inside a fenced code block is not a
+    paragraph boundary: each unit is rendered as Markdown on its own, so a
+    fence cut in two would leave one unit unclosed and turn the next unit's
+    prose into code. A fenced block over the hard limit is cut at line ends
+    and each piece closes and reopens the fence.
     """
     normalised = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not normalised:
         return ()
+    paragraphs = normalised.split("\n\n")
+    hard_split = _hard_split
+    if markdown:
+        paragraphs = _join_fenced_paragraphs(paragraphs)
+        hard_split = _hard_split_fenced
 
     sections: list[str] = []
     buffer: list[str] = []
@@ -425,13 +442,16 @@ def split_into_sections(text: str) -> tuple[str, ...]:
             buffer.clear()
             size = 0
 
-    for paragraph in normalised.split("\n\n"):
+    for paragraph in paragraphs:
         block = paragraph.strip()
         if not block:
             continue
-        for piece in _hard_split(block, SECTION_HARD_CHARS):
+        for piece in hard_split(block, SECTION_HARD_CHARS):
+            # Leave room for paragraph separators and any repeated fence markers.
+            if markdown and buffer and size + 2 + len(piece) > SECTION_HARD_CHARS:
+                flush()
+            size += len(piece) + (2 if markdown and buffer else 0)
             buffer.append(piece)
-            size += len(piece)
             if size >= SECTION_TARGET_CHARS:
                 flush()
     flush()
@@ -460,30 +480,14 @@ def split_markdown_by_headings(
         return (), ()
 
     boundaries: list[tuple[int, int, str]] = []
-    # The run that opened the current fenced block ("```", "~~~~", ...). As in
-    # CommonMark, only a bare run of the same character that is at least as long
-    # closes it, so a ```` fence can show a ``` example and "```py" inside a
-    # block is content, not a closing fence.
     fence_marker = ""
     offset = 0
     for line in normalised.splitlines(keepends=True):
-        fence = _MD_FENCE.match(line.rstrip("\n"))
-        if fence:
-            marker, info = fence.group("marker"), fence.group("info")
-            if not fence_marker:
-                # A backtick fence's info string cannot contain a backtick.
-                if not (marker[0] == "`" and "`" in info):
-                    fence_marker = marker
-                    offset += len(line)
-                    continue
-            elif (
-                marker[0] == fence_marker[0]
-                and len(marker) >= len(fence_marker)
-                and not info.strip()
-            ):
-                fence_marker = ""
-                offset += len(line)
-                continue
+        next_marker = _fence_after(line.rstrip("\n"), fence_marker)
+        if next_marker != fence_marker:
+            fence_marker = next_marker
+            offset += len(line)
+            continue
         if not fence_marker:
             heading = _MD_HEADING.match(line.rstrip("\n"))
             if heading:
@@ -493,7 +497,7 @@ def split_markdown_by_headings(
         offset += len(line)
 
     if len(boundaries) < 2:
-        return split_into_sections(normalised), ()
+        return split_into_sections(normalised, markdown=True), ()
 
     units: list[str] = []
     outline: list[OutlineEntry] = []
@@ -503,7 +507,7 @@ def split_markdown_by_headings(
         # extraction this is uncommon (the title is normally first), but hand-
         # authored pages sometimes place a short deck or byline above it.
         section_start = 0 if index == 0 else start
-        for piece in split_into_sections(normalised[section_start:end]):
+        for piece in split_into_sections(normalised[section_start:end], markdown=True):
             units.append(piece)
             outline.append(OutlineEntry(locator=len(units), title=title, level=level))
     return tuple(units), tuple(outline)
@@ -531,6 +535,88 @@ def _hard_split(block: str, limit: int) -> list[str]:
     if remaining:
         pieces.append(remaining)
     return [piece for piece in pieces if piece]
+
+
+def _fence_after(line: str, fence_marker: str) -> str:
+    """The fence run left open after *line*, given the one open before it.
+
+    As in CommonMark, only a bare run of the same character that is at least
+    as long closes a fence, so a ```` fence can show a ``` example and
+    "```py" inside a block is content, not a closing fence.
+    """
+    fence = _MD_FENCE.match(line)
+    if not fence:
+        return fence_marker
+    marker, info = fence.group("marker"), fence.group("info")
+    if not fence_marker:
+        # A backtick fence's info string cannot contain a backtick.
+        return "" if marker[0] == "`" and "`" in info else marker
+    if marker[0] == fence_marker[0] and len(marker) >= len(fence_marker) and not info.strip():
+        return ""
+    return fence_marker
+
+
+def _join_fenced_paragraphs(paragraphs: list[str]) -> list[str]:
+    """Rejoin paragraphs that were split at a blank line inside a code fence.
+
+    A fence left open at the end of the text is not joined: CommonMark runs
+    it to the end of the document, which would make the rest one block.
+    """
+    joined: list[str] = []
+    pending: list[str] = []
+    fence_marker = ""
+    for paragraph in paragraphs:
+        pending.append(paragraph)
+        for line in paragraph.split("\n"):
+            fence_marker = _fence_after(line, fence_marker)
+        if not fence_marker:
+            joined.append("\n\n".join(pending))
+            pending = []
+    joined.extend(pending)
+    return joined
+
+
+def _hard_split_fenced(block: str, limit: int) -> list[str]:
+    """Like :func:`_hard_split`, but cut a fenced block at line ends.
+
+    Each piece cut inside a fence is closed, and the next one reopens it with
+    the original opening line, so every piece renders as code on its own.
+    """
+    if len(block) <= limit:
+        return [block]
+    lines = block.split("\n")
+    pieces: list[str] = []
+    start = 0
+    marker = ""
+    for index, line in enumerate(lines):
+        next_marker = _fence_after(line, marker)
+        if not marker and next_marker:
+            if start < index:
+                pieces.extend(_hard_split("\n".join(lines[start:index]), limit))
+            start = index
+        elif marker and not next_marker:
+            opener = lines[start]
+            # Reserve both newlines and the closing marker before cutting code.
+            # Minified code can exceed the entire budget on a single line.
+            capacity = limit - len(opener) - len(marker) - 2
+            if capacity <= 0:
+                # Even the delimiters alone cannot fit in a unit.
+                pieces.extend(_hard_split("\n".join(lines[start : index + 1]), limit))
+            else:
+                code = "\n".join(lines[start + 1 : index])
+                pos = 0
+                while len(code) - pos > capacity:
+                    end = code.rfind("\n", pos + 1, pos + capacity + 1)
+                    if end < 0:
+                        end = pos + capacity
+                    pieces.append(f"{opener}\n{code[pos:end]}\n{marker}")
+                    pos = end + int(code[end] == "\n")
+                pieces.append(f"{opener}\n{code[pos:]}\n{marker}")
+            start = index + 1
+        marker = next_marker
+    if start < len(lines):
+        pieces.extend(_hard_split("\n".join(lines[start:]), limit))
+    return pieces
 
 
 def _shared_extract(source: Path) -> str:

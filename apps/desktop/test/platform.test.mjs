@@ -2,24 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
-import { agentMarker, edition, runtimeLayout, runtimePath, targetId } from '../src/platform.mjs';
+import { agentMarker, edition, frameFileURL, runtimeLayout, runtimePath, targetId } from '../src/platform.mjs';
 import { canonicalManifest, verifyManifest } from '../src/bundles.mjs';
 
 test('each build target is named in full and in short', () => {
   assert.deepEqual(edition('darwin', 'arm64'), { full: 'Open DeepTutor for MacOS with Apple Silicon', short: 'MacOS (Apple Silicon)' });
   assert.deepEqual(edition('darwin', 'x64'), { full: 'Open DeepTutor for MacOS with Intel Silicon', short: 'MacOS (Intel)' });
   assert.deepEqual(edition('win32', 'x64'), { full: 'Open DeepTutor for Windows', short: 'Windows' });
+  assert.deepEqual(edition('linux', 'x64'), { full: 'Open DeepTutor for Linux', short: 'Linux (x64)' });
 });
 
 test('the user agent marker carries platform and architecture for the web UI', () => {
   assert.equal(agentMarker('1.7.1', 'darwin', 'x64'), 'OpenDeepTutor/1.7.1 (macOS; x64)');
   assert.equal(agentMarker('1.7.1', 'win32', 'x64'), 'OpenDeepTutor/1.7.1 (Windows; x64)');
+  assert.equal(agentMarker('1.7.1', 'linux', 'x64'), 'OpenDeepTutor/1.7.1 (Linux; x64)');
 });
 
 test('every platform folder is a known target with a runtime layout', async () => {
   const folders = (await readdir(new URL('../platforms', import.meta.url), { withFileTypes: true }))
     .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-  assert.deepEqual(folders, ['macos-arm64', 'macos-x64', 'windows-x64']);
+  assert.deepEqual(folders, ['linux-x64', 'macos-arm64', 'macos-x64', 'windows-x64']);
   for (const folder of folders) {
     const { default: target } = await import(`../platforms/${folder}/target.mjs`);
     assert.equal(targetId(target.platform, target.arch), folder);
@@ -27,6 +29,7 @@ test('every platform folder is a known target with a runtime layout', async () =
   }
   assert.equal(runtimeLayout('win32').python, 'python/python.exe');
   assert.equal(runtimeLayout('darwin').node, 'node/bin/node');
+  assert.equal(runtimeLayout('linux').node, 'node/bin/node');
 });
 
 test('a core bundle only installs on the platform it was built for', () => {
@@ -48,4 +51,12 @@ test('Finder launch discovers host CLI paths after the bundled runtimes', () => 
     assert.ok(paths.includes('/usr/local/bin'));
     assert.ok(paths.some(p => p.endsWith('/.local/bin')));
   }
+});
+
+test('the shell URL matches the frame URL Chromium reports for a lowercase drive', () => {
+  // Chromium upper-cases the drive letter of a Windows file URL; Node keeps the launch case.
+  assert.equal(frameFileURL('d:\\Apps\\Open DeepTutor\\src\\index.html', 'win32'), 'file:///D:/Apps/Open%20DeepTutor/src/index.html');
+  assert.equal(frameFileURL('C:\\Apps\\src\\index.html', 'win32'), 'file:///C:/Apps/src/index.html');
+  assert.equal(frameFileURL('\\\\server\\share\\src\\index.html', 'win32'), 'file://server/share/src/index.html');
+  assert.equal(frameFileURL('/Applications/d:/src/index.html', 'darwin'), 'file:///Applications/d:/src/index.html');
 });

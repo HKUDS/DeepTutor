@@ -211,6 +211,84 @@ async def test_one_shot_lifts_system_prompt_and_isolates_claude_code(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("session_id", ["", "topic-stream"])
+@pytest.mark.parametrize("with_tool", [False, True])
+async def test_streams_text_before_complete_message(monkeypatch, session_id, with_tool):
+    received = []
+
+    async def collect(text):
+        received.append(text)
+
+    async def frames():
+        for piece in ("你", "好"):
+            yield SimpleNamespace(
+                event={
+                    "type": "content_block_delta",
+                    "delta": {"type": "text_delta", "text": piece},
+                }
+            )
+        assert received == ["你", "好"]
+        yield SimpleNamespace(
+            event={
+                "type": "content_block_delta",
+                "delta": {"type": "input_json_delta", "partial_json": "{}"},
+            }
+        )
+        blocks = [FakeTextBlock("你好！")]
+        if with_tool:
+            blocks.append(FakeToolUseBlock("tool1", "mcp__deeptutor__get_weather", {}))
+        yield FakeAssistantMessage(blocks)
+        yield FakeResultMessage("你好！")
+
+    async def query(*, prompt, options):
+        assert options.kwargs["include_partial_messages"]
+        async for frame in frames():
+            yield frame
+
+    async def receive_response(client):
+        assert client.options.kwargs["include_partial_messages"]
+        async for frame in frames():
+            yield frame
+
+    _install_fake_sdk(monkeypatch, query=query)
+    monkeypatch.setattr(FakeClient, "receive_response", receive_response)
+    provider = ClaudeCodeProvider()
+    try:
+        response = await provider.chat_stream(
+            [{"role": "user", "content": "hi"}],
+            tools=[WEATHER_TOOL] if with_tool else None,
+            deeptutor_session_id=session_id,
+            on_content_delta=collect,
+        )
+        assert response.content == "你好！"
+        assert received == ["你", "好", "！"]
+        assert [call.name for call in response.tool_calls] == (["get_weather"] if with_tool else [])
+    finally:
+        await provider.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result_only", [False, True])
+async def test_text_stream_falls_back_without_deltas(monkeypatch, result_only):
+    async def query(**kwargs):
+        if not result_only:
+            yield FakeAssistantMessage([FakeTextBlock("hello")])
+        yield FakeResultMessage("hello")
+
+    _install_fake_sdk(monkeypatch, query=query)
+    received = []
+
+    async def collect(text):
+        received.append(text)
+
+    response = await ClaudeCodeProvider().chat_stream(
+        [{"role": "user", "content": "hi"}], on_content_delta=collect
+    )
+    assert response.content == "hello"
+    assert received == ["hello"]
+
+
+@pytest.mark.asyncio
 async def test_default_model_alias_is_left_to_the_account(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
@@ -774,3 +852,26 @@ async def test_text_after_a_rejected_tool_call_is_still_a_normal_answer(monkeypa
 
     assert response.finish_reason == "stop"
     assert response.content == "here is the answer"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_text", [True, False])
+async def test_injected_user_message_is_never_shown_as_the_answer(as_text) -> None:
+    """The CLI nudges the model after an empty reply; that prompt is not output."""
+    from deeptutor.services.llm.provider_core.sdk_bridge import _consume_messages
+
+    # The SDK is optional; the bridge recognises its messages by class name.
+    user_message = type("UserMessage", (FakeAssistantMessage,), {})
+    nudge = "[Your previous response had no visible output.]"
+    shown: list[str] = []
+
+    async def stream():
+        yield user_message(content=nudge if as_text else [FakeTextBlock(text=nudge)])
+        yield FakeAssistantMessage(content=[FakeTextBlock(text="Antwort")])
+
+    async def show(piece: str) -> None:
+        shown.append(piece)
+
+    response = await _consume_messages(stream(), on_content_delta=show)
+    assert response.content == "Antwort"
+    assert shown == ["Antwort"]

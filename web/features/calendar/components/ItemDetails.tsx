@@ -12,6 +12,7 @@ import {
   CircleDashed,
   Copy,
   Footprints,
+  ListPlus,
   MapPin,
   MessageSquare,
   Pencil,
@@ -81,6 +82,9 @@ export function EventDetails({
   onDelete,
   onClose,
   onCompleteTask,
+  onAddTask,
+  onUnlinkTask,
+  onTaskAutostart,
 }: {
   item: EventItem
   calendars: CalendarEntry[]
@@ -90,6 +94,9 @@ export function EventDetails({
   onDelete: () => void
   onClose: () => void
   onCompleteTask: (task: TaskCard) => void
+  onAddTask: () => void
+  onUnlinkTask: () => void
+  onTaskAutostart: (enabled: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
@@ -114,7 +121,7 @@ export function EventDetails({
         <Row icon={Repeat}>{describeRule(occurrence.rrule, item.start, locale, t)}</Row>
       )}
       {occurrence.location && <Row icon={MapPin}>{occurrence.location}</Row>}
-      {occurrence.task_id && (
+      {occurrence.task_id ? (
         <Row icon={task?.status === 'done' ? CircleCheck : CircleDashed}>
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
@@ -131,7 +138,28 @@ export function EventDetails({
                 {t('Mark done')}
               </button>
             )}
+            <button type="button" className="dt-cal-text-button" onClick={onUnlinkTask}>
+              {t('Unlink')}
+            </button>
           </div>
+          {/* All-day events stay in To do until the learner starts them. */}
+          {!occurrence.all_day && (
+            <label className="dt-cal-switch">
+              <input
+                type="checkbox"
+                checked={occurrence.task_autostart}
+                onChange={event => onTaskAutostart(event.target.checked)}
+              />
+              <span aria-hidden />
+              {t('Move to In progress at start')}
+            </label>
+          )}
+        </Row>
+      ) : (
+        <Row icon={ListPlus}>
+          <button type="button" className="dt-cal-text-button" onClick={onAddTask}>
+            {t('Add to Task Board')}
+          </button>
         </Row>
       )}
       {occurrence.notes && (

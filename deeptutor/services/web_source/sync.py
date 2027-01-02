@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -18,7 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
+from deeptutor.knowledge.source_progress import active_source, report_source
 from deeptutor.services.web_source.crawler import _contained_path, crawl_and_diff
+from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
 logger = logging.getLogger(__name__)
 
@@ -44,13 +47,6 @@ class WebSyncResult:
 
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _url_to_filename(url: str, base_path_prefix: str) -> str:
-    """Stable ``.md`` filename derived from a page URL."""
-    from deeptutor.services.web_source.crawler import _to_filename
-
-    return _to_filename(url, base_path_prefix)
 
 
 def _record_sync_failure(
@@ -86,12 +82,21 @@ async def _rebuild_index_after_removal(
     files = FileTypeRouter.collect_supported_files(raw_dir, recursive=True)
     if not files:
         raise RuntimeError("No source files remain after removing deleted web pages")
+    report_source("prepare")
+    observer = active_source.get()
     success = await RAGService(kb_base_dir=base_dir).initialize(
         kb_name=kb_name,
         file_paths=[str(path) for path in files],
+        **(
+            {"progress_callback": observer.indexing, "task_id": observer.task_id}
+            if observer
+            else {}
+        ),
     )
     if not success:
         raise RuntimeError("The knowledge-base index rebuild produced no documents")
+    if observer:
+        observer.indexed_count += len(files)
     return len(files)
 
 
@@ -102,6 +107,7 @@ async def sync_source(
     base_dir: str = DEFAULT_BASE_DIR,
     max_depth: int | None = None,
     max_pages: int | None = None,
+    ownership: SyncOwnership | None = None,
 ) -> WebSyncResult:
     """Crawl and sync one web source into the named KB (legacy per-file path).
 
@@ -110,6 +116,26 @@ async def sync_source(
 
     This is the bounded, on-demand sync path used by the API and CLI.
     """
+    from contextlib import nullcontext
+
+    lease = nullcontext(ownership) if ownership else SyncOwnership(Path(base_dir) / kb_name)
+    try:
+        async with lease as ownership:
+            return await _sync_source(
+                kb_name,
+                source,
+                base_dir=base_dir,
+                max_depth=max_depth,
+                max_pages=max_pages,
+                ownership=ownership,
+            )
+    except SyncBusyError as exc:
+        # A rejected retry must not crawl/write pages or overwrite the owner's
+        # durable recovery state. The actual removal thread releases the lease.
+        return WebSyncResult(ok=False, error=str(exc))
+
+
+async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, ownership):
     kb_dir = Path(base_dir) / kb_name
     raw_dir = kb_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -124,11 +150,33 @@ async def sync_source(
     except Exception as exc:
         logger.exception("Crawl failed for %s", source["url"])
         error = str(exc)
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
     if not diff.ok:
-        _record_sync_failure(kb_name, source["id"], base_dir, diff.error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, diff.error)
         return WebSyncResult(ok=False, error=diff.error)
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=base_dir)
+    # Persist intent before starting a deletion thread: cancellation stops
+    # awaiting it, not the deletion. Retry must rebuild even if the next crawl
+    # no longer reports a removal (for example, the page has reappeared).
+    stored_source = next(
+        (item for item in manager.get_web_sources(kb_name) if item.get("id") == source["id"]),
+        source,
+    )
+    pending_rebuild = bool(stored_source.get("pending_index_rebuild"))
+    if diff.pages_removed:
+        await asyncio.to_thread(
+            manager.update_web_source_state,
+            kb_name,
+            source["id"],
+            pending_index_rebuild=True,
+            last_sync_status="error",
+            last_sync_error="Page removal requires index reconciliation. Retry the sync if interrupted.",
+        )
+        pending_rebuild = True
 
     # Remove deleted raw pages and their file-hash records first. A full
     # provider rebuild below is required because most providers do not expose
@@ -143,7 +191,7 @@ async def sync_source(
         try:
             from deeptutor.knowledge.add_documents import remove_raw_document
 
-            remove_raw_document(kb_dir, target)
+            await ownership.remove(remove_raw_document, kb_dir, target)
             removed_count += 1
         except Exception as exc:
             logger.warning("Failed to remove %s: %s", fname, exc)
@@ -151,12 +199,12 @@ async def sync_source(
 
     if removal_errors:
         error = "Failed to remove deleted pages: " + "; ".join(removal_errors)
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
 
     indexed = 0
     try:
-        if diff.pages_removed:
+        if pending_rebuild:
             indexed = await _rebuild_index_after_removal(kb_name, raw_dir, base_dir)
         elif diff.changed_paths:
             from deeptutor.knowledge.add_documents import add_documents
@@ -170,14 +218,12 @@ async def sync_source(
     except Exception as exc:
         logger.warning("Indexing failed for web source files: %s", exc)
         error = f"Indexing failed: {exc}"
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
 
     # Persist sync state.
-    from deeptutor.knowledge.manager import KnowledgeBaseManager
-
-    manager = KnowledgeBaseManager(base_dir=base_dir)
-    manager.update_web_source_state(
+    await asyncio.to_thread(
+        manager.update_web_source_state,
         kb_name=kb_name,
         source_id=source["id"],
         page_hashes=diff.page_hashes,
@@ -185,6 +231,7 @@ async def sync_source(
         last_synced_at=_utcnow_iso(),
         last_sync_status="success",
         last_sync_error=None,
+        pending_index_rebuild=False,
         navigation=diff.navigation,
         bilingual_pairings=diff.pairings,
     )

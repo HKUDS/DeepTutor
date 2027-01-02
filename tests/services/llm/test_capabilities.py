@@ -1,6 +1,9 @@
 """Tests for LLM capability helpers."""
 
+import pytest
+
 from deeptutor.services.llm.capabilities import (
+    effective_capabilities,
     get_capability,
     get_effective_temperature,
     has_thinking_tags,
@@ -39,6 +42,7 @@ def test_capability_fallback_default() -> None:
 def test_effective_temperature_override() -> None:
     """Forced temperature overrides should be applied for reasoning models."""
     assert get_effective_temperature("openai", "gpt-5") == 1.0
+    assert get_effective_temperature("openai", "gpt-6-luna") == 1.0
     assert get_effective_temperature("openai", "gpt-4o", requested_temp=0.4) == 0.4
 
 
@@ -66,9 +70,6 @@ def test_moonshot_vision_models() -> None:
 def test_minimax_openai_compat_supports_tools_without_response_format() -> None:
     """MiniMax M-series models support OpenAI-compatible tool calls, but
     the provider still should not receive json_object response_format."""
-    # M3 is the current default model (1M-token context window, image input
-    # support — note PROVIDER_CAPABILITIES["minimax"]["supports_vision"] is
-    # still False while minimax_anthropic's is True).
     assert supports_tools("minimax", "MiniMax-M3") is True
     assert supports_response_format("minimax", "MiniMax-M3") is False
     # M2.7 and M2.7-highspeed remain as alternatives.
@@ -76,6 +77,17 @@ def test_minimax_openai_compat_supports_tools_without_response_format() -> None:
     assert supports_response_format("minimax", "MiniMax-M2.7") is False
     assert supports_tools("minimax", "MiniMax-M2.7-highspeed") is True
     assert supports_response_format("minimax", "MiniMax-M2.7-highspeed") is False
+
+
+def test_minimax_openai_compat_recognizes_documented_vision_ids() -> None:
+    for model in ("MiniMax-M3", "MiniMax-M3.1-Flash", "MiniMax-M4"):
+        assert effective_capabilities("minimax", model)["vision"] is True
+        assert supports_vision("minimax", model) is True
+        assert supports_response_format("minimax", model) is False
+    assert supports_vision("minimax", "models/MiniMax-M3.1-Flash") is True
+    assert supports_vision("minimax", "MiniMax-M3-private") is False
+    assert supports_vision("minimax", "MiniMax-M2.7") is False
+    assert supports_vision("custom", "MiniMax-M3") is False
 
 
 def test_siliconflow_openai_compat_supports_tools_for_deepseek() -> None:
@@ -201,3 +213,28 @@ def test_deepseek_vision_override_keeps_sibling_capabilities() -> None:
     """Vision-only overrides still fall through to the broader ``deepseek`` entry."""
     assert has_thinking_tags("deepseek", "deepseek-v4.1-flash-1017") is True
     assert supports_response_format("deepseek", "deepseek-v4.1-flash-1017") is False
+
+
+@pytest.mark.parametrize(
+    "binding,model",
+    [
+        ("dashscope", "qwen3.7-plus"),
+        ("dashscope", "qwen4-max"),
+        ("dashscope", "qwen3.8-flash"),
+        ("zhipu", "glm-5.4"),
+        ("zhipu", "glm-5.3-flash"),
+        ("moonshot", "kimi-k3.1-pro"),
+        ("siliconflow", "deepseek-ai/DeepSeek-V4.1-Flash"),
+        ("siliconflow", "Qwen/Qwen3.5-9B"),
+    ],
+)
+def test_current_multimodal_models_take_images(binding: str, model: str) -> None:
+    assert supports_vision(binding, model) is True
+
+
+@pytest.mark.parametrize(
+    "binding,model",
+    [("zhipu", "glm-4.7-flash"), ("siliconflow", "zai-org/GLM-5.3"), ("dashscope", "qwen3-max")],
+)
+def test_text_models_beside_them_do_not(binding: str, model: str) -> None:
+    assert supports_vision(binding, model) is False

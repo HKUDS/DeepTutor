@@ -4,11 +4,14 @@ from datetime import datetime, timezone
 import json
 from types import SimpleNamespace as NS
 
+import httpx
+import openai
 import pytest
 
 from deeptutor.services.llm import factory, metrics, usage_ledger
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 from deeptutor.services.session.usage_statistics import aggregate_usage
 
 
@@ -133,21 +136,19 @@ async def test_interrupted_provider_call_is_recorded_and_propagates():
 
 
 def test_perplexity_search_records_its_separate_llm_transport(monkeypatch):
-    from deeptutor.services.search.providers.perplexity import PerplexityProvider
+    from deeptutor.services.search.providers import perplexity
 
-    provider = PerplexityProvider(api_key="test")
-    provider._client = NS(
-        chat=NS(
-            completions=NS(
-                create=lambda **kwargs: NS(
-                    model="sonar",
-                    choices=[NS(message=NS(content="answer"), finish_reason="stop")],
-                    usage=NS(prompt_tokens=80, completion_tokens=10, total_tokens=90),
-                )
-            )
-        )
+    answer = {
+        "status": "completed",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": "answer"}]}],
+        "usage": {"input_tokens": 80, "output_tokens": 10, "total_tokens": 90},
+    }
+    monkeypatch.setattr(
+        perplexity.requests,
+        "post",
+        lambda *args, **kwargs: NS(status_code=200, ok=True, json=lambda: answer),
     )
-    provider.search("test question")
+    perplexity.PerplexityProvider(api_key="test").search("test question")
     records = usage_ledger.usage_records(0, 9999999999)
     assert records[0]["summaries"][0]["total_tokens"] == 90
     assert records[0]["summaries"][0]["call_details"][0]["provider"] == "perplexity"
@@ -192,3 +193,87 @@ def test_doubao_search_records_response_api_tokens(monkeypatch):
     record = usage_ledger.usage_records(0, 9999999999)[0]
     assert record["summaries"][0]["total_tokens"] == 100
     assert record["summaries"][0]["call_details"][0]["model"] == "doubao-test"
+
+
+@pytest.mark.asyncio
+async def test_http_400_provider_error_records_zero_completion_tokens_in_ledger():
+    async def send(request):
+        return httpx.Response(
+            400,
+            json={"error": {"message": "invalid parameter", "type": "invalid_request_error"}},
+        )
+
+    provider = OpenAICompatProvider(
+        api_key="fixture",
+        api_base="https://provider.test/v1",
+        default_model="m1",
+        wire_api="chat_completions",
+    )
+    await provider.aclose()
+
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        async with openai.AsyncOpenAI(
+            api_key="fixture",
+            base_url="https://provider.test/v1",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(send)),
+            max_retries=0,
+        ) as client:
+            provider._client = client
+            response = await provider.chat_with_retry(
+                messages=[{"role": "user", "content": "ping"}],
+                retry_delays=(),
+            )
+            assert response.finish_reason == "error"
+            assert not response.usage
+    finally:
+        metrics.current_usage.reset(token)
+
+    summary = collector.summary()
+    entry = usage_ledger.usage_records(0, 9999999999)[0]["summaries"][0]["call_details"][0]
+    assert entry["status"] == "failed"
+    assert entry["estimated"] is True
+    assert entry["completion_tokens"] == summary["completion_tokens"] == 0
+    assert entry["total_tokens"] == entry["prompt_tokens"]
+
+
+@pytest.mark.asyncio
+async def test_mastery_stage_is_task_local_and_missing_cache_usage_is_unknown(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "meter.sqlite"
+    monkeypatch.setattr(usage_ledger, "ledger_path", lambda: path)
+    collector = metrics.TurnUsage(source="mastery_path")
+    token = metrics.current_usage.set(collector)
+
+    async def measure(stage, cached):
+        with metrics.mastery_stage(stage):
+            await asyncio.sleep(0)
+            meter = metrics.CallMeasurement()
+        usage = {"prompt_tokens": 80, "completion_tokens": 5}
+        if cached is not None:
+            usage["prompt_tokens_details"] = {"cached_tokens": cached}
+        meter.finish(NS(usage=usage))
+
+    try:
+        await asyncio.gather(
+            measure("preparation", 60),
+            measure("summary", None),
+            measure("grading", 0),
+            measure("question_check", 40),
+        )
+        metrics.CallMeasurement().finish()
+    finally:
+        metrics.current_usage.reset(token)
+    rows = usage_ledger.usage_records(0, 10**10, path=path)
+    calls = [row["summaries"][0]["call_details"][0] for row in rows]
+    assert len(calls) == len(collector.calls) == 5
+    by_stage = {c["mastery_stage"]: c for c in calls}
+    assert by_stage["preparation"]["cache_miss_input_tokens"] == 20
+    assert by_stage["question_check"]["cache_read_input_tokens"] == 40
+    assert by_stage["grading"]["cache_miss_input_tokens"] == 80
+    assert by_stage["grading"]["completion_tokens"] == 5
+    assert by_stage["summary"]["cache_miss_input_tokens"] is None
+    assert by_stage["loop"]["cache_miss_input_tokens"] is None
+    assert metrics.CallMeasurement().stage is None

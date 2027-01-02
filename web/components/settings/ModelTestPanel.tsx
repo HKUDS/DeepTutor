@@ -9,7 +9,7 @@ import {
   type ServiceName,
 } from '@/features/settings/store/SettingsStore'
 import { modelTestFingerprint, modelTestKey } from '@/lib/model-settings'
-import { formatContextWindowSource, subPanelClass } from './shared'
+import { subPanelClass } from './shared'
 
 /** Tests the model on screen, never the runtime default. Results survive
  * navigation in Settings and are invalidated when request inputs change. */
@@ -29,7 +29,6 @@ export function ModelTestPanel({
     result?.fingerprint === modelTestFingerprint(draft, service, profile.id, model?.id)
   const running = current && result?.state === 'running'
   const usable = service === 'search' || Boolean(model?.model.trim())
-  const context = current ? result?.context : undefined
   const dimension = current ? result?.dimension : undefined
   const adopt = () =>
     mutateCatalog(next => {
@@ -43,21 +42,12 @@ export function ModelTestPanel({
         .find(item => item.id === profile.id)
         ?.models.find(item => item.id === model?.id)
       if (!target) return
-      if (context) {
-        target.context_window = String(context.value)
-        target.context_window_source = context.source
-        target.context_window_detected_at = context.detectedAt
-      }
       if (dimension) {
         target.dimension = String(dimension)
         target.supported_dimensions = (result.supportedDimensions ?? []).join(',')
       }
     })
-  const adopted = context
-    ? Number(model?.context_window) === context.value
-    : dimension
-      ? Number(model?.dimension) === dimension
-      : false
+  const adopted = Number(model?.dimension) === dimension
 
   return (
     <section aria-label={t('Model connection test')} className={`space-y-3 p-4 ${subPanelClass}`}>
@@ -87,9 +77,7 @@ export function ModelTestPanel({
       </div>
       <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
         {service === 'llm' || service === 'task'
-          ? t(
-              'Sends a short request and detects the context window using these settings. Your active model stays unchanged.'
-            )
+          ? t('settings.globalContext.test')
           : service === 'embedding'
             ? t(
                 'Tests embedding access and detects dimensions. Existing dimensions are kept until you choose to update them.'
@@ -116,7 +104,7 @@ export function ModelTestPanel({
               ) : (
                 <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" />
               )}
-              <span className="break-words">
+              <span className="break-words min-w-0 flex-1">
                 {result.state === 'success' ? t('Model responded successfully') : result.message}
               </span>
             </p>
@@ -125,45 +113,24 @@ export function ModelTestPanel({
                 {result.response}
               </p>
             )}
-            {(context || dimension) && (
+            {dimension && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--background)] p-3 text-xs">
                 <div>
                   <p className="font-medium">
-                    {context
-                      ? t(
-                          context.source === 'default'
-                            ? 'Unknown context capacity · conservative budget: {{count}} tokens'
-                            : 'Detected context: {{count}} tokens',
-                          {
-                            count: context.value,
-                          }
-                        )
-                      : t('Detected dimensions: {{count}}', {
-                          count: dimension,
-                        })}
+                    {t('Detected dimensions: {{count}}', { count: dimension })}
                   </p>
-                  {context && (
-                    <p className="mt-1 text-[var(--muted-foreground)]">
-                      {formatContextWindowSource(context.source, t)}
-                    </p>
-                  )}
                 </div>
                 <button
                   type="button"
                   onClick={adopt}
                   disabled={
-                    context?.source === 'default' ||
                     adopted ||
                     result.state !== 'success' ||
                     Boolean(profile.read_only || model?.managed_by)
                   }
                   className="rounded-md border border-[var(--border)] px-2.5 py-1.5 disabled:opacity-50"
                 >
-                  {context?.source === 'default'
-                    ? t('Set context capacity manually')
-                    : adopted
-                      ? t('Already applied')
-                      : t('Use detected value')}
+                  {adopted ? t('Already applied') : t('Use detected value')}
                 </button>
               </div>
             )}

@@ -7,7 +7,8 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from functools import wraps
 import hashlib
 import json
 import logging
@@ -15,32 +16,38 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import sys
 from threading import RLock
 import time
 from typing import Any
 from urllib.parse import urlparse
+import uuid
 
 from deeptutor.knowledge.kb_types import (
     IMA_KB_TYPE,
     LIGHTRAG_SERVER_KB_TYPE,
     LINKED_KB_TYPE,
     MARGINNOTE4_KB_TYPE,
+    MCP_KB_TYPE,
     OBSIDIAN_KB_TYPE,
     SUBAGENT_KB_TYPE,
     WEKNORA_KB_TYPE,
     external_root_of,
     is_connected_kb,
 )
+from deeptutor.knowledge.linked_folders import find_folder_changes, scan_for_kb, scan_link_target
 from deeptutor.knowledge.manifest import iter_kb_documents
+from deeptutor.knowledge.metadata_lock import edit_metadata, metadata_update, read_metadata
 from deeptutor.knowledge.naming import validate_knowledge_base_name
+from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
 from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     IMA_PROVIDER,
     KNOWN_PROVIDERS,
     LIGHTRAG_PROVIDER,
     LIGHTRAG_SERVER_PROVIDER,
+    MCP_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
     WEKNORA_PROVIDER,
@@ -88,8 +95,10 @@ _ORPHAN_PRUNE_GRACE_SECONDS = 60
 _CATALOG_CACHE_SECONDS = 2.0
 
 
-def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
-    """Return True when the entry's ``updated_at`` is strictly after ``cutoff``.
+def _entry_updated_after(
+    kb_entry: dict | None, *, local_cutoff: datetime, utc_cutoff: datetime
+) -> bool:
+    """Return True when the entry's ``updated_at`` is strictly after its cutoff.
 
     Entries without a parseable timestamp are treated as old (return False) —
     a long-stuck orphan that crashed before recording a timestamp should still
@@ -101,9 +110,11 @@ def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
     if not isinstance(raw, str):
         return False
     try:
-        return datetime.fromisoformat(raw) > cutoff
+        updated_at = datetime.fromisoformat(raw)
     except ValueError:
         return False
+    cutoff = local_cutoff if updated_at.tzinfo is None else utc_cutoff
+    return updated_at > cutoff
 
 
 def _provider_from_version_entry(entry: dict[str, Any]) -> str:
@@ -120,28 +131,6 @@ def _detect_provider_from_versions(versions: list[dict[str, Any]]) -> str:
         if provider != DEFAULT_PROVIDER:
             return provider
     return DEFAULT_PROVIDER
-
-
-# Cross-platform file locking. Writers no longer take locks — every JSON
-# write in this module goes through ``atomic_write_json`` (temp file +
-# ``os.replace``), so readers always see a complete previous or new file.
-@contextmanager
-def file_lock_shared(file_handle):
-    """Acquire a shared (read) lock on a file - cross-platform."""
-    if sys.platform == "win32":
-        # msvcrt has no shared lock: LK_NBLCK is exclusive and mandatory, so a
-        # second concurrent reader failed at once, read the catalog as empty,
-        # and the next status update saved that over kb_config.json. Writers
-        # replace the file atomically, so a reader needs no lock here.
-        yield
-    else:
-        import fcntl
-
-        fcntl.flock(file_handle.fileno(), fcntl.LOCK_SH)
-        try:
-            yield
-        finally:
-            fcntl.flock(file_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _get_embedding_fingerprint() -> tuple[str, int] | None:
@@ -319,6 +308,18 @@ def _reconcile_embedding_flags(knowledge_bases: dict, base_dir: Path | None = No
     return changed
 
 
+_UNSET = object()
+
+
+def _catalog_writer(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self.catalog_transaction():
+            return method(self, *args, **kwargs)
+
+    return locked
+
+
 class KnowledgeBaseManager:
     """Manager for knowledge bases"""
 
@@ -328,6 +329,7 @@ class KnowledgeBaseManager:
 
         # Config file to track knowledge bases
         self.config_file = self.base_dir / "kb_config.json"
+        self.config_service = KnowledgeBaseConfigService(self.config_file)
         self._catalog_lock = RLock()
         self._config_cache = None
         self._info_cache: dict[tuple, tuple] = {}
@@ -339,6 +341,13 @@ class KnowledgeBaseManager:
         from deeptutor.services.pocketbase_client import is_pocketbase_enabled
 
         self._pb_enabled = is_pocketbase_enabled()
+
+    @contextmanager
+    def catalog_transaction(self):
+        """Load the latest catalog and exclude other writers through its save."""
+        with self._catalog_lock, self.config_service.catalog.locked():
+            self.config = self._load_config()
+            yield self.config
 
     def _catalog_revision(self) -> tuple:
         from deeptutor.multi_user.context import get_current_user_or_none
@@ -367,104 +376,26 @@ class KnowledgeBaseManager:
             cached = self._config_cache
             if cached and cached[0] == revision and time.monotonic() < cached[1]:
                 return deepcopy(cached[2])
-            config = self._read_and_reconcile_config()
-            self._config_cache = (
-                self._catalog_revision(),
-                time.monotonic() + _CATALOG_CACHE_SECONDS,
-                deepcopy(config),
-            )
-            return config
+            with self.config_service.catalog.locked():
+                config = self._read_and_reconcile_config()
+                self._config_cache = (
+                    self._catalog_revision(),
+                    time.monotonic() + _CATALOG_CACHE_SECONDS,
+                    deepcopy(config),
+                )
+                return config
 
     def _read_and_reconcile_config(self) -> dict:
-        """Load knowledge base configuration from the canonical kb_config.json file."""
-        if self.config_file.exists():
-            try:
-                with open(self.config_file, encoding="utf-8") as f:
-                    with file_lock_shared(f):
-                        content = f.read()
-                        if not content.strip():
-                            # Empty file, return default
-                            return {"knowledge_bases": {}}
-                        config = json.loads(content)
-
-                # Ensure knowledge_bases key exists
-                if "knowledge_bases" not in config:
-                    config["knowledge_bases"] = {}
-
-                # Migration: remove old "default" field if present
-                if "default" in config:
-                    del config["default"]
-                    # Note: Don't save during load to avoid recursion issues
-                    # The next _save_config() call will persist this change
-
-                # Migration: normalize unknown/removed providers to the default
-                # and mark them for rebuild. Known non-default providers are
-                # first-class engines and must be preserved.
-                knowledge_bases = config.get("knowledge_bases", {})
-                config_changed = False
-                for kb_name, kb_entry in knowledge_bases.items():
-                    if not isinstance(kb_entry, dict):
-                        continue
-
-                    # Connected KBs (Obsidian vaults, linked indexes) are
-                    # pointers with no index pipeline — none of the
-                    # provider/embedding normalization below applies. Leave
-                    # their type/external pointer untouched.
-                    if is_connected_kb(kb_entry):
-                        continue
-
-                    raw_provider = kb_entry.get("rag_provider")
-                    provider = normalize_provider_name(raw_provider)
-                    if kb_entry.get("rag_provider") != provider:
-                        kb_entry["rag_provider"] = provider
-                        config_changed = True
-
-                    raw_provider_text = str(raw_provider or "").strip().lower()
-                    if raw_provider_text and raw_provider_text not in KNOWN_PROVIDERS:
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-
-                    kb_dir = self.base_dir / kb_name
-                    legacy_storage = kb_dir / "rag_storage"
-                    has_llamaindex_index = has_ready_provider_index(kb_dir, DEFAULT_PROVIDER)
-                    if (
-                        provider == DEFAULT_PROVIDER
-                        and legacy_storage.exists()
-                        and legacy_storage.is_dir()
-                        and not has_llamaindex_index
-                    ):
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-                        if kb_entry.get("status") == "ready":
-                            kb_entry["status"] = "needs_reindex"
-                            config_changed = True
-
-                if _reconcile_embedding_flags(knowledge_bases, self.base_dir):
-                    config_changed = True
-
-                if config_changed:
-                    try:
-                        atomic_write_json(self.config_file, config)
-                    except Exception as save_err:
-                        logger.warning(f"Failed to persist normalized KB config: {save_err}")
-
-                return config
-            except (json.JSONDecodeError, Exception) as e:
-                logger.warning(f"Error loading config: {e}")
-                return {"knowledge_bases": {}}
-        return {"knowledge_bases": {}}
+        with self.config_service.catalog.locked():
+            config, changed = self.config_service.read_catalog()
+            if _reconcile_embedding_flags(config["knowledge_bases"], self.base_dir) or changed:
+                self.config_service.catalog.write(config)
+            return config
 
     def _save_config(self):
-        """Save knowledge base configuration.
-
-        Written via temp-file + ``os.replace`` so concurrent readers only
-        ever see the previous or the new file — ``open(..., "w")`` used to
-        truncate the config before the lock was even acquired.
-        """
+        """Commit the snapshot held by catalog_transaction()."""
         with self._catalog_lock:
-            atomic_write_json(self.config_file, self.config)
+            self.config_service.catalog.write(self.config)
             self._config_cache = None
             self._info_cache.clear()
 
@@ -497,6 +428,7 @@ class KnowledgeBaseManager:
         except Exception as exc:
             logger.debug(f"PocketBase KB sync failed for '{name}': {exc}")
 
+    @_catalog_writer
     def update_kb_status(
         self,
         name: str,
@@ -521,9 +453,6 @@ class KnowledgeBaseManager:
                 - file_name: Current file being processed
                 - error: Error message (if status is "error")
         """
-        # Reload config to get latest state
-        self.config = self._load_config()
-
         if "knowledge_bases" not in self.config:
             self.config["knowledge_bases"] = {}
 
@@ -632,14 +561,14 @@ class KnowledgeBaseManager:
         which additionally probes every index version on disk — and parses a
         provider's docstore to do it.
         """
-        self.config = self._load_config()
-        entry = self.config.get("knowledge_bases", {}).get(name)
+        config = self._load_config()
+        entry = config.get("knowledge_bases", {}).get(name)
         return dict(entry) if isinstance(entry, dict) else None
 
     def get_kb_status(self, name: str) -> dict | None:
-        """Get status and progress for a knowledge base."""
-        self.config = self._load_config()
-        kb_config = self.config.get("knowledge_bases", {}).get(name)
+        """Read the last persisted task state even if an index probe fails."""
+        config = self.config_service.catalog.read()
+        kb_config = config.get("knowledge_bases", {}).get(name)
         if not kb_config:
             return None
         return {
@@ -652,6 +581,7 @@ class KnowledgeBaseManager:
         with self._catalog_lock:
             return self._list_knowledge_bases()
 
+    @_catalog_writer
     def _list_knowledge_bases(self) -> list[str]:
         """List all available knowledge bases.
 
@@ -662,9 +592,6 @@ class KnowledgeBaseManager:
         3. Scans the directory for existing KBs not yet registered
         4. Auto-registers discovered KBs with valid raw/index structure
         """
-        # Always reload config from file to ensure we have the latest data
-        self.config = self._load_config()
-
         config_kbs = self.config.get("knowledge_bases", {})
         kb_list: set[str] = set()
         config_changed = False
@@ -681,7 +608,12 @@ class KnowledgeBaseManager:
         # prune when ``updated_at`` is recent enough that an init could still
         # be wiring things up.
         base_exists = self.base_dir.exists()
-        grace_cutoff = datetime.now() - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        now = datetime.now(timezone.utc)
+        grace = timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        utc_cutoff = now - grace
+        # Legacy writers used local wall time. Convert before subtracting the
+        # grace period so daylight saving transitions preserve that comparison.
+        local_cutoff = now.astimezone().replace(tzinfo=None) - grace
         for kb_name, kb_entry in list(config_kbs.items()):
             # Connected KBs (Obsidian vaults, linked indexes) live outside
             # ``base_dir`` — they have no on-disk KB folder by design, so the
@@ -701,7 +633,7 @@ class KnowledgeBaseManager:
                 kb_list.add(kb_name)
                 continue
             if directory_missing:
-                if _entry_updated_after(kb_entry, grace_cutoff):
+                if _entry_updated_after(kb_entry, local_cutoff=local_cutoff, utc_cutoff=utc_cutoff):
                     kb_list.add(kb_name)
                     continue
                 logger.warning(
@@ -836,6 +768,7 @@ class KnowledgeBaseManager:
 
         logger.info(f"Auto-registered KB '{name}' to kb_config.json")
 
+    @_catalog_writer
     def register_knowledge_base(self, name: str, description: str = "", set_default: bool = False):
         """Register a knowledge base"""
         name = validate_knowledge_base_name(name)
@@ -849,12 +782,11 @@ class KnowledgeBaseManager:
 
         self.config["knowledge_bases"][name] = {"path": name, "description": description}
 
-        # Only set default if explicitly requested
         if set_default:
-            self.set_default(name)
-
+            self.config.setdefault("defaults", {})["default_kb"] = name
         self._save_config()
 
+    @_catalog_writer
     def register_connected_entry(self, name: str, entry: dict) -> bool:
         """Adopt an already-built connected-KB entry under this manager.
 
@@ -874,7 +806,6 @@ class KnowledgeBaseManager:
             raise ValueError(f"Not a connected knowledge base entry: {name}")
         _assert_move_id_available(self.base_dir, name)
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             return False
@@ -882,6 +813,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return True
 
+    @_catalog_writer
     def register_obsidian_vault(self, name: str, vault_path: str, description: str = "") -> dict:
         """Register a connected Obsidian vault as a pointer-type KB.
 
@@ -896,7 +828,6 @@ class KnowledgeBaseManager:
         if not vault.is_dir():
             raise ValueError(f"Vault path is not a directory: {vault_path}")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -915,6 +846,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
+    @_catalog_writer
     def register_linked_kb(
         self,
         name: str,
@@ -941,7 +873,6 @@ class KnowledgeBaseManager:
         if not folder.is_dir():
             raise ValueError(f"Folder path is not a directory: {external_path}")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -968,6 +899,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
+    @_catalog_writer
     def register_subagent_connection(
         self,
         name: str,
@@ -991,7 +923,6 @@ class KnowledgeBaseManager:
                 raise ValueError(f"Working directory is not a directory: {cwd}")
             resolved_cwd = str(folder.resolve())
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1002,6 +933,7 @@ class KnowledgeBaseManager:
             "type": SUBAGENT_KB_TYPE,
             "agent_kind": agent_kind,
             "cwd": resolved_cwd,
+            "connection_id": uuid.uuid4().hex,
             "description": description or f"Connected subagent: {name}",
             "status": "ready",
             "created_at": now,
@@ -1009,8 +941,15 @@ class KnowledgeBaseManager:
         }
         knowledge_bases[name] = entry
         self._save_config()
+        try:
+            from deeptutor.services.subagent.sessions import forget_connection
+
+            forget_connection(name)
+        except Exception as exc:  # pragma: no cover - best-effort cleanup
+            logger.warning("Failed to clear subagent sessions for %r on connect: %s", name, exc)
         return entry
 
+    @_catalog_writer
     def register_lightrag_server_kb(
         self,
         name: str,
@@ -1036,7 +975,6 @@ class KnowledgeBaseManager:
         if not server_url:
             raise ValueError("LightRAG server URL is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1061,6 +999,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
+    @_catalog_writer
     def register_marginnote4_kb(
         self,
         name: str,
@@ -1081,7 +1020,6 @@ class KnowledgeBaseManager:
         name = validate_knowledge_base_name(name)
         _assert_move_id_available(self.base_dir, name)
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1134,6 +1072,7 @@ class KnowledgeBaseManager:
                 return other_name
         return None
 
+    @_catalog_writer
     def register_ima_kb(
         self,
         name: str,
@@ -1168,7 +1107,6 @@ class KnowledgeBaseManager:
         if not knowledge_base_id:
             raise ValueError("IMA knowledge base ID is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1192,6 +1130,38 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
+    @_catalog_writer
+    def register_mcp_kb(
+        self, name: str, *, source: str, catalog_entry: str, repository: str, owner: str
+    ) -> dict:
+        """Persist a scoped reference only. Authentication stays in the MCP service."""
+        name = validate_knowledge_base_name(name)
+        _assert_move_id_available(self.base_dir, name)
+        bases = self.config.setdefault("knowledge_bases", {})
+        if name in bases:
+            raise ValueError(f"A knowledge base named '{name}' already exists.")
+        now = datetime.now().isoformat()
+        entry = {
+            "path": name,
+            "type": MCP_KB_TYPE,
+            "rag_provider": MCP_PROVIDER,
+            "mcp": {
+                "source": source,
+                "catalog_entry": catalog_entry,
+                "repository": repository,
+                "owner": owner,
+            },
+            "description": f"MCP · {catalog_entry} · {repository or source.split(':', 1)[-1]}",
+            "status": "ready",
+            "needs_reindex": False,
+            "created_at": now,
+            "updated_at": now,
+        }
+        bases[name] = entry
+        self._save_config()
+        return entry
+
+    @_catalog_writer
     def register_weknora_kb(
         self,
         name: str,
@@ -1212,7 +1182,6 @@ class KnowledgeBaseManager:
         if not api_key:
             raise ValueError("A WeKnora API key is required.")
 
-        self.config = self._load_config()
         knowledge_bases = self.config.setdefault("knowledge_bases", {})
         if name in knowledge_bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1235,6 +1204,7 @@ class KnowledgeBaseManager:
         self._save_config()
         return entry
 
+    @_catalog_writer
     def register_kiwix_kb(
         self,
         name: str,
@@ -1253,7 +1223,6 @@ class KnowledgeBaseManager:
         name = validate_knowledge_base_name(name)
         server_url = normalize_base_url(server_url)
         zim_name = validate_zim_name(zim_name)
-        self.config = self._load_config()
         bases = self.config.setdefault("knowledge_bases", {})
         if name in bases:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
@@ -1282,13 +1251,13 @@ class KnowledgeBaseManager:
         ``base_dir`` — resolve them to their external pointer so callers that
         ask for "where is this KB's data" reach the right place.
         """
-        self.config = self._load_config()
+        config = self._load_config()
         if name is None:
-            name = self.config.get("default")
+            name = config.get("defaults", {}).get("default_kb")
             if name is None:
                 raise ValueError("No default knowledge base set")
 
-        entry = self.config.get("knowledge_bases", {}).get(name, {})
+        entry = config.get("knowledge_bases", {}).get(name, {})
         external = external_root_of(entry)
         if external:
             folder = Path(external).expanduser()
@@ -1311,11 +1280,11 @@ class KnowledgeBaseManager:
         )
 
         entry = self.config.get("knowledge_bases", {}).get(name or kb_dir.name, {})
-        if entry.get("embedding_selection") and binding_status(entry)[0] != "ready":
+        if entry.get("embedding_selection") and binding_status(entry, kb_dir=kb_dir)[0] != "ready":
             raise ValueError(
                 "The bound embedding model is unavailable or changed. Check this knowledge base's model settings."
             )
-        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry))
+        active_storage = resolve_storage_dir_for_read(kb_dir, entry_signature(entry, kb_dir=kb_dir))
         legacy_storage = kb_dir / "rag_storage"
         if active_storage is not None:
             return active_storage
@@ -1343,14 +1312,7 @@ class KnowledgeBaseManager:
         if name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {name}")
 
-        # Persist default KB selection via the canonical KB config service.
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            kb_config_service.set_default_kb(name)
-        except Exception as e:
-            logger.warning(f"Failed to save default to centralized config: {e}")
+        self.config_service.set_default_kb(name)
 
     def get_default(self, *, available_names: list[str] | None = None) -> str | None:
         """
@@ -1367,16 +1329,9 @@ class KnowledgeBaseManager:
         """
         kb_list = available_names if available_names is not None else self.list_knowledge_bases()
 
-        # Try centralized config first
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            default_kb = kb_config_service.get_default_kb()
-            if default_kb and default_kb in kb_list:
-                return default_kb
-        except Exception:
-            pass
+        default_kb = self.config_service.get_default_kb()
+        if default_kb and default_kb in kb_list:
+            return default_kb
 
         # Fallback to first knowledge base in sorted list
         if kb_list:
@@ -1409,8 +1364,8 @@ class KnowledgeBaseManager:
                 return {}
 
         # First, try kb_config.json (authoritative source)
-        self.config = self._load_config()
-        kb_config = self.config.get("knowledge_bases", {}).get(kb_name, {})
+        config = self._load_config()
+        kb_config = config.get("knowledge_bases", {}).get(kb_name, {})
 
         if kb_config:
             # Build metadata from config
@@ -1443,6 +1398,7 @@ class KnowledgeBaseManager:
                 "agent_kind": kb_config.get("agent_kind"),
                 "cwd": kb_config.get("cwd"),
                 "partner_id": kb_config.get("partner_id"),
+                "connection_id": kb_config.get("connection_id"),
             }
             metadata.update(self._embedding_fields(kb_config))
             # Remove None values
@@ -1757,7 +1713,7 @@ class KnowledgeBaseManager:
         pageindex_provider = rag_provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}
         from deeptutor.services.rag.embedding_binding import entry_signature
 
-        active_signature = None if pageindex_provider else entry_signature(kb_config)
+        active_signature = None if pageindex_provider else entry_signature(kb_config, kb_dir=kb_dir)
         if provider_uses_embedding_versions(rag_provider):
             matched_entry = (
                 find_matching_version(kb_probe_dir, active_signature)
@@ -1772,10 +1728,17 @@ class KnowledgeBaseManager:
                 # docstore.json) and is the dominant cost of kb list / the
                 # knowledge API (see issue #859).
                 matched_path = matched_entry.get("storage_path")
-                active_match = any(
-                    entry.get("storage_path") == matched_path and entry.get("ready")
-                    for entry in index_versions
-                )
+                for version in index_versions:
+                    if version.get("storage_path") != matched_path or not version.get("ready"):
+                        continue
+                    active_match = True
+                    # Display a verified legacy width without rewriting its
+                    # immutable on-disk signature or other historical metadata.
+                    if version.get("dimension") == 0:
+                        width = matched_entry.get("dimension") or kb_config.get("embedding_dim")
+                        if width and kb_config.get("embedding_status") == "ready":
+                            version["dimension"] = width
+                    break
         else:
             active_match = rag_initialized
 
@@ -1790,7 +1753,13 @@ class KnowledgeBaseManager:
             "rag_provider": rag_provider,
             "needs_reindex": effective_needs_reindex,
             "index_versions": index_versions,
-            "active_signature": active_signature.hash() if active_signature else None,
+            "active_signature": (
+                matched_entry["signature"]
+                if provider_uses_embedding_versions(rag_provider) and matched_entry
+                else active_signature.hash()
+                if active_signature
+                else None
+            ),
             "active_match": active_match,
             # Include status and progress in statistics for backward compatibility
             "status": status,
@@ -1799,7 +1768,14 @@ class KnowledgeBaseManager:
 
         return info
 
-    def delete_knowledge_base(self, name: str, confirm: bool = False) -> bool:
+    def delete_knowledge_base(
+        self,
+        name: str,
+        confirm: bool = False,
+        *,
+        expected_type: Any = _UNSET,
+        expected_connection_id: Any = _UNSET,
+    ) -> bool:
         """
         Delete a knowledge base
 
@@ -1810,11 +1786,43 @@ class KnowledgeBaseManager:
         Returns:
             True if deleted successfully
         """
+        if not confirm:
+            # Ask for confirmation in CLI
+            print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
+            print(f"   Path: {self.base_dir / name}")
+            response = input("Are you sure? Type 'yes' to confirm: ")
+            if response.lower() != "yes":
+                print("Deletion cancelled.")
+                return False
+
+        from deeptutor.knowledge.staging import STAGING_LOCK_DIRNAME, raw_staging_lock
+
+        if name == STAGING_LOCK_DIRNAME:
+            raise ValueError(f"Knowledge base not found: {name}")
+
+        # Wait for per-KB writers before taking the shared catalog lock.
+        kb_dir = self.base_dir / name
+        with raw_staging_lock(kb_dir / "raw"), metadata_update(kb_dir):
+            if expected_type is _UNSET and expected_connection_id is _UNSET:
+                return self._delete_knowledge_base(name)
+            return self._delete_knowledge_base(
+                name,
+                expected_type=expected_type,
+                expected_connection_id=expected_connection_id,
+            )
+
+    @_catalog_writer
+    def _delete_knowledge_base(
+        self,
+        name: str,
+        *,
+        expected_type: Any = _UNSET,
+        expected_connection_id: Any = _UNSET,
+    ) -> bool:
         # Look up against the raw config rather than ``list_knowledge_bases``:
         # the latter prunes orphan entries (dir missing) as a side effect, so
         # calling it here would race-delete the entry we are about to clean up
         # and then raise "not found" on the now-empty config.
-        self.config = self._load_config()
         config_kbs = self.config.get("knowledge_bases", {})
         if name not in config_kbs and not (self.base_dir / name).exists():
             raise ValueError(f"Knowledge base not found: {name}")
@@ -1830,6 +1838,13 @@ class KnowledgeBaseManager:
         # folder at all. Deleting one must only drop our pointer entry; never
         # touch what it references, and don't warn about the "missing" folder.
         entry = config_kbs.get(name, {})
+        if expected_type is not _UNSET and entry.get("type") != expected_type:
+            raise ValueError(f"Knowledge base not found: {name}")
+        if (
+            expected_connection_id is not _UNSET
+            and entry.get("connection_id") != expected_connection_id
+        ):
+            raise ValueError(f"Knowledge base not found: {name}")
         connected = is_connected_kb(entry)
         if connected:
             dir_exists = False
@@ -1838,48 +1853,74 @@ class KnowledgeBaseManager:
         # in an external resource the user manages. Leaving it behind would also
         # resurrect every paired device the moment a library of the same name is
         # connected again.
-        if not confirm:
-            # Ask for confirmation in CLI
-            print(f"⚠️  Warning: This will permanently delete the knowledge base '{name}'")
-            print(f"   Path: {kb_dir}")
-            response = input("Are you sure? Type 'yes' to confirm: ")
-            if response.lower() != "yes":
-                print("Deletion cancelled.")
-                return False
-
         if entry.get("type") == MARGINNOTE4_KB_TYPE:
             self._delete_marginnote4_store(name, entry)
 
         if dir_exists:
+            from contextlib import ExitStack
 
-            def _on_rmtree_error(func, path, exc_info):
-                exc = exc_info[1]
-                if isinstance(exc, FileNotFoundError):
-                    # Race: something else removed the entry between walk and unlink.
-                    return
-                # On Windows (and some bind-mounted filesystems) a read-only bit
-                # or a stale handle from a failed RAG init can block removal.
-                # Clear the read-only bit and retry once; if it still fails, log
-                # and continue so the config entry gets cleaned up regardless —
-                # leaving the KB stuck in the list is worse than orphan files on
-                # disk (issue #370).
+            from deeptutor.knowledge.indexing_run import _lease_is_held
+            from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+            with ExitStack() as ownership:
                 try:
-                    current_mode = os.stat(path).st_mode
-                    writable_mode = current_mode | stat.S_IWRITE
-                    if stat.S_ISDIR(current_mode):
-                        # POSIX directories need execute permission to remain
-                        # traversable. Replacing the whole mode with S_IWRITE
-                        # leaves an orphan that even later cleanup cannot enter.
-                        writable_mode |= stat.S_IXUSR
-                    os.chmod(path, writable_mode)
-                    func(path)
-                except Exception as retry_exc:
+                    ownership.enter_context(VisualAssetStore(kb_dir).transaction(blocking=False))
+                except OSError as exc:
                     logger.warning(
-                        f"Could not remove '{path}' while deleting KB '{name}': "
-                        f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        "Cannot delete KB '%s' while source figures are in use: %s", name, exc
+                    )
+                    return False
+                if _lease_is_held(kb_dir):
+                    logger.warning("Cannot delete KB '%s' while an indexing worker owns it", name)
+                    return False
+                # Reclaim the derived parse cache while the raw bytes are still
+                # readable: entries are keyed by each source file's content hash.
+                # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+                # included, symlinks skipped because only the link goes away — and
+                # derive the cache root from this KB's directory, not from the
+                # request scope (library-view requests run in the account scope).
+                # Best-effort: a cache failure must never leave the KB stuck in the
+                # list (cf. the rmtree handling below and issue #370).
+                raw_dir = kb_dir / "raw"
+                source_files = (
+                    path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+                )
+                try:
+                    reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+                except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                    logger.warning(
+                        f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                        "Continuing; the KB is still deleted."
                     )
 
-            shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
+                def _on_rmtree_error(func, path, exc_info):
+                    exc = exc_info[1]
+                    if isinstance(exc, FileNotFoundError):
+                        # Race: something else removed the entry between walk and unlink.
+                        return
+                    # On Windows (and some bind-mounted filesystems) a read-only bit
+                    # or a stale handle from a failed RAG init can block removal.
+                    # Clear the read-only bit and retry once; if it still fails, log
+                    # and continue so the config entry gets cleaned up regardless —
+                    # leaving the KB stuck in the list is worse than orphan files on
+                    # disk (issue #370).
+                    try:
+                        current_mode = os.stat(path).st_mode
+                        writable_mode = current_mode | stat.S_IWRITE
+                        if stat.S_ISDIR(current_mode):
+                            # POSIX directories need execute permission to remain
+                            # traversable. Replacing the whole mode with S_IWRITE
+                            # leaves an orphan that even later cleanup cannot enter.
+                            writable_mode |= stat.S_IXUSR
+                        os.chmod(path, writable_mode)
+                        func(path)
+                    except Exception as retry_exc:
+                        logger.warning(
+                            f"Could not remove '{path}' while deleting KB '{name}': "
+                            f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        )
+
+                shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
         elif not connected:
             logger.warning(
                 f"KB directory '{kb_dir}' missing on disk; cleaning up orphaned config entry."
@@ -1890,11 +1931,19 @@ class KnowledgeBaseManager:
             del self.config["knowledge_bases"][name]
 
         # Update default if this was the default
-        if self.config.get("default") == name:
-            remaining = [n for n in self.config.get("knowledge_bases", {}).keys() if n != name]
-            self.config["default"] = sorted(remaining)[0] if remaining else None
+        if self.config["defaults"].get("default_kb") == name:
+            self.config["defaults"]["default_kb"] = min(
+                self.config["knowledge_bases"], default=None
+            )
 
         self._save_config()
+        if entry.get("type") == SUBAGENT_KB_TYPE:
+            try:
+                from deeptutor.services.subagent.sessions import forget_connection
+
+                forget_connection(name)
+            except Exception as exc:  # pragma: no cover - best-effort cleanup
+                logger.warning("Failed to clear subagent sessions for %r on delete: %s", name, exc)
         return True
 
     def _delete_marginnote4_store(self, name: str, entry: dict) -> None:
@@ -1990,63 +2039,32 @@ class KnowledgeBaseManager:
 
         Raises:
             ValueError: If KB not found or folder doesn't exist
+            LinkedFolderUnavailableError: If the folder can't be read
         """
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
 
-        # Normalize path (cross-platform: handles ~, relative paths, etc.)
-        folder = Path(folder_path).expanduser().resolve()
+        folder, file_count = scan_for_kb(
+            self.base_dir / kb_name, self.get_kb_entry(kb_name), scan_link_target, folder_path
+        )
+        return self.record_linked_folder(kb_name, folder, file_count)
 
-        if not folder.exists():
-            raise ValueError(f"Folder does not exist: {folder}")
-        if not folder.is_dir():
-            raise ValueError(f"Path is not a directory: {folder}")
-
-        files = FileTypeRouter.collect_supported_files(folder, recursive=True)
-
-        # Generate folder ID
+    def record_linked_folder(self, kb_name: str, folder: Path, file_count: int) -> dict:
+        """Save an already scanned folder as linked, returning a known one as is."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
 
         folder_id = hashlib.md5(  # noqa: S324
             str(folder).encode(), usedforsecurity=False
         ).hexdigest()[:8]
-
-        # Load existing linked folders from metadata
-        kb_dir = self.base_dir / kb_name
-        metadata_file = kb_dir / "metadata.json"
-        metadata: dict = {}
-
-        if metadata_file.exists():
-            try:
-                with open(metadata_file, encoding="utf-8") as fp:
-                    metadata = json.load(fp)
-            except Exception:
-                metadata = {}
-
-        if "linked_folders" not in metadata:
-            metadata["linked_folders"] = []
-
-        # Check if already linked
-        existing_ids = [item["id"] for item in metadata.get("linked_folders", [])]
-        if folder_id in existing_ids:
-            # If already linked, treat as success (idempotent)
-            # Find and return existing info
-            for item in metadata.get("linked_folders", []):
-                if item["id"] == folder_id:
-                    return item
-
-        # Add folder info
         folder_info = {
             "id": folder_id,
             "path": str(folder),
             "added_at": datetime.now().isoformat(),
-            "file_count": len(files),
+            "file_count": file_count,
             "last_sync": None,
         }
-        metadata["linked_folders"].append(folder_info)
-
-        atomic_write_json(metadata_file, metadata)
-
-        return folder_info
+        return self._add_metadata_entry(kb_name, "linked_folders", folder_info)
 
     def get_linked_folders(self, kb_name: str) -> list[dict]:
         """
@@ -2061,18 +2079,8 @@ class KnowledgeBaseManager:
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
 
-        kb_dir = self.base_dir / kb_name
-        metadata_file = kb_dir / "metadata.json"
-
-        if not metadata_file.exists():
-            return []
-
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                metadata = json.load(f)
-                return metadata.get("linked_folders", [])
-        except Exception:
-            return []
+        metadata = read_metadata(self.base_dir / kb_name / "metadata.json", strict=False)
+        return metadata.get("linked_folders", [])
 
     def unlink_folder(self, kb_name: str, folder_id: str) -> bool:
         """
@@ -2085,32 +2093,7 @@ class KnowledgeBaseManager:
         Returns:
             True if unlinked successfully, False if not found
         """
-        if kb_name not in self.list_knowledge_bases():
-            raise ValueError(f"Knowledge base not found: {kb_name}")
-
-        kb_dir = self.base_dir / kb_name
-        metadata_file = kb_dir / "metadata.json"
-
-        if not metadata_file.exists():
-            return False
-
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                metadata = json.load(f)
-        except Exception:
-            return False
-
-        linked = metadata.get("linked_folders", [])
-        new_linked = [f for f in linked if f["id"] != folder_id]
-
-        if len(new_linked) == len(linked):
-            return False  # Not found
-
-        metadata["linked_folders"] = new_linked
-
-        atomic_write_json(metadata_file, metadata)
-
-        return True
+        return self._remove_metadata_entry(kb_name, "linked_folders", folder_id)
 
     def scan_linked_folder(self, folder_path: str, provider: str = DEFAULT_PROVIDER) -> list[str]:
         """
@@ -2148,6 +2131,9 @@ class KnowledgeBaseManager:
 
         Returns:
             Dict with 'new_files', 'modified_files', and 'has_changes' keys
+
+        Raises:
+            LinkedFolderUnavailableError: If the folder is gone or can't be read
         """
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
@@ -2159,36 +2145,13 @@ class KnowledgeBaseManager:
         if not folder_info:
             raise ValueError(f"Linked folder not found: {folder_id}")
 
-        folder_path = Path(folder_info["path"]).expanduser().resolve()
-        synced_files = folder_info.get("synced_files", {})
-
-        new_files = []
-        modified_files = []
-
-        for file_path in FileTypeRouter.collect_supported_files(folder_path, recursive=True):
-            file_str = str(file_path)
-            file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
-
-            if file_str in synced_files:
-                # Check if modified since last sync
-                prev_mtime_str = synced_files[file_str]
-                try:
-                    prev_mtime = datetime.fromisoformat(prev_mtime_str)
-                    if file_mtime > prev_mtime:
-                        modified_files.append(file_str)
-                except Exception:
-                    modified_files.append(file_str)
-            else:
-                # New file (not in synced files)
-                new_files.append(file_str)
-
-        return {
-            "new_files": sorted(new_files),
-            "modified_files": sorted(modified_files),
-            "has_changes": len(new_files) > 0 or len(modified_files) > 0,
-            "new_count": len(new_files),
-            "modified_count": len(modified_files),
-        }
+        return scan_for_kb(
+            self.base_dir / kb_name,
+            self.get_kb_entry(kb_name),
+            find_folder_changes,
+            folder_info["path"],
+            folder_info.get("synced_files", {}),
+        )
 
     def update_folder_sync_state(
         self,
@@ -2212,50 +2175,77 @@ class KnowledgeBaseManager:
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
 
+        mtimes = {}
+        for file_path in synced_files:
+            try:
+                if source_mtimes is not None:
+                    if file_path in source_mtimes:
+                        mtimes[file_path] = source_mtimes[file_path]
+                else:
+                    path = Path(file_path)
+                    if path.exists():
+                        mtimes[file_path] = datetime.fromtimestamp(path.stat().st_mtime).isoformat()
+            except Exception as exc:
+                # Leave the file unrecorded so the next scan retries it.
+                logger.warning(
+                    f"Failed to record sync state for '{file_path}' in folder "
+                    f"'{folder_id}' of KB '{kb_name}': {exc}"
+                )
+
+        with self._edit_metadata(kb_name) as (metadata, save):
+            for folder in metadata.get("linked_folders", []):
+                if folder["id"] == folder_id:
+                    folder["last_sync"] = datetime.now().isoformat()
+                    states = folder.setdefault("synced_files", {})
+                    states.update(mtimes)
+                    folder["file_count"] = len(states)
+                    save()
+                    return
+
+    @contextmanager
+    def _edit_metadata(self, kb_name: str):
         kb_dir = self.base_dir / kb_name
-        metadata_file = kb_dir / "metadata.json"
+        with edit_metadata(kb_dir, lock=metadata_update, write=atomic_write_json) as edit:
+            # Deletion takes the same lock. If it won while we waited, don't
+            # recreate its directory or hold the catalog while waiting for it.
+            if self.get_kb_entry(kb_name) is None:
+                raise ValueError(f"Knowledge base not found: {kb_name}")
+            yield edit
 
-        if not metadata_file.exists():
-            return
+    def _add_metadata_entry(self, kb_name: str, key: str, info: dict) -> dict:
+        with self._edit_metadata(kb_name) as (metadata, save):
+            entries = metadata.setdefault(key, [])
+            for entry in entries:
+                if entry.get("id") == info["id"]:
+                    return entry
+            entries.append(info)
+            save()
+            return info
 
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                metadata = json.load(f)
-        except Exception:
-            return
+    def _remove_metadata_entry(self, kb_name: str, key: str, entry_id: str) -> bool:
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        with self._edit_metadata(kb_name) as (metadata, save):
+            entries = metadata.get(key, [])
+            remaining = [entry for entry in entries if entry.get("id") != entry_id]
+            if len(remaining) == len(entries):
+                return False
+            metadata[key] = remaining
+            save()
+            return True
 
-        linked = metadata.get("linked_folders", [])
-
-        for folder in linked:
-            if folder["id"] == folder_id:
-                # Record sync timestamp
-                folder["last_sync"] = datetime.now().isoformat()
-
-                # Record file modification times
-                file_states = folder.get("synced_files", {})
-                for file_path in synced_files:
-                    try:
-                        if source_mtimes is not None:
-                            if file_path in source_mtimes:
-                                file_states[file_path] = source_mtimes[file_path]
-                        else:
-                            p = Path(file_path)
-                            if p.exists():
-                                mtime = datetime.fromtimestamp(p.stat().st_mtime)
-                                file_states[file_path] = mtime.isoformat()
-                    except Exception as exc:
-                        # Recording failed: leave the file un-recorded so the
-                        # next scan re-syncs it instead of trusting a missing
-                        # mtime, and make the degradation visible in logs.
-                        logger.warning(
-                            f"Failed to record sync state for '{file_path}' in folder "
-                            f"'{folder_id}' of KB '{kb_name}': {exc}"
-                        )
-
-                folder["synced_files"] = file_states
-                folder["file_count"] = len(file_states)
-                atomic_write_json(metadata_file, metadata)
-                break
+    def _update_source_state(
+        self, kb_name: str, key: str, source_id: str, fields: dict
+    ) -> dict | None:
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        with self._edit_metadata(kb_name) as (metadata, save):
+            for source in metadata.get(key, []):
+                if source.get("id") == source_id:
+                    source.update(fields)
+                    save()
+                    return source
+        return None
 
     # ------------------------------------------------------------------
     # GitHub source management
@@ -2265,22 +2255,12 @@ class KnowledgeBaseManager:
         """Register a GitHub repo as a document source for a KB."""
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
-        repo_clean = repo.strip().rstrip("/")
-        if repo_clean.endswith(".git"):
-            repo_clean = repo_clean[:-4]
-        if "github.com/" in repo_clean:
-            repo_clean = repo_clean.split("github.com/", 1)[-1]
-        repo_clean = repo_clean.strip("/")
+        from deeptutor.services.github_source.client import normalize_repo
+
+        repo_clean = normalize_repo(repo)
         source_id = hashlib.md5(  # noqa: S324
             f"{repo_clean}:{branch}:{path}".encode(), usedforsecurity=False
         ).hexdigest()[:8]
-        kb_dir = self.base_dir / kb_name
-        metadata_file = kb_dir / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        sources = metadata.get("github_sources", [])
-        for existing in sources:
-            if existing.get("id") == source_id:
-                return existing
         source_info = {
             "id": source_id,
             "repo": repo_clean,
@@ -2295,51 +2275,107 @@ class KnowledgeBaseManager:
             "files_synced": 0,
             "added_at": datetime.now().isoformat(),
         }
-        sources.append(source_info)
-        metadata["github_sources"] = sources
-        atomic_write_json(metadata_file, metadata)
-        return source_info
+        return self._add_metadata_entry(kb_name, "github_sources", source_info)
 
     def remove_github_source(self, kb_name, source_id):
         """Remove a GitHub source from a KB."""
-        if kb_name not in self.list_knowledge_bases():
-            raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        sources = metadata.get("github_sources", [])
-        new_sources = [s for s in sources if s.get("id") != source_id]
-        if len(new_sources) == len(sources):
-            return False
-        metadata["github_sources"] = new_sources
-        atomic_write_json(metadata_file, metadata)
-        return True
+        return self._remove_metadata_entry(kb_name, "github_sources", source_id)
 
     def get_github_sources(self, kb_name):
         """Return all GitHub sources registered for a KB."""
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
+        metadata = read_metadata(self.base_dir / kb_name / "metadata.json", strict=False)
         return metadata.get("github_sources", [])
 
     def update_github_source_state(self, kb_name, source_id, **fields):
         """Persist sync state fields into a GitHub source entry."""
-        if kb_name not in self.list_knowledge_bases():
-            raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        sources = metadata.get("github_sources", [])
-        for src in sources:
-            if src.get("id") == source_id:
-                src.update(fields)
-                atomic_write_json(metadata_file, metadata)
-                return
+        self._update_source_state(kb_name, "github_sources", source_id, fields)
 
     def get_all_github_sources(self):
         """Scan every KB and return (kb_name, source_dict) pairs."""
         result = []
         for kb_name in self.list_knowledge_bases():
             for src in self.get_github_sources(kb_name):
+                result.append((kb_name, src))
+        return result
+
+    # ------------------------------------------------------------------
+    # Zotero source management
+    # ------------------------------------------------------------------
+
+    def add_zotero_source(
+        self,
+        kb_name: str,
+        *,
+        library_type: str = "user",
+        library_id: str = "",
+        collection_key: str = "",
+        collection_name: str = "",
+    ):
+        """Register a Zotero library/collection as a PDF source for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        ltype = str(library_type or "user").strip().lower()
+        if ltype not in {"user", "group"}:
+            raise ValueError("library_type must be 'user' or 'group'")
+        lid = str(library_id or "").strip()
+        if not lid and ltype == "user":
+            from deeptutor.services.config.runtime_settings import (
+                load_zotero_settings,
+                may_use_saved_zotero_credentials,
+            )
+
+            if may_use_saved_zotero_credentials():
+                lid = str(load_zotero_settings().get("user_id") or "").strip()
+        if not lid:
+            raise ValueError(
+                "Zotero library_id is required (or configure a default Zotero User ID in Settings)."
+            )
+        if not (lid.isascii() and lid.isdigit()):
+            raise ValueError("Zotero library_id must contain only digits")
+        ckey = str(collection_key or "").strip()
+        cname = str(collection_name or "").strip()
+        source_id = hashlib.md5(  # noqa: S324
+            f"{ltype}:{lid}:{ckey}".encode(), usedforsecurity=False
+        ).hexdigest()[:8]
+        source_info = {
+            "id": source_id,
+            "library_type": ltype,
+            "library_id": lid,
+            "collection_key": ckey,
+            "collection_name": cname,
+            "enabled": True,
+            "last_synced_version": 0,
+            "last_synced_at": "",
+            "last_sync_status": "pending",
+            "last_sync_error": None,
+            "files_synced": 0,
+            "synced_files": {},
+            "added_at": datetime.now().isoformat(),
+        }
+        return self._add_metadata_entry(kb_name, "zotero_sources", source_info)
+
+    def remove_zotero_source(self, kb_name: str, source_id: str) -> bool:
+        """Remove a Zotero source from a KB."""
+        return self._remove_metadata_entry(kb_name, "zotero_sources", source_id)
+
+    def get_zotero_sources(self, kb_name: str):
+        """Return all Zotero sources registered for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata = read_metadata(self.base_dir / kb_name / "metadata.json", strict=False)
+        return metadata.get("zotero_sources", [])
+
+    def update_zotero_source_state(self, kb_name: str, source_id: str, **fields):
+        """Persist sync state fields into a Zotero source entry."""
+        self._update_source_state(kb_name, "zotero_sources", source_id, fields)
+
+    def get_all_zotero_sources(self):
+        """Scan every KB and return (kb_name, source_dict) pairs."""
+        result = []
+        for kb_name in self.list_knowledge_bases():
+            for src in self.get_zotero_sources(kb_name):
                 result.append((kb_name, src))
         return result
 
@@ -2368,13 +2404,6 @@ class KnowledgeBaseManager:
         source_id = hashlib.md5(  # noqa: S324
             normalized_url.encode(), usedforsecurity=False
         ).hexdigest()[:8]
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        sources = metadata.get("web_sources", [])
-        for existing in sources:
-            if existing.get("id") == source_id:
-                return existing
-
         source_info = {
             "id": source_id,
             "url": normalized_url,
@@ -2390,45 +2419,22 @@ class KnowledgeBaseManager:
             "last_sync_error": None,
             "added_at": datetime.now().isoformat(),
         }
-        sources.append(source_info)
-        metadata["web_sources"] = sources
-        atomic_write_json(metadata_file, metadata)
-        return source_info
+        return self._add_metadata_entry(kb_name, "web_sources", source_info)
 
     def remove_web_source(self, kb_name: str, source_id: str) -> bool:
         """Remove a web source from a KB."""
-        if kb_name not in self.list_knowledge_bases():
-            raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        sources = metadata.get("web_sources", [])
-        remaining = [source for source in sources if source.get("id") != source_id]
-        if len(remaining) == len(sources):
-            return False
-
-        metadata["web_sources"] = remaining
-        atomic_write_json(metadata_file, metadata)
-        return True
+        return self._remove_metadata_entry(kb_name, "web_sources", source_id)
 
     def get_web_sources(self, kb_name: str) -> list[dict]:
         """Return all web sources registered for a KB."""
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
+        metadata = read_metadata(self.base_dir / kb_name / "metadata.json", strict=False)
         return metadata.get("web_sources", [])
 
     def update_web_source_state(self, kb_name: str, source_id: str, **fields: object) -> None:
         """Persist sync state fields into a web source entry."""
-        if kb_name not in self.list_knowledge_bases():
-            raise ValueError(f"Knowledge base not found: {kb_name}")
-        metadata_file = self.base_dir / kb_name / "metadata.json"
-        metadata = self._read_kb_metadata(metadata_file)
-        for source in metadata.get("web_sources", []):
-            if source.get("id") == source_id:
-                source.update(fields)
-                atomic_write_json(metadata_file, metadata)
-                return
+        self._update_source_state(kb_name, "web_sources", source_id, fields)
 
     def update_web_source_schedule(
         self,
@@ -2439,39 +2445,25 @@ class KnowledgeBaseManager:
         sync_interval_hours: int,
     ) -> dict:
         """Persist the reviewable schedule fields for one web source."""
-        source = next(
-            (item for item in self.get_web_sources(kb_name) if item.get("id") == source_id),
-            None,
+        source = self._update_source_state(
+            kb_name,
+            "web_sources",
+            source_id,
+            {"auto_sync_enabled": auto_sync_enabled, "sync_interval_hours": sync_interval_hours},
         )
         if source is None:
             raise ValueError(f"Source '{source_id}' not found")
-        self.update_web_source_state(
-            kb_name,
-            source_id,
-            auto_sync_enabled=auto_sync_enabled,
-            sync_interval_hours=sync_interval_hours,
-        )
-        return next(item for item in self.get_web_sources(kb_name) if item.get("id") == source_id)
+        return source
 
     def get_all_web_sources(self) -> list[tuple[str, dict]]:
         """Scan every KB and return (kb_name, source_dict) pairs."""
         result = []
         for kb_name in self.list_knowledge_bases():
-            for source in self.get_web_sources(kb_name):
+            # An unreadable inventory must not reconcile away this owner's jobs.
+            metadata = read_metadata(self.base_dir / kb_name / "metadata.json")
+            for source in metadata.get("web_sources", []):
                 result.append((kb_name, source))
         return result
-
-    @staticmethod
-    def _read_kb_metadata(metadata_file):
-        """Load metadata.json, returning {} on absence or parse error."""
-        if not metadata_file.exists():
-            return {}
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            return {}
-        return data if isinstance(data, dict) else {}
 
 
 def main():

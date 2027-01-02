@@ -30,6 +30,7 @@ def test_known_engines() -> None:
         "pymupdf4llm",
         "liteparse",
         "tika",
+        "paddle",
     }
 
 
@@ -43,6 +44,7 @@ def test_list_engines_reports_metadata_and_availability() -> None:
         "pymupdf4llm",
         "liteparse",
         "tika",
+        "paddle",
     }
     assert engines["text_only"]["available"] is True
     assert engines["text_only"]["needs_local_models"] is False
@@ -55,6 +57,9 @@ def test_list_engines_reports_metadata_and_availability() -> None:
     assert engines["liteparse"]["needs_local_models"] is False
     assert engines["tika"]["available"] is True
     assert engines["tika"]["needs_local_models"] is False
+    # PaddleOCR is a cloud backend — always available, no local models.
+    assert engines["paddle"]["available"] is True
+    assert engines["paddle"]["needs_local_models"] is False
 
 
 def test_get_parser_unknown_raises() -> None:
@@ -156,6 +161,9 @@ def test_mineru_advertises_current_document_and_image_formats() -> None:
     assert MIN_MINERU_VERSION == "3.4.5"
     assert mineru_version_is_current("mineru, version 3.4.5") is True
     assert mineru_version_is_current("MinerU 3.5.0") is True
+    assert mineru_version_is_current("mineru, version 3.4.5rc1") is False
+    assert mineru_version_is_current("mineru, version 3.4.5-unknown") is False
+    assert mineru_version_is_current("mineru, version 4.0.0") is False
     assert mineru_version_is_current("magic-pdf, version 1.3.12") is False
 
 
@@ -688,6 +696,49 @@ def test_mineru_local_model_download_gate(monkeypatch: pytest.MonkeyPatch) -> No
     assert no_cli.reason == "cli_missing"
 
 
+@pytest.mark.parametrize("allow_local_model_download", [False, True])
+def test_mineru_readiness_warns_for_installed_legacy_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_local_model_download: bool
+) -> None:
+    from deeptutor.services.parsing.engines.mineru import backend
+    from deeptutor.services.parsing.engines.mineru import readiness as rd
+    from deeptutor.services.parsing.engines.mineru.config import MinerUConfig
+
+    cli = tmp_path / "mineru.exe"
+    cli.touch(mode=0o700)
+    monkeypatch.setattr(backend, "local_cli_version", lambda _command: "mineru, version 4.0.0")
+    monkeypatch.setattr(rd, "mineru_models_ready", lambda _source: True)
+
+    report = rd.mineru_readiness(
+        MinerUConfig(local_cli_path=str(cli), allow_local_model_download=allow_local_model_download)
+    )
+
+    assert report.ready is True
+    assert report.reason == "ready"
+    assert "4.0.0" in report.message
+    assert "MinerU >=3.4.5,<4" in report.message
+
+    incompatible = rd.mineru_readiness(
+        MinerUConfig(
+            local_cli_path=str(cli),
+            model_version="vlm-engine",
+            allow_local_model_download=allow_local_model_download,
+        )
+    )
+    assert incompatible.ready is False
+    assert incompatible.reason == "unsupported_backend"
+
+    unsupported_options = rd.mineru_readiness(
+        MinerUConfig(
+            local_cli_path=str(cli),
+            is_ocr=True,
+            allow_local_model_download=allow_local_model_download,
+        )
+    )
+    assert unsupported_options.ready is False
+    assert unsupported_options.reason == "unsupported_parse_options"
+
+
 def test_pymupdf4llm_signature_tracks_image_knobs() -> None:
     parser = factory.get_parser("pymupdf4llm")
     from deeptutor.services.parsing.engines.pymupdf4llm.config import PyMuPDF4LLMConfig
@@ -754,6 +805,38 @@ def test_pymupdf4llm_readiness_requires_current_package(monkeypatch) -> None:
     assert report.ready is False
     assert report.reason == "update_required"
     assert "1.28.2" in report.message
+
+
+def test_pymupdf4llm_retries_epub_without_pdf_ocr(tmp_path, monkeypatch) -> None:
+    parser = factory.get_parser("pymupdf4llm")
+    calls = []
+
+    def convert(path, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("use_ocr", True):
+            raise ValueError("is no PDF")
+        return "EPUB content"
+
+    monkeypatch.setattr(parser, "_resolve_to_markdown", lambda: convert)
+    parser.parse(tmp_path / "lesson.EPUB", tmp_path, config=parser.resolve_config())
+
+    assert (tmp_path / "lesson.md").read_text(encoding="utf-8") == "EPUB content"
+    first, retry = calls
+    assert "use_ocr" not in first
+    assert retry == {**first, "use_ocr": False}
+
+
+@pytest.mark.parametrize(("suffix", "message"), [(".pdf", "is no PDF"), (".epub", "bad file")])
+def test_pymupdf4llm_preserves_other_conversion_errors(tmp_path, monkeypatch, suffix, message):
+    parser = factory.get_parser("pymupdf4llm")
+
+    def convert(path, **kwargs):
+        assert "use_ocr" not in kwargs
+        raise ValueError(message)
+
+    monkeypatch.setattr(parser, "_resolve_to_markdown", lambda: convert)
+    with pytest.raises(ParserError, match=message):
+        parser.parse(tmp_path / f"lesson{suffix}", tmp_path, config=parser.resolve_config())
 
 
 def test_pymupdf4llm_parses_pdf_and_extracts_images(tmp_path) -> None:

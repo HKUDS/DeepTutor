@@ -180,22 +180,25 @@ def test_expired_owner_cannot_overwrite_a_new_claim(tmp_path: Path, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_failed_owner_enumeration_does_not_delete_persisted_job(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_unreadable_kb_metadata_does_not_delete_persisted_job(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("deeptutor.multi_user.paths.USERS_ROOT", tmp_path / "users")
     repository = SQLiteWebSourceSyncRepository(tmp_path / "jobs.sqlite")
     key = ("local-admin", "kb", "source")
     repository.reconcile_sources({key})
-    scheduler = WebSourceSyncScheduler(repository=repository)
 
-    class BrokenManager:
-        def get_all_web_sources(self):
-            raise RuntimeError("temporary read failure")
-
-    monkeypatch.setattr(scheduler, "_manager_for_owner", lambda _owner: BrokenManager())
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    (manager.base_dir / "kb").mkdir()
+    manager.register_knowledge_base("kb")
+    metadata = manager.base_dir / "kb" / "metadata.json"
+    metadata.write_text("{", encoding="utf-8")
+    scheduler = WebSourceSyncScheduler(repository=repository, manager_factory=lambda: manager)
     await scheduler._synchronize_sources()
     assert repository.get(key) is not None
     assert scheduler._sources == {}
+
+    metadata.write_text('{"web_sources": []}', encoding="utf-8")
+    await scheduler._synchronize_sources()
+    assert repository.get(key) is None
 
 
 @pytest.mark.asyncio
@@ -258,3 +261,10 @@ async def test_scheduler_renews_lease_during_a_long_sync(tmp_path: Path, monkeyp
         release_sync.set()
         await running
     assert repository.get(key).state == "pending"
+
+
+@pytest.mark.parametrize("value, expected", [("120", 120), ("0", 15), ("bad", 15), ("9999", 15)])
+def test_configurable_inventory_poll(monkeypatch, value, expected):
+    monkeypatch.setenv("DEEPTUTOR_WEB_SYNC_CHECK_SECONDS", value)
+    assert WebSourceSyncScheduler()._check_interval_s == expected
+    assert WebSourceSyncScheduler(check_interval_s=0.25)._check_interval_s == 0.25

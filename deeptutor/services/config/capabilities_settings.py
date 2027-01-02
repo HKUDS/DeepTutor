@@ -28,6 +28,10 @@ from typing import Any
 
 import yaml
 
+from deeptutor.services.config.context_settings import (
+    MAX_EFFECTIVE_CONTEXT_WINDOW,
+    coerce_positive_int,
+)
 from deeptutor.services.config.loader import (
     DEFAULT_CHAT_PARAMS,
     PROJECT_ROOT,
@@ -55,11 +59,10 @@ _SIMPLE_LLM_DEFAULTS: dict[str, dict[str, Any]] = {
     "solve": {"temperature": 0.3, "max_tokens": 8192},
     "research": {"temperature": 0.5, "max_tokens": 16834},
     "question": {"temperature": 0.7, "max_tokens": 4096},
-    # The visualize loop's own defaults, unchanged from when they were written
-    # into the pipeline construction: a user who never touches this keeps the
-    # behaviour they had, and one whose reasoning model eats the budget can now
-    # raise it (#1546).
-    "visualize": {"temperature": 0.15, "max_tokens": 16000},
+    # The visualize loop's budget is configurable because a reasoning model can
+    # spend most of it thinking (#1546). 32k leaves room for that; each request
+    # is still capped to the model's output limit (services/llm/output_limits).
+    "visualize": {"temperature": 0.15, "max_tokens": 32768},
     "co_writer": {"temperature": 0.6, "max_tokens": 4096},
     "vision_solver": {"temperature": 0.3, "max_tokens": 12000},
     "math_animator": {"temperature": 0.2, "max_tokens": 16834},
@@ -97,6 +100,13 @@ _MAIN_YAML_RUNTIME_DEFAULTS: dict[str, dict[str, Any]] = {
                 "max_tokens": 1024,
             },
         },
+    },
+    "math_animator": {
+        # Runtime fallback for one code-repair call in the render-fix loop. It is
+        # deliberately omitted from the Settings DTO until explicitly configured,
+        # because the page PUTs that DTO back verbatim; injecting the default here
+        # would persist 180 on an unrelated save and shadow the loop's own default.
+        "repair_timeout": 180,
     },
 }
 
@@ -203,6 +213,10 @@ _CHAT_LEGACY_KEYS: tuple[str, ...] = (
 )
 
 
+class InvalidContextWindow(ValueError):
+    """The agent window must be an integral token count."""
+
+
 def _build_chat_block(agents_cfg: dict[str, Any]) -> dict[str, Any]:
     """Read agents.yaml.capabilities.chat into the UI schema with defaults."""
     chat_cfg: dict[str, Any] = _get_at(agents_cfg, ("capabilities", "chat"))
@@ -212,6 +226,11 @@ def _build_chat_block(agents_cfg: dict[str, Any]) -> dict[str, Any]:
     merged: dict[str, Any] = copy.deepcopy(DEFAULT_CHAT_PARAMS)
     _deep_merge(merged, chat_cfg)
     return {
+        "context_window": min(
+            coerce_positive_int(merged.get("context_window"))
+            or DEFAULT_CHAT_PARAMS["context_window"],
+            MAX_EFFECTIVE_CONTEXT_WINDOW,
+        ),
         "temperature": _coerce_float(merged.get("temperature"), DEFAULT_CHAT_PARAMS["temperature"]),
         "max_rounds": _coerce_int(
             merged.get("max_rounds"), DEFAULT_CHAT_PARAMS["max_rounds"], lo=1, hi=50
@@ -305,6 +324,16 @@ def _build_main_runtime_block(main_cfg: dict[str, Any], capability: str) -> dict
                 },
             },
         }
+    if capability == "math_animator":
+        animator_cfg = _get_at(main_cfg, ("capabilities", "math_animator"))
+        return {
+            "repair_timeout": _coerce_int(
+                animator_cfg.get("repair_timeout"),
+                defaults["repair_timeout"],
+                lo=1,
+                hi=3600,
+            ),
+        }
     return {}
 
 
@@ -317,6 +346,10 @@ def capabilities_settings_dict() -> dict[str, Any]:
     for cap in _AGENTS_YAML_CAPABILITY_SECTIONS:
         block = _build_simple_llm_block(agents_cfg, cap)
         block.update(_build_main_runtime_block(main_cfg, cap))
+        if cap == "math_animator":
+            animator_cfg = _get_at(main_cfg, ("capabilities", "math_animator"))
+            if not isinstance(animator_cfg, dict) or "repair_timeout" not in animator_cfg:
+                block.pop("repair_timeout", None)
         result[cap] = block
     return result
 
@@ -330,6 +363,13 @@ def _apply_chat_into_agents_yaml(agents_cfg: dict[str, Any], block: dict[str, An
     new_chat.pop("answer_now", None)
     for legacy_key in _CHAT_LEGACY_KEYS:
         new_chat.pop(legacy_key, None)
+    if "context_window" in block:
+        window = block["context_window"]
+        if type(window) is not int or not 0 < window <= MAX_EFFECTIVE_CONTEXT_WINDOW:
+            raise InvalidContextWindow(
+                f"chat.context_window must be an integer from 1 to {MAX_EFFECTIVE_CONTEXT_WINDOW}"
+            )
+        new_chat["context_window"] = window
     if "temperature" in block:
         new_chat["temperature"] = _coerce_float(
             block.get("temperature"), DEFAULT_CHAT_PARAMS["temperature"]
@@ -419,6 +459,15 @@ def _apply_main_runtime(
                 "max_tokens": _coerce_int(sm.get("max_tokens"), d["tool_summarizer"]["max_tokens"]),
             },
         }
+    if capability == "math_animator" and "repair_timeout" in block:
+        main_payload.setdefault("capabilities", {})["math_animator"] = {
+            "repair_timeout": _coerce_int(
+                block.get("repair_timeout"),
+                defaults["repair_timeout"],
+                lo=1,
+                hi=3600,
+            ),
+        }
 
 
 def save_capabilities_settings(payload: dict[str, Any]) -> dict[str, Any]:
@@ -473,8 +522,24 @@ def get_solve_params() -> dict[str, Any]:
     return {**llm, **runtime}
 
 
+def get_math_animator_params() -> dict[str, Any]:
+    """Runtime math-animator knobs, read through the same coerce path as the UI.
+
+    Today this is the code-repair overall deadline (#2767): ``run_render`` used to
+    build ``CodeRetryManager`` with a hardcoded 180s timeout that no setting could
+    move, so a long reasoning model repairing a book animation was cancelled
+    mid-edit with no recourse. The pipeline reads this once per render, so an
+    in-flight render keeps the value it started with. The agents read their LLM
+    params (``temperature`` / ``max_tokens``) through their own loader seam, so
+    this getter returns only the runtime knob the render loop reads here.
+    """
+    main_cfg = ConfigManager().load_config()
+    return _build_main_runtime_block(main_cfg, "math_animator")
+
+
 __all__ = [
     "capabilities_settings_dict",
+    "get_math_animator_params",
     "get_solve_params",
     "get_visualize_params",
     "save_capabilities_settings",

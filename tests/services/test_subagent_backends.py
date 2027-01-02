@@ -9,8 +9,11 @@ to prove the streaming primitive surfaces stdout/stderr in order with an exit.
 
 from __future__ import annotations
 
+import os
 import sys
+from typing import Any
 
+import httpx
 import pytest
 
 from deeptutor.services.subagent import process as process_mod
@@ -684,6 +687,135 @@ def test_resolve_cli_command_honors_caller_supplied_path(monkeypatch) -> None:
     assert seen["path"] == "/custom/bin"
 
 
+# ---- command resolution (user-local bin dirs, issue #4200) --------------------
+
+
+def test_user_bin_search_path_lists_only_existing_dirs(monkeypatch) -> None:
+    monkeypatch.setattr(
+        process_mod.os.path,
+        "expanduser",
+        lambda p: p.replace("~", "/home/u", 1).replace("\\", "/"),
+    )
+    monkeypatch.setattr(
+        process_mod.os.path,
+        "isdir",
+        lambda p: p in {"/home/u/.local/bin", "/home/u/.cargo/bin"},
+    )
+    assert process_mod._user_bin_search_path() == os.pathsep.join(
+        ["/home/u/.local/bin", "/home/u/.cargo/bin"]
+    )
+
+
+def test_user_bin_search_path_none_when_no_dirs_exist(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod.os.path, "isdir", lambda p: False)
+    assert process_mod._user_bin_search_path() is None
+
+
+def test_with_user_bin_path_appends_existing_dirs_without_duplicates(monkeypatch) -> None:
+    monkeypatch.setattr(
+        process_mod,
+        "_user_bin_search_path",
+        lambda: os.pathsep.join(["/home/u/.local/bin", "/home/u/.cargo/bin"]),
+    )
+    existing = os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+    assert process_mod.with_user_bin_path(existing) == os.pathsep.join(
+        ["/usr/bin", "/home/u/.local/bin", "/home/u/.cargo/bin"]
+    )
+    assert process_mod.with_user_bin_path(None) is None
+
+
+def test_with_user_bin_path_unchanged_when_no_dirs_exist(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: None)
+    assert process_mod.with_user_bin_path("/usr/bin") == "/usr/bin"
+
+
+def test_env_with_user_bins_extends_child_path(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+    env = process_mod.env_with_user_bins({"PATH": "/usr/bin", "HOME": "/home/u"})
+    assert env["PATH"] == os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+    assert env["HOME"] == "/home/u"
+
+
+def test_resolve_cli_command_searches_only_the_given_path(monkeypatch) -> None:
+    # Resolution must not silently search outside the caller's PATH: the spawn
+    # env's PATH is the same (user-bin-augmented) value (#4200).
+    calls: list[str | None] = []
+
+    def fake_which(name: str, path: str | None = None) -> None:
+        calls.append(path)
+        return None
+
+    monkeypatch.setattr(process_mod.shutil, "which", fake_which)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+
+    assert resolve_cli_command(["claude"], path="/custom/bin") == ["claude"]
+    assert calls == ["/custom/bin"]
+
+
+@pytest.mark.asyncio
+async def test_stream_process_lines_spawns_with_user_bins_in_path(monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_exec(*cmd, **kwargs):
+        captured["env"] = kwargs["env"]
+        raise FileNotFoundError("stop")
+
+    monkeypatch.setattr(process_mod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+
+    with pytest.raises(FileNotFoundError):
+        async for _ in process_mod.stream_process_lines(["mycli"], env={"PATH": "/custom/bin"}):
+            pass
+
+    assert captured["env"]["PATH"] == os.pathsep.join(["/custom/bin", "/home/u/.local/bin"])
+
+
+@pytest.mark.asyncio
+async def test_probe_version_spawns_with_user_bins_in_path(monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_exec(*cmd, **kwargs):
+        captured["env"] = kwargs["env"]
+        raise FileNotFoundError("stop")
+
+    monkeypatch.setattr(process_mod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+    monkeypatch.setattr(process_mod, "scrubbed_parent_env", lambda *a, **k: {"PATH": "/usr/bin"})
+
+    ok, text = await process_mod.probe_version(["mycli", "--version"])
+    assert ok is False
+    assert text == "not installed"
+    assert captured["env"]["PATH"] == os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shebang interpreter lookup")
+async def test_cli_shim_runs_when_interpreter_only_lives_in_user_bin_dir(
+    tmp_path, monkeypatch
+) -> None:
+    # The shim resolves from the user-local bin dir and its
+    # ``#!/usr/bin/env <interpreter>`` interpreter lives only there too, so the
+    # child PATH must include that directory for the spawn to succeed (#4200).
+    bin_dir = tmp_path / "user-bin"
+    bin_dir.mkdir()
+    interpreter = bin_dir / "shim-interpreter"
+    interpreter.write_text("#!/bin/sh\necho interpreter-ok\n")
+    interpreter.chmod(0o755)
+    shim = bin_dir / "mycli"
+    shim.write_text("#!/usr/bin/env shim-interpreter\n")
+    shim.chmod(0o755)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: str(bin_dir))
+
+    seen = [
+        (channel, line)
+        async for channel, line in process_mod.stream_process_lines(
+            ["mycli"], env={"PATH": os.pathsep.join(["/usr/bin", "/bin"])}
+        )
+    ]
+    assert ("stdout", "interpreter-ok") in seen
+    assert seen[-1] == ("exit", "0")
+
+
 # ---- settings ----------------------------------------------------------------
 
 
@@ -794,8 +926,12 @@ async def test_claude_options_prefers_synced_cache(monkeypatch) -> None:
 
     monkeypatch.setattr(
         cm,
-        "load_cached_claude_models",
-        lambda: ([{"slug": "opus", "display_name": "Opus 4.8 (synced)"}], "2026-06-17T00:00:00Z"),
+        "load_cached_claude_catalog",
+        lambda: (
+            [{"slug": "opus", "display_name": "Opus 4.8 (synced)"}],
+            "2026-06-17T00:00:00Z",
+            "sdk",
+        ),
     )
 
     async def fake_probe(cmd):
@@ -807,6 +943,7 @@ async def test_claude_options_prefers_synced_cache(monkeypatch) -> None:
     assert [m.slug for m in opts.models] == ["opus"]
     assert opts.models[0].display_name == "Opus 4.8 (synced)"
     assert opts.synced_at == "2026-06-17T00:00:00Z"
+    assert opts.catalog_source == "sdk"
 
 
 # ---- persistent session registry (cross-turn continuity) ---------------------
@@ -831,6 +968,146 @@ def test_session_registry_roundtrip(monkeypatch, tmp_path) -> None:
     # Empty session id is a no-op (never persisted).
     sess.remember_session("chat1::agentZ", "")
     assert sess.get_session("chat1::agentZ") is None
+
+
+def test_connection_generation_guards_stale_writes_and_connection_id(monkeypatch, tmp_path) -> None:
+    import threading
+
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+
+    # Even with an empty registry, forget_connection advances the generation.
+    gen0 = sess.connection_generation("agentA")
+    sess.forget_connection("agentA")
+    gen1 = sess.connection_generation("agentA")
+    assert gen1 == gen0 + 1
+
+    # Stale write with pre-disconnect generation is rejected (including chat ids with '::').
+    nested_key = sess.session_key("chat::nested", "agentA")
+    assert (
+        sess.remember_session(
+            nested_key,
+            "sid-stale",
+            kind="claude_code",
+            connection="agentA",
+            expected_generation=gen0,
+            connection_id="conn-old",
+        )
+        is False
+    )
+    assert sess.get_session(nested_key) is None
+
+    # rpartition fallback also extracts canonical connection when 'connection' is omitted.
+    assert sess.remember_session(nested_key, "sid-stale2", expected_generation=gen0) is False
+    assert sess.get_session(nested_key) is None
+
+    # Current generation succeeds and stamps connection_id; mismatched connection_id is ignored.
+    assert (
+        sess.remember_session(
+            nested_key,
+            "sid-live",
+            kind="claude_code",
+            connection="agentA",
+            expected_generation=gen1,
+            connection_id="conn-new",
+        )
+        is True
+    )
+    assert sess.get_session(nested_key, expected_connection_id="conn-new") == "sid-live"
+    assert sess.get_session(nested_key, expected_connection_id="conn-other") is None
+    # Legacy ID-less connection ("") must NOT resume a stamped entry from another incarnation.
+    assert sess.get_session_for_connection(nested_key, "") is None
+    assert sess.get_session(nested_key) == "sid-live"
+
+    # Unicode NFC/NFD normalization matches the same connection lifecycle.
+    nfd = "Cafe\u0301"
+    nfc = "Caf\u00e9"
+    cafe_gen = sess.connection_generation(nfd)
+    assert cafe_gen == sess.connection_generation(nfc)
+    sess.forget_connection(nfc)
+    assert sess.connection_generation(nfd) == cafe_gen + 1
+
+    # Multi-user _path() isolation: forgetting user B does not affect user A.
+    user_a_path = tmp_path / "user-a" / "sessions.json"
+    user_b_path = tmp_path / "user-b" / "sessions.json"
+    monkeypatch.setattr(sess, "_path", lambda: user_a_path)
+    gen_a = sess.connection_generation("shared")
+    monkeypatch.setattr(sess, "_path", lambda: user_b_path)
+    sess.forget_connection("shared")
+    monkeypatch.setattr(sess, "_path", lambda: user_a_path)
+    assert sess.connection_generation("shared") == gen_a
+
+    # Deterministic thread-safety check: _registry_lock serializes remember_session vs forget_connection.
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "threaded.json")
+    t_key = sess.session_key("chat-t", "bot")
+    gen_t = sess.connection_generation("bot")
+    sess.remember_session(t_key, "sid-initial", connection="bot", expected_generation=gen_t)
+
+    contender_waiting = threading.Event()
+    raw_lock = threading.Lock()
+
+    class _SignalingThreadLock:
+        def __enter__(self):
+            if not raw_lock.acquire(blocking=False):
+                contender_waiting.set()
+                raw_lock.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            raw_lock.release()
+            return False
+
+    monkeypatch.setattr(sess, "_registry_lock", _SignalingThreadLock())
+
+    load_entered = threading.Event()
+    allow_load_finish = threading.Event()
+    orig_load = sess._load
+
+    def gated_load():
+        if not load_entered.is_set():
+            load_entered.set()
+            assert allow_load_finish.wait(timeout=2.0)
+        return orig_load()
+
+    monkeypatch.setattr(sess, "_load", gated_load)
+    forget_done = threading.Event()
+
+    def run_forget():
+        sess.forget_connection("bot")
+        forget_done.set()
+
+    writer_result: list[bool] = []
+
+    def run_writer():
+        writer_result.append(
+            sess.remember_session(t_key, "sid-raced", connection="bot", expected_generation=gen_t)
+        )
+
+    tw = threading.Thread(target=run_writer)
+    tf = threading.Thread(target=run_forget)
+    tw.start()
+    assert load_entered.wait(timeout=2.0)
+    tf.start()
+    # Deterministically prove forget_connection reached _registry_lock and blocked on contention.
+    assert contender_waiting.wait(timeout=2.0)
+    assert not forget_done.is_set()
+    allow_load_finish.set()
+    tw.join(timeout=2.0)
+    tf.join(timeout=2.0)
+    assert writer_result == [True]
+    assert forget_done.is_set()
+    # Because forget_connection ran atomically after writer, the entry is gone, not resurrected.
+    assert sess.get_session(t_key) is None
+
+    # Generation still increments even if _save raises OSError during forget_connection.
+    monkeypatch.setattr(sess, "_load", orig_load)
+    sess.remember_session(t_key, "sid-before-err")
+    gen_before_err = sess.connection_generation("bot")
+    monkeypatch.setattr(sess, "_save", lambda _data: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError, match="disk full"):
+        sess.forget_connection("bot")
+    assert sess.connection_generation("bot") == gen_before_err + 1
 
 
 # ---- backend options (models.py, the /settings sync source) ------------------
@@ -936,6 +1213,7 @@ async def test_detect_all_excludes_partner_backend() -> None:
         "grok",
         "antigravity",
         "kimi",
+        "mcode",
         "opencode",
         "mimo",
         "hermes",
@@ -1361,6 +1639,159 @@ async def test_kimi_echoed_user_lines_are_dropped() -> None:
     assert emitted == []
 
 
+# ---- MiniMax Code (mcode): command building + stream-json parsing -------------
+
+
+def test_mcode_command_build_permission_model_effort_and_session() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    fresh = backend._build_command(
+        "hi",
+        session_id=None,
+        config=BackendConfig(
+            system_prompt="sp",
+            model="minimax/MiniMax-M3.1-Flash",
+            effort="low",
+            auto_approve=True,
+            forward_images=True,
+        ),
+        images=["/tmp/a.png"],
+    )
+    assert fresh[:4] == ["mcode", "exec", "--output-format", "stream-json"]
+    assert "--session" not in fresh
+    assert fresh[fresh.index("--permission") + 1] == "full"
+    assert fresh[fresh.index("--model") + 1] == "minimax/MiniMax-M3.1-Flash"
+    assert fresh[fresh.index("--effort") + 1] == "low"
+    assert fresh[fresh.index("--append-system-prompt") + 1] == "sp"
+    assert fresh[fresh.index("--file") + 1] == "/tmp/a.png"
+    assert fresh[-1] == "hi"
+
+    resumed = backend._build_command(
+        "again",
+        session_id="mvs_abc",
+        config=BackendConfig(system_prompt="sp", auto_approve=False),
+    )
+    assert resumed[resumed.index("--session") + 1] == "mvs_abc"
+    assert resumed[resumed.index("--permission") + 1] == "off"
+    assert "--append-system-prompt" not in resumed
+    assert resumed[-1] == "again"
+
+
+@pytest.mark.asyncio
+async def test_mcode_stream_json_session_text_reasoning_and_tools() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    result = ConsultResult()
+    emitted: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    tools: set[str] = set()
+
+    async def emit(kind, text, raw, meta=None):
+        emitted.append((kind, text))
+
+    events = [
+        {
+            "type": "exec.started",
+            "sessionId": "mvs_1",
+            "runId": "r1",
+            "turnId": "t1",
+        },
+        {
+            "type": "item.started",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "msg-1",
+                "type": "agent_message",
+                "contentDelta": "Hel",
+            },
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {"id": "msg-1", "type": "agent_message", "content": "Hello"},
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {"id": "think-1", "type": "reasoning", "content": "plan"},
+        },
+        {
+            "type": "item.updated",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "call-1",
+                "type": "tool_call",
+                "toolCall": {
+                    "id": "call-1",
+                    "name": "bash",
+                    "input": {"command": "ls -la"},
+                },
+            },
+        },
+        {
+            "type": "item.completed",
+            "sessionId": "mvs_1",
+            "item": {
+                "id": "call-1",
+                "type": "tool_call",
+                "toolCall": {
+                    "id": "call-1",
+                    "name": "bash",
+                    "input": {"command": "ls -la"},
+                    "output": {"content": [{"type": "text", "text": "note.txt"}]},
+                },
+            },
+        },
+        {
+            "type": "exec.completed",
+            "sessionId": "mvs_1",
+            "result": {
+                "status": "succeeded",
+                "output": "Hello",
+            },
+        },
+    ]
+    for event in events:
+        await backend._handle_event(event, result, emit, seen, tools)
+
+    assert result.session_id == "mvs_1"
+    assert result.final_text == "Hello"
+    assert ("text", "Hel") in emitted
+    assert ("reasoning", "plan") in emitted
+    assert ("tool", "bash(ls -la)") in emitted
+    assert ("tool_result", "note.txt") in emitted
+    # completed agent_message must not re-emit when deltas already streamed
+    assert [t for k, t in emitted if k == "text"] == ["Hel"]
+
+
+@pytest.mark.asyncio
+async def test_mcode_exec_failure_status_marks_error() -> None:
+    from deeptutor.services.subagent.mcode import McodeBackend
+
+    backend = McodeBackend()
+    result = ConsultResult()
+    emitted: list[tuple[str, str]] = []
+
+    async def emit(kind, text, raw, meta=None):
+        emitted.append((kind, text))
+
+    await backend._handle_event(
+        {
+            "type": "exec.completed",
+            "sessionId": "mvs_2",
+            "result": {"status": "limit_exceeded", "output": ""},
+        },
+        result,
+        emit,
+        set(),
+        set(),
+    )
+    assert result.success is False
+    assert any(k == "error" for k, _ in emitted)
+
+
 # ---- opencode family: bus event mapping + prompt body -------------------------
 
 
@@ -1565,8 +1996,10 @@ def test_opencode_final_text_skips_synthetic_parts() -> None:
 
 class _FakeServerProc:
     def __init__(self):
+        self.pid = 12345
         self.returncode: int | None = None
         self.terminated = False
+        self.waited = False
 
     def terminate(self):
         self.terminated = True
@@ -1576,7 +2009,180 @@ class _FakeServerProc:
         self.returncode = -9
 
     async def wait(self):
+        self.waited = True
         return self.returncode
+
+
+@pytest.fixture
+def mock_opencode_server(monkeypatch):
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    async_client = httpx.AsyncClient
+
+    async def spawn(*args, **kwargs):
+        return proc
+
+    def install(handler):
+        def make_client(**kwargs):
+            return async_client(transport=httpx.MockTransport(handler), **kwargs)
+
+        monkeypatch.setattr(srv.asyncio, "create_subprocess_exec", spawn)
+        monkeypatch.setattr(srv, "_servers", {})
+        monkeypatch.setattr(httpx, "AsyncClient", make_client)
+        return proc
+
+    return install
+
+
+_OPENCODE_DOC = {"openapi": "3.1.1", "paths": {"/session": {"post": {}}}}
+
+
+@pytest.mark.asyncio
+async def test_mimo_creates_session_with_control_only_openapi_doc(mock_opencode_server) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import MimoBackend
+
+    requests = []
+
+    def respond(request):
+        route = (request.method, request.url.path)
+        requests.append(route)
+        if route == ("GET", "/doc"):
+            return httpx.Response(200, json={"openapi": "3.1.1", "paths": {"/log": {"post": {}}}})
+        if route == ("POST", "/session"):
+            return httpx.Response(200, json={"id": "mimo-session"})
+        if route == ("GET", "/event"):
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"})
+        if route == ("POST", "/session/mimo-session/message"):
+            return httpx.Response(200, json={"parts": [{"type": "text", "text": "answer"}]})
+        pytest.fail(f"Unexpected MiMo request: {route}")
+
+    async def on_event(event):
+        pass
+
+    proc = mock_opencode_server(respond)
+    try:
+        result = await MimoBackend().consult("question", on_event=on_event)
+        assert result.success, result.error
+        assert result.session_id == "mimo-session"
+        assert result.final_text == "answer"
+        assert requests == [
+            ("GET", "/doc"),
+            ("POST", "/session"),
+            ("GET", "/event"),
+            ("POST", "/session/mimo-session/message"),
+        ]
+        assert not proc.terminated
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+async def test_opencode_readiness_retries_until_session_api_is_ready(
+    mock_opencode_server, monkeypatch
+) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    probes = 0
+
+    def respond(request):
+        nonlocal probes
+        assert request.url.path == "/doc"
+        probes += 1
+        if probes == 1:
+            raise httpx.ConnectError("connection refused", request=request)
+        if probes == 2:
+            return httpx.Response(503, headers={"Content-Type": "text/html"})
+        return httpx.Response(200, json=_OPENCODE_DOC)
+
+    proc = mock_opencode_server(respond)
+    monkeypatch.setattr(srv, "_READY_POLL_SECONDS", 0)
+    try:
+        handle = await srv.acquire_server("opencode", cwd="", env_prefix="OPENCODE", username="u")
+        assert handle.process is proc
+        assert handle.alive
+        assert probes == 3
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("document", "reason"),
+    [
+        (httpx.Response(200, headers={"Content-Type": "text/html"}, text="<html>"), "Web UI"),
+        (httpx.Response(200, json={"version": "2.4.4"}), "OpenAPI"),
+        (httpx.Response(200, json={"openapi": "3.1.1", "paths": {}}), "POST /session"),
+        (
+            httpx.Response(200, headers={"Content-Type": "application/json"}, text="{"),
+            "OpenAPI",
+        ),
+        (httpx.Response(401, json=_OPENCODE_DOC), "401"),
+    ],
+)
+async def test_opencode_rejects_invalid_doc_and_reaps_the_child(
+    mock_opencode_server, document, reason
+) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import OpencodeBackend
+
+    requests = []
+    events = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        return document
+
+    async def on_event(event):
+        events.append(event)
+
+    proc = mock_opencode_server(respond)
+    try:
+        result = await OpencodeBackend().consult("question", on_event=on_event)
+        assert not result.success
+        assert reason in result.error
+        assert events[0].text == result.error
+        if reason == "Web UI":
+            assert "OpenCode 2.x" in result.error
+            assert "OpenCode 1.x executable" in result.error
+            assert "可执行文件" in result.error
+        assert requests == [("GET", "/doc")]
+        assert proc.terminated and proc.waited
+        assert not srv._servers
+    finally:
+        await srv.shutdown_servers()
+
+
+@pytest.mark.asyncio
+async def test_opencode_session_405_explains_how_to_switch_versions(mock_opencode_server) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+    from deeptutor.services.subagent.opencode_family import OpencodeBackend
+
+    requests = []
+    events = []
+
+    def respond(request):
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/doc":
+            return httpx.Response(200, json=_OPENCODE_DOC)
+        return httpx.Response(405)
+
+    async def on_event(event):
+        events.append(event)
+
+    mock_opencode_server(respond)
+    try:
+        result = await OpencodeBackend().consult("question", on_event=on_event)
+        assert not result.success
+        assert "POST /session returned HTTP 405" in result.error
+        assert "OpenCode 2.x" in result.error
+        assert "OpenCode 1.x executable" in result.error
+        assert "可执行文件" in result.error
+        assert events[0].text == result.error
+        assert requests == [("GET", "/doc"), ("POST", "/session")]
+    finally:
+        await srv.shutdown_servers()
 
 
 def test_server_registry_reaps_idle_and_dead_handles() -> None:
@@ -1600,6 +2206,65 @@ def test_server_registry_reaps_idle_and_dead_handles() -> None:
         assert fresh_proc.terminated is False
     finally:
         srv._servers.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows command-file shim")
+async def test_opencode_reaps_windows_shim_and_child(mock_opencode_server, monkeypatch) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = mock_opencode_server(
+        lambda request: httpx.Response(200, headers={"Content-Type": "text/html"})
+    )
+    killed = []
+
+    def kill_tree(pid):
+        killed.append(pid)
+        proc.kill()
+
+    monkeypatch.setattr(srv, "resolve_cli_command", lambda *args, **kwargs: ["opencode.CMD"])
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    with pytest.raises(srv.IncompatibleSessionAPI, match="Web UI"):
+        await srv.acquire_server("opencode", cwd="", env_prefix="OPENCODE", username="u")
+    assert killed == [proc.pid]
+    assert proc.waited
+    assert not srv._servers
+
+
+def test_server_cleanup_skips_windows_shim_that_already_exited(monkeypatch) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    proc.returncode = 1
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        pytest.fail(f"Attempted to kill process tree for exited shim {pid}")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert not proc.terminated
+    assert proc.returncode == 1
+
+
+def test_server_cleanup_falls_back_to_terminating_shim_on_tree_failure(monkeypatch, caplog) -> None:
+    from deeptutor.services.subagent import opencode_server as srv
+
+    proc = _FakeServerProc()
+    handle = srv.ServerHandle(
+        base_url="http://x", username="u", password="p", process=proc, windows_shim=True
+    )
+
+    def kill_tree(pid):
+        assert pid == proc.pid
+        raise OSError("taskkill failed")
+
+    monkeypatch.setattr(srv, "kill_process_tree", kill_tree)
+    srv._terminate_sync(handle)
+    assert proc.terminated
+    assert "Could not terminate the server process tree" in caplog.text
 
 
 @pytest.mark.asyncio

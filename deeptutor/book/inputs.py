@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any
 
+from deeptutor.config.settings import limits
+
 from .models import (
     BookInputs,
     ChatMessageSnapshot,
@@ -101,9 +103,9 @@ async def _resolve_chat_selections(
     if not selections:
         return []
     try:
-        from deeptutor.services.session import get_sqlite_session_store
+        from deeptutor.services.session import get_session_store
 
-        store = get_sqlite_session_store()
+        store = get_session_store()
     except Exception as exc:
         logger.warning(f"Chat session store unavailable: {exc}")
         return []
@@ -119,11 +121,15 @@ async def _resolve_chat_selections(
             logger.warning(f"Failed to fetch chat history for {sid}: {exc}")
             continue
 
-        wanted_ids = {int(mid) for mid in sel.message_ids if mid is not None}
+        wanted_ids = {str(mid) for mid in sel.message_ids if mid is not None}
         candidates: list[dict[str, Any]]
         if wanted_ids:
             candidates = [
-                m for m in messages if isinstance(m, dict) and int(m.get("id") or -1) in wanted_ids
+                m
+                for m in messages
+                if isinstance(m, dict)
+                and m.get("id") is not None
+                and str(m.get("id")) in wanted_ids
             ]
         else:
             candidates = list(messages[-limit_per_session:])
@@ -225,7 +231,12 @@ def _format_quiz_entry(item: dict[str, Any]) -> str:
     q = _clip_text(str(item.get("question") or ""), 240)
     ans = _clip_text(str(item.get("correct_answer") or ""), 80)
     user_ans = _clip_text(str(item.get("user_answer") or ""), 80)
-    mark = "✓" if item.get("is_correct") else "✗"
+    result = str(item.get("result") or "").strip().lower()
+    if result in {"ungraded", "voided"}:
+        # Not a wrong answer: the attempt was never graded.
+        mark = "?"
+    else:
+        mark = "✓" if item.get("is_correct") else "✗"
     return f"- [{mark}] Q: {q}\n  A: {ans}\n  User: {user_ans or '(no attempt)'}"
 
 
@@ -352,7 +363,7 @@ async def build_book_inputs(
 
         sources = [
             TopicSource.model_validate({**row, "id": row.get("id") or f"book-source-{i}"})
-            for i, row in enumerate(source_refs[:32])
+            for i, row in enumerate(source_refs[: limits.book_inputs.max_source_refs])
         ]
         materials = await asyncio.to_thread(build_topic_materials, sources)
         files = await ground_topic_sources(
@@ -364,14 +375,14 @@ async def build_book_inputs(
             f"## {item.name}\n{item.full_text or item.outline or item.note}"
             for item in materials.materials
             if item.kind != "file"
-        )[:80_000]
+        )[: limits.book_inputs.max_source_chars]
         if files:
             source_context += (
                 "\n\n"
                 + "\n\n".join(
                     f"## {source.label}\n{source.excerpt if source.available else 'Selected document is unavailable.'}"
                     for source in files
-                )[:80_000]
+                )[: limits.book_inputs.max_source_chars]
             )
 
     book_inputs = BookInputs(

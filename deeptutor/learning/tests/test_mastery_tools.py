@@ -5,6 +5,7 @@ path id injected server-side (never by the model)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -19,6 +20,7 @@ from deeptutor.tools.mastery_tool import (
     MasteryLeaveTool,
     MasteryPathsTool,
     MasteryQuizTool,
+    MasteryRepairQuestionTool,
     MasterySkipQuestionTool,
     MasteryStatusTool,
     MasterySwitchTool,
@@ -263,6 +265,71 @@ async def test_quiz_then_grade_drives_memory_gate(path_id):
 
 
 @pytest.mark.asyncio
+async def test_next_card_waits_until_the_graded_answer_got_feedback(path_id):
+    """A verdict nobody told the learner about must not run into the next card.
+
+    #3330: the tutor graded a written answer, then posed the next question in
+    its following round without a word to the learner, so the attempt looked
+    skipped. The grade reports itself to the turn; a quiz carrying the
+    resulting flag poses nothing, and the retry poses the card once.
+    """
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    question = {
+        "_mastery_path_id": path_id,
+        "knowledge_point_id": kp_id,
+        "question": "2+2?",
+        "expected_answer": "4",
+        "question_type": "short",
+    }
+    quiz, grade = MasteryQuizTool(), MasteryGradeTool()
+    await quiz.execute(**question)
+
+    reported = []
+    graded = await grade.execute(
+        _mastery_path_id=path_id, answer="4", _grade_recorded=lambda: reported.append(True)
+    )
+    assert json.loads(graded.content)["is_correct"] is True
+    assert reported == [True]
+    # A replay returns the same ruling; it is not a new verdict to discuss.
+    question_id = json.loads(graded.content)["question_id"]
+    replay = await grade.execute(
+        _mastery_path_id=path_id,
+        answer="4",
+        question_id=question_id,
+        _grade_recorded=lambda: reported.append(True),
+    )
+    assert json.loads(replay.content)["replayed"] is True
+    assert reported == [True]
+
+    claims = [True]
+    refused = await quiz.execute(
+        **question, _comment_on_grade_first=lambda: bool(claims and claims.pop())
+    )
+    assert claims == []
+    assert refused.success is False
+    assert "one or two sentences" in refused.content
+    assert posed_card(refused) is None
+    retry = await quiz.execute(**question)
+    assert retry.success is True
+    assert tool_payload(retry)["status"] == "registered"
+    assert posed_card(retry) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_refused_grade_does_not_report_a_verdict(path_id):
+    """Only a real verdict asks for feedback; an error has nothing to discuss."""
+    await _build_basic(path_id)
+    reported = []
+    result = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id, answer="4", _grade_recorded=lambda: reported.append(True)
+    )
+    assert result.success is False
+    assert reported == []
+
+
+@pytest.mark.asyncio
 async def test_quiz_on_a_qualitative_objective_says_the_question_cannot_open_it(path_id):
     """Probing a concept with a question is allowed, but never silent.
 
@@ -470,6 +537,56 @@ async def test_wrong_answer_does_not_master(path_id):
     )
     assert result["is_correct"] is False
     assert result["mastered"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("example_index", [0, 1])
+async def test_model_visible_quiz_examples_save_and_grade(path_id, session_store, example_index):
+    tool = MasteryQuizTool()
+    description = next(
+        parameter.description
+        for parameter in tool.get_definition().parameters
+        if parameter.name == "question"
+    )
+    assert "real line breaks after the tool-call JSON is parsed" in description
+    examples = [
+        json.loads(line) for line in description.splitlines() if line.startswith('{"question":')
+    ]
+    assert [example["question"] for example in examples] == [
+        'What does this print?\n\n```python\nif True:\n    print("a\\nb")\n```',
+        r"In a Python string, what does `\n` represent?",
+    ]
+
+    session = await session_store.create_session(title="Mastery Session")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    args = examples[example_index]
+    quiz = await tool.execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        knowledge_point_id=status["next"]["knowledge_point_id"],
+        expected_answer="a line break",
+        options=[
+            {"label": "A", "body": "a line break"},
+            {"label": "B", "body": "a space"},
+        ],
+        question_type="choice",
+        **args,
+    )
+    assert quiz.success, quiz.content
+    assert posed_card(quiz)["prompt"] == args["question"]
+
+    grade = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        answer="a line break",
+    )
+    assert grade.success, grade.content
+    assert json.loads(grade.content)["is_correct"] is True
+    entries = (await session_store.list_notebook_entries())["items"]
+    assert [(entry["question"], entry["is_correct"]) for entry in entries] == [
+        (args["question"], True),
+    ]
 
 
 @pytest.mark.asyncio
@@ -826,10 +943,29 @@ async def test_choice_grade_refuses_an_unreadable_answer_instead_of_failing_it(p
     grade = await MasteryGradeTool().execute(_mastery_path_id=path_id, answer="A or B")
     assert grade.success is False
     assert "NOT graded" in grade.content
+    assert "Do NOT call mastery_grade again in this turn" in grade.content
+    assert "learner's own message" in grade.content
+    assert "mastery_skip_question" in grade.content
+    assert "Do not treat this as a wrong answer." in grade.content
+    assert "then call mastery_grade" not in grade.content
     # Nothing was recorded, so the question is still open for a real answer.
     progress = LearningStore().load(path_id)
     assert progress.pending_question is not None
     assert progress.quiz_attempts == []
+
+
+def test_choice_grade_blank_answer_forbids_same_turn_retry():
+    """Blank unreadable choice results must also forbid retrying mastery_grade."""
+    from deeptutor.capabilities.mastery.tools import _unreadable_choice_result
+
+    result = _unreadable_choice_result("", {"A": "alpha", "B": "beta"})
+    assert result.success is False
+    assert "nothing to grade" in result.content
+    assert "Do NOT call mastery_grade again in this turn" in result.content
+    assert "learner's own message" in result.content
+    assert "mastery_skip_question" in result.content
+    assert "Do not treat this as a wrong answer." in result.content
+    assert "then call mastery_grade" not in result.content
 
 
 @pytest.mark.asyncio
@@ -1238,14 +1374,15 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
             )
         )
     )
-    from deeptutor.learning.service import LearningService
 
-    # Simulate the pre-fix deadlock: clarifying prose already persisted.
-    LearningService().record_question_answer(
-        path_id,
-        "先告诉我三角恒等式是什么？",
-        interaction_id=quiz["question_id"],
-    )
+    # Restore the state persisted by versions that committed clarifying prose.
+    def seed_old_row(tx):
+        interaction = tx.get_interaction(quiz["question_id"])
+        interaction.status = InteractionStatus.ANSWERED
+        interaction.user_answer = "先告诉我三角恒等式是什么？"
+        tx.put_interaction(interaction)
+
+    LearningStore().mutate(path_id, seed_old_row)
     stuck = LearningStore().get_interaction(path_id, quiz["question_id"])
     assert stuck is not None
     assert stuck.status == InteractionStatus.ANSWERED
@@ -1275,6 +1412,161 @@ async def test_grade_recovers_unreadable_choice_answer(path_id):
     assert graded is not None
     assert graded.status == InteractionStatus.GRADED
     assert graded.user_answer == expected_label
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question_type", ["short", "open"])
+@pytest.mark.parametrize("explicit_supplement", [True, False], ids=["flag", "verbatim-tool-answer"])
+async def test_grade_written_follow_up_keeps_original_work(
+    path_id, monkeypatch, question_type, explicit_supplement
+):
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.service import LearningService
+
+    original = "def double(n): return n * 2\nassert double(3) == 6"
+    explanation = "Multiplication by two adds a second copy of n."
+    seen = []
+
+    async def judge(_config, items):
+        (item,) = items
+        seen.append(item["answer"])
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="ungraded", confidence=0.5, feedback="Please clarify your explanation."
+            )
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    quiz = tool_payload(
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=status["next"]["knowledge_point_id"],
+            question="Write and test a doubling function, then explain it.",
+            expected_answer="A working function, a test and an explanation.",
+            question_type=question_type,
+        )
+    )
+    qid = quiz["question_id"]
+    LearningService().record_question_answer(path_id, original, interaction_id=qid)
+    grade = MasteryGradeTool()
+    kwargs = {"_mastery_path_id": path_id, "question_id": qid}
+    await grade.execute(**kwargs, _learner_message=original)
+    combined = f"{original}\n\n{explanation}"
+    revision = (
+        {"supplements_previous_answer": True} if explicit_supplement else {"answer": combined}
+    )
+    for _ in range(2):
+        result = await grade.execute(**kwargs, _learner_message=explanation, **revision)
+        assert result.success
+    assert seen == [original, combined, combined]
+    too_long = await grade.execute(
+        **kwargs, _learner_message="x" * 10000, supplements_previous_answer=True
+    )
+    assert not too_long.success
+    assert "10000" in too_long.content
+    assert LearningStore().get_interaction(path_id, qid).user_answer == combined
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question_type", ["short", "open"])
+@pytest.mark.parametrize("revision", ["supplement", "verbatim", "punctuation-width", "after-hint"])
+@pytest.mark.parametrize("answer_map", [True, False], ids=["web-card", "text-only-card"])
+async def test_original_card_written_revision(
+    path_id, session_store, monkeypatch, question_type, revision, answer_map
+):
+    from types import SimpleNamespace
+
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.services.session.turn_runtime import TurnRuntimeManager
+
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
+
+    original = "Could I have a hint?" if revision == "after-hint" else "return n * 2"
+    reply = "整数乘以二等于自身加自身，对负数、零和正数都成立。"
+    expected = reply if revision == "after-hint" else f"{original}\n\n{reply}"
+    judged = []
+
+    async def judge(_config, items):
+        (item,) = items
+        judged.append(item["answer"])
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="ungraded" if len(judged) == 1 else "correct",
+                confidence=0.99,
+                feedback="Checked.",
+            )
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await _build_basic(path_id)
+    status = tool_payload(await MasteryStatusTool().execute(_mastery_path_id=path_id))
+    question = tool_payload(
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=status["next"]["knowledge_point_id"],
+            question="Double a number and explain your answer.",
+            expected_answer="A doubling function and an explanation.",
+            question_type=question_type,
+        )
+    )
+    qid = question["question_id"]
+    runtime = TurnRuntimeManager(session_store)
+    eager_grades = []
+
+    async def tutor(context):
+        eager_grades.append(bool(context.metadata.get("mastery_card_grade")))
+        if not eager_grades[-1]:
+            args = {"supplements_previous_answer": True} if revision == "supplement" else {}
+            if revision == "verbatim":
+                args["answer"] = expected
+            elif revision == "punctuation-width":
+                # The tutor echoed both submissions with an ASCII comma.
+                args["answer"] = expected.replace("，", ",")
+            await MasteryGradeTool().execute(
+                _mastery_path_id=path_id,
+                question_id=qid,
+                _learner_message=context.user_message,
+                **args,
+            )
+        yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr(runtime.turn_engine, "execute", tutor)
+    session = await session_store.ensure_session("card-session")
+    for text in (original, reply):
+        _, turn = await runtime.start_turn(
+            {
+                "type": "start_turn",
+                "session_id": session["id"],
+                "capability": "mastery_path",
+                "mastery_path_id": path_id,
+                "content": text,
+                "mastery_answer": {
+                    "question_id": qid,
+                    "text": text,
+                    **({"answers": {qid: text}} if answer_map else {}),
+                },
+            }
+        )
+        async for _ in runtime.subscribe_turn(turn["id"]):
+            pass
+
+    assert judged == [original, expected]
+    assert eager_grades == [True, False]
+    row = LearningStore().get_interaction(path_id, qid)
+    assert row.status == InteractionStatus.GRADED
+    assert row.user_answer == expected
+
+
+def test_supplement_echo_does_not_fold_math_or_code_indentation():
+    from deeptutor.learning.pending import echoes_supplemented_answer
+
+    code = "if x:\n    return x"
+    explanation = "The area is x²."
+    assert not echoes_supplemented_answer(f"{code}\n\nThe area is x2.", code, explanation)
+    assert not echoes_supplemented_answer(f"if x:\nreturn x\n\n{explanation}", code, explanation)
 
 
 @pytest.mark.asyncio
@@ -1639,6 +1931,344 @@ async def test_assess_syncs_qualitative_record_to_question_bank(path_id, session
         len([item for item in progress.learning_evidence if item.knowledge_point_id == concept_kp])
         == 1
     )
+
+
+@pytest.mark.asyncio
+async def test_disabled_question_bank_sync_preserves_mastery_evidence_and_reviews(
+    path_id, session_store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: False)
+    session = await session_store.create_session(title="Mastery Session")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    mem_kp = status["next"]["knowledge_point_id"]
+    for i in range(3):
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=mem_kp,
+            question=f"Question {i}",
+            expected_answer="a",
+        )
+        result = json.loads(
+            (
+                await MasteryGradeTool().execute(
+                    _mastery_path_id=path_id,
+                    _session_id=session["id"],
+                    _turn_id=f"turn_{i}",
+                    answer="a",
+                )
+            ).content
+        )
+        assert result["is_correct"] is True
+    assert result["mastered"] is True
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    concept_kp = status["next"]["knowledge_point_id"]
+    assessed = await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        _turn_id="turn_qual",
+        _learner_message="XOR is exclusive or.",
+        knowledge_point_id=concept_kp,
+        passed=True,
+        feedback="XOR is exclusive or.",
+    )
+    assert json.loads(assessed.content)["mastered"] is True
+    progress = LearningStore().load(path_id)
+    assert len(progress.learning_evidence) == 4
+    assert progress.repetition_states[mem_kp].review_count > 0
+    assert progress.repetition_states[concept_kp].review_count == 1
+    assert (await session_store.list_notebook_entries())["total"] == 0
+
+
+async def _graded_mastery_card(path_id, session_store):
+    session = await session_store.create_session(title="Mastery question")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    quiz = tool_payload(
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id, knowledge_point_id=kp_id, question="2+2?", expected_answer="4"
+        )
+    )
+    grade = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id, _session_id=session["id"], _turn_id="original-grade", answer="5"
+    )
+    assert grade.success, grade.content
+    original = await session_store.find_notebook_entry(
+        session["id"], quiz["question_id"], "original-grade"
+    )
+    assert original["result"] == "incorrect"
+    return session["id"], quiz["question_id"], original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["correct", "void"])
+@pytest.mark.parametrize("has_bank_verdict", [False, True])
+async def test_repair_updates_original_card_after_opt_out(
+    path_id, session_store, monkeypatch, action, has_bank_verdict
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    original_session, question_id, original = await _graded_mastery_card(path_id, session_store)
+    if has_bank_verdict:
+        assert await session_store.update_notebook_entry(
+            original["id"], {"ai_verdict": {"result": "incorrect", "feedback": "Old key"}}
+        )
+    repair_session = await session_store.create_session(title="Later correction")
+    enabled = False
+    repair = await MasteryRepairQuestionTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=repair_session["id"],
+        _turn_id="repair-turn",
+        question_id=question_id,
+        action=action,
+        expected_answer="5",
+        reason="Verified correction",
+    )
+    assert repair.success, repair.content
+    expected = "correct" if action == "correct" else "voided"
+    native = LearningStore().load(path_id).quiz_attempts[-1]
+    assert native.is_correct if action == "correct" else native.voided
+    card = await session_store.get_notebook_entry(original["id"])
+    assert card["result"] == expected
+    assert card["ai_verdict"] is None
+    assert card["session_id"] == original_session and card["turn_id"] == "original-grade"
+    assert (await session_store.list_notebook_entries())["total"] == 1
+    attempts = await session_store.list_assessment_attempts(
+        original_session, question_id=question_id
+    )
+    assert [row["result"] for row in attempts] == ["incorrect", expected]
+    assert not await session_store.list_assessment_attempts(
+        repair_session["id"], question_id=question_id
+    )
+    replay = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=repair_session["id"],
+        _turn_id="replay-turn",
+        question_id=question_id,
+        answer="5",
+    )
+    assert replay.success, replay.content
+    assert (await session_store.get_notebook_entry(original["id"]))["result"] == expected
+    assert (
+        await session_store.list_assessment_attempts(original_session, question_id=question_id)
+        == attempts
+    )
+
+
+@pytest.mark.asyncio
+async def test_same_result_repair_updates_key_without_duplicate_card(
+    path_id, session_store, monkeypatch
+):
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    session_id, question_id, original = await _graded_mastery_card(path_id, session_store)
+    enabled = False
+
+    async def judge(_config, items):
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="incorrect", confidence=0.99, feedback="Incorrect"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    for index, new_key in enumerate(("6", "7")):
+        repair = await MasteryRepairQuestionTool().execute(
+            _mastery_path_id=path_id,
+            _session_id=session_id,
+            _turn_id=f"repair-{index}",
+            question_id=question_id,
+            action="correct",
+            expected_answer=new_key,
+            reason="Verified key correction",
+        )
+        assert repair.success, repair.content
+        card = await session_store.get_notebook_entry(original["id"])
+        assert card["result"] == "incorrect" and card["correct_answer"] == new_key
+    attempts = await session_store.list_assessment_attempts(session_id, question_id=question_id)
+    assert len(attempts) == 3 and len({row["attempt_id"] for row in attempts}) == 3
+    assert (await session_store.list_notebook_entries())["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_late_correction_sync_cannot_override_newer_void(path_id, session_store, monkeypatch):
+    from deeptutor.learning import assessment
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    session_id, question_id, original = await _graded_mastery_card(path_id, session_store)
+    enabled = False
+    real_record = assessment.record_assessment
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delay_correct(record):
+        if record.result == "correct" and record.repair_revision > 0:
+            started.set()
+            await release.wait()
+        return await real_record(record)
+
+    monkeypatch.setattr(assessment, "record_assessment", delay_correct)
+    correct = asyncio.create_task(
+        MasteryRepairQuestionTool().execute(
+            _mastery_path_id=path_id,
+            _session_id=session_id,
+            _turn_id="repair",
+            question_id=question_id,
+            action="correct",
+            expected_answer="5",
+            reason="Verified correction",
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        void = await MasteryRepairQuestionTool().execute(
+            _mastery_path_id=path_id,
+            _session_id=session_id,
+            _turn_id="void",
+            question_id=question_id,
+            action="void",
+            reason="Invalid question",
+        )
+        assert void.success, void.content
+    finally:
+        release.set()
+        assert (await correct).success
+    assert LearningStore().load(path_id).quiz_attempts[-1].voided
+    assert (await session_store.get_notebook_entry(original["id"]))["result"] == "voided"
+    assert (await session_store.list_notebook_entries())["total"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep_enabled", [True, False])
+async def test_group_replay_preserves_each_leaf_card_origin(
+    path_id, session_store, monkeypatch, keep_enabled
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    first_session = await session_store.create_session(title="First group answer")
+    second_session = await session_store.create_session(title="Second group answer")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    posed = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        questions=[
+            {"knowledge_point_id": kp_id, "question": "2+2?", "expected_answer": "4"},
+            {"knowledge_point_id": kp_id, "question": "1-1?", "expected_answer": "0"},
+        ],
+    )
+    assert posed.success, posed.content
+    group = LearningStore().load(path_id).pending_question
+    first, second = group.questions
+    grade = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=first_session["id"],
+        _turn_id="first-leaf-grade",
+        question_id=group.question_id,
+        answers={first.question_id: "5"},
+    )
+    assert grade.success, grade.content
+    assert (await session_store.list_notebook_entries())["total"] == 1
+    enabled = keep_enabled
+    second_kwargs = dict(
+        _mastery_path_id=path_id,
+        _session_id=second_session["id"],
+        _turn_id="second-leaf-grade",
+        question_id=group.question_id,
+        answers={second.question_id: "1"},
+    )
+    grade = await MasteryGradeTool().execute(**second_kwargs)
+    assert grade.success, grade.content
+    assert (await session_store.list_notebook_entries())["total"] == (2 if keep_enabled else 1)
+    assert len(LearningStore().load(path_id).quiz_attempts) == 2
+    enabled = True
+    assert (await MasteryGradeTool().execute(**{**second_kwargs, "_turn_id": "retry"})).success
+    assert (await session_store.list_notebook_entries())["total"] == 2
+    assert await session_store.find_notebook_entry(
+        first_session["id"], first.question_id, "first-leaf-grade"
+    )
+    assert await session_store.find_notebook_entry(
+        second_session["id"], second.question_id, "second-leaf-grade"
+    )
+
+
+@pytest.mark.asyncio
+async def test_reenabled_group_import_does_not_backfill_an_opted_out_leaf(
+    path_id, session_store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = False
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    session = await session_store.create_session(title="Group review")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    kp_id = status["next"]["knowledge_point_id"]
+    posed = await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        questions=[
+            {"knowledge_point_id": kp_id, "question": "2+2?", "expected_answer": "4"},
+            {"knowledge_point_id": kp_id, "question": "1-1?", "expected_answer": "0"},
+        ],
+    )
+    assert posed.success, posed.content
+    group = LearningStore().load(path_id).pending_question
+    first, second = group.questions
+    first_kwargs = dict(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        _turn_id="first-grade",
+        question_id=group.question_id,
+        answers={first.question_id: "5"},
+    )
+    second_kwargs = {
+        **first_kwargs,
+        "_turn_id": "second-grade",
+        "answers": {second.question_id: "1"},
+    }
+    assert (await MasteryGradeTool().execute(**first_kwargs)).success
+    assert (await session_store.list_notebook_entries())["total"] == 0
+    enabled = True
+    assert (await MasteryGradeTool().execute(**second_kwargs)).success
+    assert (await session_store.list_notebook_entries())["total"] == 1
+    # The tutor's ordinary cumulative grading replay must not import the old leaf.
+    assert (
+        await MasteryGradeTool().execute(
+            **{
+                **second_kwargs,
+                "answers": {first.question_id: "5", second.question_id: "1"},
+                "_learner_message": "1",
+            }
+        )
+    ).success
+    assert (await session_store.list_notebook_entries())["total"] == 1
+    assert await session_store.find_notebook_entry(
+        session["id"], second.question_id, "second-grade"
+    )
+    assert (
+        await session_store.find_notebook_entry(session["id"], first.question_id, "first-grade")
+        is None
+    )
+    # An explicit retry of the actual old answer can recover auxiliary sync.
+    assert (
+        await MasteryGradeTool().execute(**{**first_kwargs, "_turn_id": "explicit-retry"})
+    ).success
+    assert await session_store.find_notebook_entry(session["id"], first.question_id, "first-grade")
+    assert (await session_store.list_notebook_entries())["total"] == 2
+    assert len(LearningStore().load(path_id).quiz_attempts) == 2
 
 
 # ── path switching: a conversation is not bound to one path ───────────────
@@ -2299,6 +2929,7 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     #2073). The refusal reaches the tutor as a failed, explanatory tool result.
     """
     from deeptutor.learning import lesson_evidence, semantic_assessment
+    from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
     await _build_basic(path_id)
     status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
@@ -2313,10 +2944,7 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     monkeypatch.setattr(lesson_evidence, "validate_evidence", lambda *args, **kwargs: None)
 
     async def support(*args, **kwargs):
-        return {
-            "supported": True,
-            "citations": [{"index": 0, "quote": "alpha is the first letter"}],
-        }
+        return supported_source_decision("alpha is the first letter")
 
     monkeypatch.setattr(semantic_assessment, "_request", support)
     first = tool_payload(
@@ -2343,3 +2971,79 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     assert refused.success is False
     assert "already answered correctly" in refused.content
     assert store.load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revise", [False, True])
+async def test_new_session_after_reviewed_open_reply(path_id, session_store, revise):
+    from deeptutor.learning.service import LearningService
+
+    old_session = (await session_store.create_session(title="Original practice"))["id"]
+    new_session = (await session_store.create_session(title="Fresh practice"))["id"]
+    await _build_basic(path_id)
+    status = await MasteryStatusTool().execute(_mastery_path_id=path_id)
+    kp = json.loads(status.content)["next"]["knowledge_point_id"]
+    args = {"_mastery_path_id": path_id, "knowledge_point_id": kp, "question_type": "open"}
+    old_card = await MasteryQuizTool().execute(
+        **args,
+        _session_id=old_session,
+        question="How do plants make food?",
+        expected_answer="photosynthesis",
+    )
+    old_id = posed_card(old_card)["question_id"]
+    reply = "Please explain the task first."
+    service = LearningService()
+    service.record_question_answer(path_id, reply, interaction_id=old_id, session_id=old_session)
+    graded = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=old_session,
+        question_id=old_id,
+        _learner_message=reply,
+    )
+    assert graded.success and json.loads(graded.content)["is_correct"] is None
+    if revise:
+        service.record_question_answer(
+            path_id,
+            "photosynthesis",
+            interaction_id=old_id,
+            session_id=old_session,
+            supplements_previous_answer=False,
+        )
+    store = service.store
+    before = store.get_interaction(path_id, old_id)
+    attempts = store.load(path_id).quiz_attempts
+    fresh = await MasteryQuizTool().execute(
+        **args,
+        _session_id=new_session,
+        question="What gas do leaves take in?",
+        expected_answer="carbon dioxide",
+    )
+    if revise:
+        assert not fresh.success and "committed answers" in fresh.content
+        assert store.get_active_interaction(path_id).user_answer == "photosynthesis"
+    else:
+        assert fresh.success, fresh.content
+        assert (
+            store.get_active_interaction(path_id).interaction_id == posed_card(fresh)["question_id"]
+        )
+        archived = store.get_interaction(path_id, old_id)
+        assert archived.status == InteractionStatus.ABANDONED
+        assert archived.user_answer == reply and archived.result == before.result
+    assert store.load(path_id).quiz_attempts == attempts
+
+
+@pytest.mark.asyncio
+async def test_status_omits_empty_visual_requirements(path_id):
+    await _build_basic(path_id)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {}
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    point = progress.modules[0].knowledge_points[0]
+    point.required_visual_tasks = ["identification"]
+    store.save(progress)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {
+        point.id: {"required": ["identification"], "demonstrated": []}
+    }

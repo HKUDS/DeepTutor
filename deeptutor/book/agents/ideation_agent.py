@@ -48,7 +48,7 @@ class IdeationAgent(BookAgent):
         *,
         ideation_context: IdeationContext,
     ) -> BookProposal:
-        from ..blocks._language import language_directive
+        from deeptutor.services.prompt.language import language_directive
 
         system_prompt = self.get_prompt("system") or _FALLBACK_SYSTEM
         system_prompt = system_prompt.rstrip() + language_directive(self.language)

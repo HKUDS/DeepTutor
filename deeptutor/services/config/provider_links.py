@@ -43,7 +43,14 @@ def provider_endpoint(
     """Keep legacy endpoints exact for their original use; derive only new uses."""
     if service == source_service or {service, source_service} <= {"llm", "task"}:
         return url
-    base = url.rstrip("/")
+    # Keep query/fragment (e.g. Azure's ?api-version=...) out of the path
+    # suffix match and reattach it verbatim after deriving the new path.
+    split_at = min(
+        (index for index in (url.find("?"), url.find("#")) if index >= 0),
+        default=len(url),
+    )
+    head, tail = url[:split_at], url[split_at:]
+    base = head.rstrip("/")
     for suffix in (
         "/embeddings",
         "/api/embed",
@@ -76,8 +83,8 @@ def provider_endpoint(
             )
         else:
             path = parsed.path + "/embeddings"
-        return urlunsplit(parsed._replace(path=path))
-    return base
+        return urlunsplit(parsed._replace(path=path)) + tail
+    return base + tail
 
 
 def _source_default_url(source: dict, service: str | None) -> str:
@@ -117,10 +124,39 @@ def _source_default_url(source: dict, service: str | None) -> str:
     return getattr(spec, "default_api_base", "") or ""
 
 
+def _is_vendor_chat_url(url: str, binding: str) -> bool:
+    """Whether *url* is on the host *binding*'s chat API is served from."""
+    from urllib.parse import urlsplit
+
+    default = _source_default_url({"binding": binding}, "llm")
+    return bool(default) and urlsplit(url).hostname == urlsplit(default).hostname
+
+
+def _legacy_api_format(binding: str, wire_api: Any) -> str | None:
+    """Keep the legacy format unless treating it as explicit would change it."""
+    from deeptutor.services.provider_registry import (
+        api_format_for_provider,
+        api_format_from_legacy,
+        canonical_provider_name,
+        find_by_name,
+    )
+
+    spec = find_by_name(canonical_provider_name(binding))
+    derived = api_format_from_legacy(spec, wire_api)
+    # Fixed-format providers such as Azure clamp explicit choices to their
+    # default. None keeps the key present and lets the runtime use wire_api
+    # exactly as it would for a directly selected legacy profile.
+    if api_format_for_provider(derived, spec) != derived:
+        return None
+    return derived
+
+
 def resolve_profile_provider(
     catalog: dict, service: str, profile: dict, model: dict | None = None
 ) -> dict:
-    ref = (model or {}).get("provider_ref") or profile.get("provider_ref")
+    profile_ref = profile.get("provider_ref")
+    model_ref = (model or {}).get("provider_ref")
+    ref = model_ref or profile_ref
     if not isinstance(ref, dict):
         overrides = profile.get("service_overrides")
         override = (
@@ -181,6 +217,16 @@ def resolve_profile_provider(
         if default and source_url.rstrip("/") == default.rstrip("/"):
             result["base_url"] = target_default
             uses_default = True
+    if (
+        service == "search"
+        and source_service != "search"
+        and _is_vendor_chat_url(result["base_url"], binding)
+    ):
+        # Search adapters POST to their Base URL verbatim, so a chat address
+        # borrowed from the vendor's own connection is never a search endpoint.
+        # Blank selects the adapter's default. Other hosts stay as written: a
+        # gateway's key must not be redirected to the official API.
+        result["base_url"] = ""
     if override.get("base_url"):
         result["base_url"] = str(override["base_url"])
         uses_default = False
@@ -192,18 +238,40 @@ def resolve_profile_provider(
         result["base_url"] = normalize_embedding_endpoint_for_display(
             binding, result["base_url"], (model or {}).get("model")
         )
-    for field in ("api_format", "wire_api"):
-        # Precedence: the profile's explicit (non-default) setting wins over
-        # the linked connection's, which wins over "auto". Previously the
-        # connection unconditionally clobbered the profile — and a profile
-        # that named the Responses API silently lost it even when the
-        # connection left the default alone (#2451, profile-side). A profile
-        # whose own value is empty/"auto" falls through to the connection.
-        explicit = profile.get(field)
-        if explicit and explicit != "auto":
-            result[field] = explicit
+    # A profile's explicit protocol applies to its own provider (#2451).
+    # When one model selects a different provider, use that source's protocol
+    # alongside its URL and credentials. Reference metadata such as the default
+    # URL does not change which provider the model selects.
+    inherited_ref = profile_ref or (
+        {"connection_id": profile["connection_id"]}
+        if profile.get("connection_id")
+        else {"service": service, "profile_id": profile.get("id")}
+    )
+    uses_profile_provider = not model_ref or (
+        isinstance(inherited_ref, dict)
+        and all(
+            ref.get(key) == inherited_ref.get(key)
+            for key in ("connection_id", "service", "profile_id")
+        )
+    )
+    profile_fmt = profile.get("api_format") if uses_profile_provider else None
+    profile_wire = profile.get("wire_api") if uses_profile_provider else None
+    if profile_fmt not in (None, "", "auto"):
+        result["api_format"] = profile_fmt
+        result["wire_api"] = profile_wire if profile_wire not in (None, "", "auto") else "auto"
+    elif profile_fmt in (None, "") and profile_wire not in (None, "", "auto"):
+        # Keep the key available to callers even for wire_api-only profiles.
+        result["api_format"] = _legacy_api_format(binding, profile_wire)
+        result["wire_api"] = profile_wire
+    else:
+        source_fmt = source.get("api_format")
+        if source_fmt not in (None, ""):
+            result["api_format"] = source_fmt
+            result["wire_api"] = source.get("wire_api") or "auto"
         else:
-            result[field] = source.get(field) or "auto"
+            # Apply the same legacy rule when inheriting the source protocol.
+            result["api_format"] = _legacy_api_format(binding, source.get("wire_api"))
+            result["wire_api"] = source.get("wire_api") or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")

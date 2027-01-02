@@ -11,15 +11,16 @@ from collections.abc import Callable, Mapping
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
-from typing import Any, Literal
+from typing import Any
 
+from deeptutor.core.interface_languages import UiLanguage as UiLanguage
+from deeptutor.core.interface_languages import normalize_ui_language
 from deeptutor.response_languages import SUPPORTED_RESPONSE_LANGUAGES
 from deeptutor.services.path_service import get_path_service
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
-
-UiLanguage = Literal["en", "zh", "fr", "de", "uk", "pl", "pt", "vi", "ja", "tr", "it", "hu"]
 
 DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # "system" follows the OS. "snow" is the pure-white Default palette.
@@ -31,6 +32,11 @@ DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
+    "mastery_question_bank_sync": True,
+    # Persona a new chat starts with (#3623); "" is Default (no persona).
+    # Account-scoped like the rest of this file, so each user keeps their
+    # own teacher voice without re-picking it on every new chat.
+    "default_persona": "",
 }
 
 
@@ -41,7 +47,10 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "english": "en",
     "chinese": "zh",
     "simplified chinese": "zh",
+    "简体中文": "zh",
     "traditional chinese": "zh-tw",
+    "繁體中文": "zh-tw",
+    "繁体中文": "zh-tw",
     "japanese": "ja",
     "korean": "ko",
     "spanish": "es",
@@ -50,6 +59,7 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "francais": "fr",
     "german": "de",
     "russian": "ru",
+    "русский": "ru",
     "portuguese": "pt",
     "português": "pt",
     "turkish": "tr",
@@ -68,6 +78,9 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "हिंदी": "hi",
     "hungarian": "hu",
     "magyar": "hu",
+    "persian": "fa",
+    "farsi": "fa",
+    "فارسی": "fa",
 }
 
 
@@ -104,63 +117,14 @@ def _interface_settings_file():
 
 
 def _normalize_language(language: Any, default: str = "en") -> str:
-    """
-    Normalize language codes:
-    - en/english -> en
-    - zh/chinese/cn -> zh
-    - fr/french/français -> fr
-    - de/german/deutsch -> de
-    - uk/ukrainian/ua -> uk
-    - pl/polish/polski -> pl
-    - vi/vietnamese/tiếng việt -> vi
-    - ja/jp/japanese -> ja
-    - hu/hungarian/magyar -> hu
-
-    An unknown code falls back to ``default`` rather than raising, so this is
-    also the gate that decides which languages exist at all: a locale shipped
-    in ``web/locales/`` but missing here is silently served as English.
-    """
-    if language is None or language == "":
-        language = default
-
-    if isinstance(language, str):
-        s = language.lower().strip().replace("_", "-")
-        base = s.split("-", 1)[0]
-        if s == "english" or base == "en":
-            return "en"
-        if s == "chinese" or base in {"zh", "cn"}:
-            return "zh"
-        if s in {"french", "français", "francais"} or base == "fr":
-            return "fr"
-        if s in {"german", "deutsch"} or base == "de":
-            return "de"
-        if s == "ukrainian" or base in {"uk", "ua"}:
-            return "uk"
-        if s in {"polish", "polski"} or base == "pl":
-            return "pl"
-        if s in {"portuguese", "português"} or base == "pt":
-            return "pt"
-        if s in {"vietnamese", "tiếng việt", "tieng viet"} or base == "vi":
-            return "vi"
-        if s in {"turkish", "türkçe"} or base == "tr":
-            return "tr"
-        if s in {"italian", "italiano"} or base == "it":
-            return "it"
-        if s == "japanese" or base in {"ja", "jp"}:
-            return "ja"
-        if s in {"hungarian", "magyar"} or base == "hu":
-            return "hu"
-
-    # Fall back to default
-    if isinstance(default, str):
-        return _normalize_language(default, "en")
-    return "en"
+    """Normalize a saved interface locale with the caller's fallback policy."""
+    return normalize_ui_language(language) or normalize_ui_language(default) or "en"
 
 
 def _normalize_response_language(language: Any, default: str = "en") -> str:
     """Normalize only the wider model-output-language domain.
 
-    Interface language remains en/zh. This function accepts the labels a user
+    Interface locales have their own registry. This accepts the labels a user
     may have copied from an issue or another deployment, then maps region
     variants to their supported prompt-language base.
     """
@@ -174,6 +138,8 @@ def _normalize_response_language(language: Any, default: str = "en") -> str:
         return fallback
 
     code = language.strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return "zh-tw"
     code = _RESPONSE_LANGUAGE_ALIASES.get(code, code)
     if code in SUPPORTED_RESPONSE_LANGUAGES:
         return code
@@ -219,6 +185,22 @@ def resolve_display_settings(saved: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def normalize_default_persona(value: Any) -> str:
+    """Normalize a stored default-persona name; junk reads as Default ("").
+
+    Persona names are lowercase slugs (see ``PersonaService``); anything
+    that cannot be one — a non-string from a hand-edited file, free text —
+    must not reach the turn path as a persona name.
+    """
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip().lower()
+    # Same slug shape PersonaService validates on create.
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", candidate):
+        return ""
+    return candidate
+
+
 def get_ui_settings() -> dict[str, Any]:
     """
     Read UI settings from interface.json with defaults.
@@ -237,6 +219,7 @@ def get_ui_settings() -> dict[str, Any]:
                 **saved,
                 **resolve_languages(saved),
                 **resolve_display_settings(saved),
+                "default_persona": normalize_default_persona(saved.get("default_persona")),
             }
         except Exception:
             # On any parse error, fall back to defaults (safe)
@@ -270,6 +253,11 @@ def get_enabled_optional_tools() -> list[str]:
     if allowed is not None:
         enabled = [name for name in enabled if name in allowed]
     return enabled
+
+
+def get_mastery_question_bank_sync() -> bool:
+    """Whether the current account automatically adds new Mastery questions."""
+    return get_ui_settings().get("mastery_question_bank_sync") is not False
 
 
 def atomic_update(
@@ -371,3 +359,13 @@ def get_response_language(default: str = "en") -> str:
     """Get the preferred reader-facing model output language."""
     settings = get_ui_settings()
     return _normalize_response_language(settings.get("response_language"), default)
+
+
+def get_default_persona() -> str:
+    """Get the persona new chats start with; "" means Default (none).
+
+    Existence is not checked here: a persona deleted after it was saved as
+    the default is the caller's cue to fall back to Default, and only the
+    caller knows which persona roots are visible in its scope.
+    """
+    return normalize_default_persona(get_ui_settings().get("default_persona"))

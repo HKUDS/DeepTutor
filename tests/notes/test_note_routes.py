@@ -248,15 +248,21 @@ def test_companion_actions_see_the_page_and_generation_stays_server_side(storage
     assert capability.note_action_context("") == ""
     # The chat loop is told which block to fill; the learner's message is not.
     extension = NotesCapability()
+    # It rides in the current user message, so the cached system prompt stays
+    # the same whichever block is being generated.
     context = SimpleNamespace(
-        metadata={"note_document_id": page.id, "note_generation": {"block_id": "a", "kind": "quiz"}}
+        metadata={
+            "note_document_id": page.id,
+            "note_generation": {"block_id": "a", "kind": "quiz"},
+        },
+        language="en",
     )
-    block_text = extension.system_block(context, language="en", prompts={}).content
-    assert "learning block a (kind quiz)" in block_text
-    plain = SimpleNamespace(metadata={"note_document_id": page.id})
+    assert "learning block a (kind quiz)" in extension.pre_loop_seed(context)
     assert (
-        "learning block a" not in extension.system_block(plain, language="en", prompts={}).content
+        "learning block a" not in extension.system_block(context, language="en", prompts={}).content
     )
+    plain = SimpleNamespace(metadata={"note_document_id": page.id}, language="en")
+    assert extension.pre_loop_seed(plain) == ""
 
 
 def test_threads_anchor_conversations_to_a_line(client, storage, monkeypatch):
@@ -304,8 +310,11 @@ def test_threads_anchor_conversations_to_a_line(client, storage, monkeypatch):
     assert moved["block_id"] == "b" and moved["quote"] == "Hel"
     # The model is told which line the conversation is about.
     context = SimpleNamespace(metadata={"note_document_id": page["id"]}, session_id="s1")
-    text = NotesCapability().system_block(context, language="en", prompts={}).content
+    # The anchor is per-conversation data: a runtime snapshot, not system text.
+    notes = NotesCapability()
+    text = notes.runtime_snapshot(context, language="en", prompts={}).content
     assert 'opened at block a of the page: "Hello"' in text and 'selected: "Hel"' in text
+    assert "opened at block" not in notes.system_block(context, language="en", prompts={}).content
     assert "opened at block" in capability.note_action_context(page["id"], session_id="s2")
     assert "opened at block" not in capability.note_action_context(page["id"], session_id="x")
     assert client.delete(f"{root}/missing").status_code == 404

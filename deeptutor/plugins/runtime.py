@@ -13,7 +13,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from deeptutor.core.capability_protocol import (
     CapabilityManifest,
@@ -38,6 +38,7 @@ from deeptutor.plugins.registry import (
     _manifest_files,
     get_plugin_registry,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 _worker_cancellation: ContextVar[threading.Event | None] = ContextVar(
@@ -144,6 +145,7 @@ class _WorkerClient:
             cwd=self.venv_path,
             start_new_session=os.name != "nt",
             limit=1024 * 1024,
+            **no_window_kwargs(),
         )
         stderr = bytearray()
 
@@ -389,6 +391,8 @@ class PluginWorkerCapability(TurnCapability):
 
 def load_enabled_workers(
     registry: PluginRegistry | None = None,
+    *,
+    extension_type: Literal["tool", "capability"] | None = None,
 ) -> tuple[BaseTool | TurnCapability, ...]:
     """Build tool/capability adapters only for approved managed installations."""
     registry = registry or get_plugin_registry()
@@ -398,6 +402,8 @@ def load_enabled_workers(
         if record.status != "enabled" or record.manifest is None or record.installation is None:
             continue
         for extension in record.manifest.extensions:
+            if extension_type is not None and extension.type != extension_type:
+                continue
             try:
                 if extension.type == "tool":
                     extensions.append(
@@ -428,14 +434,20 @@ def load_enabled_workers(
 
 
 def load_enabled_tools(registry: PluginRegistry | None = None) -> tuple[BaseTool, ...]:
-    return tuple(item for item in load_enabled_workers(registry) if isinstance(item, BaseTool))
+    return tuple(
+        item
+        for item in load_enabled_workers(registry, extension_type="tool")
+        if isinstance(item, BaseTool)
+    )
 
 
 def load_enabled_capabilities(
     registry: PluginRegistry | None = None,
 ) -> tuple[TurnCapability, ...]:
     return tuple(
-        item for item in load_enabled_workers(registry) if isinstance(item, TurnCapability)
+        item
+        for item in load_enabled_workers(registry, extension_type="capability")
+        if isinstance(item, TurnCapability)
     )
 
 
@@ -737,6 +749,7 @@ def _run_worker(argv, *, input, env, cwd):
         env=env,
         cwd=cwd,
         start_new_session=os.name != "nt",
+        **no_window_kwargs(),
     )
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
     overflow = threading.Event()

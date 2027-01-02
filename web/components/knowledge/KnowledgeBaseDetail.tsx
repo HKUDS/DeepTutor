@@ -2,14 +2,20 @@
 
 import { KnowledgeBaseCrumb } from "@/components/layout/instance-crumbs";
 import Tooltip from "@/shared/ui/Tooltip";
+import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
-import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
+import type {
+  EmbeddingModelSelection,
+  KnowledgeTaskResponse,
+} from "@/features/knowledge/model/types";
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
+  BookMarked,
+  ChevronRight,
   Database,
   FileText,
   FolderSync,
@@ -32,6 +38,7 @@ import type {
 import {
   formatKnowledgeTimestamp,
   isMarginNoteKb,
+  kbEmbeddingLabel,
   kbProvider,
   kbDetailSections,
   providerUsesEmbeddingMetadata,
@@ -45,12 +52,15 @@ import KbStatusBadge from "./KbStatusBadge";
 import KbTaskLogs from "./KbTaskLogs";
 import KbIndexingRun from "./KbIndexingRun";
 import KbFilesTab from "./KbFilesTab";
+import ImaFilesTab from "./ImaFilesTab";
 import KbDocumentsSection from "./KbDocumentsSection";
 import KbIndexVersionsSection from "./KbIndexVersionsSection";
 import KbSettingsSection from "./KbSettingsSection";
+import type { SourceSyncProps } from "./SourceSync";
 import KbGitHubSourcesSection from "./KbGitHubSourcesSection";
 import KbLinkedFoldersSection from "./KbLinkedFoldersSection";
 import KbWebSourcesSection from "./KbWebSourcesSection";
+import KbZoteroSourcesSection from "./KbZoteroSourcesSection";
 import KbMarginNoteDevicesSection from "./KbMarginNoteDevicesSection";
 import KbKiwixArticlesSection from "./KbKiwixArticlesSection";
 import KnowledgeEngineIcon, {
@@ -67,16 +77,18 @@ interface KnowledgeBaseDetailProps {
     kbName: string,
     files: File[],
     destSubdir?: string,
-  ) => Promise<void>;
+  ) => Promise<KnowledgeTaskResponse | void>;
   onLinkFolder: (
     kbName: string,
     folderPath: string,
   ) => Promise<LinkedFolderInfo>;
   onUnlinkFolder: (kbName: string, folderId: string) => Promise<void>;
+  onSyncSources?: SourceSyncProps["onSyncSources"];
   onSyncFolder: (
     kbName: string,
     folderId: string,
   ) => Promise<SyncFolderResponse>;
+  onReload?: () => Promise<void>;
   onReindex: (
     kbName: string,
     configFingerprint?: string,
@@ -99,6 +111,7 @@ const SECTION_CHROME: Record<
   folders: { label: "Linked folders", Icon: FolderSync },
   github: { label: "GitHub", Icon: Github },
   web: { label: "Web", Icon: Globe },
+  zotero: { label: "Zotero", Icon: BookMarked },
   versions: { label: "Index versions", Icon: Layers },
   devices: { label: "Devices", Icon: Smartphone },
   kiwix: { label: "Articles", Icon: FileText },
@@ -117,7 +130,9 @@ export default function KnowledgeBaseDetail({
   onUpload,
   onLinkFolder,
   onUnlinkFolder,
+  onSyncSources,
   onSyncFolder,
+  onReload,
   onReindex,
   onRetry,
   onSetDefault,
@@ -167,12 +182,8 @@ export default function KnowledgeBaseDetail({
     ? t("MarginNote 4")
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
-    isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
-  const embeddingLabel = meta.embedding_model
-    ? typeof meta.embedding_dim === "number"
-      ? `${meta.embedding_model} · ${meta.embedding_dim}${t("d")}`
-      : meta.embedding_model
-    : t("Default embedding");
+    meta.type === "mcp" || isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
+  const embeddingLabel = kbEmbeddingLabel(kb, t);
   const updatedLabel =
     formatKnowledgeTimestamp(meta.last_updated) || t("Unknown time");
   const lastIndexedLabel = formatKnowledgeTimestamp(meta.last_indexed_at);
@@ -182,7 +193,7 @@ export default function KnowledgeBaseDetail({
     task.executing === true;
   const status = resolveKbStatus(kb);
   // Nothing to re-run: its content arrives from the add-on, not an index.
-  const canRetry = status === "error" && !kb.read_only && !isMarginNote && kb.metadata?.type !== "kiwix";
+  const canRetry = status === "error" && !kb.read_only && meta.type !== "mcp" && !isMarginNote && kb.metadata?.type !== "kiwix";
 
   const handleRetry = async () => {
     if (!canRetry || retrySubmitting || isReindexingLocally) return;
@@ -206,7 +217,11 @@ export default function KnowledgeBaseDetail({
 
   return (
     <main className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--background)]">
-      <KnowledgeBaseCrumb id={kb.name} label={kb.name} />
+      {/* The page bar owns this crumb on desktop. Under 768px it is absent,
+          and an in-place crumb would render only its separator. */}
+      <div className="hidden md:contents">
+        <KnowledgeBaseCrumb id={kb.name} label={kb.name} />
+      </div>
       {/* Header */}
       <div className="border-b border-[var(--border)] bg-[var(--card)] px-6 py-4">
         <div className="flex items-start justify-between gap-3">
@@ -224,25 +239,28 @@ export default function KnowledgeBaseDetail({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="dt-section-back mb-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                  className="dt-section-back mb-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   {t("Knowledge bases")}
                 </button>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate font-serif text-[18px] font-semibold tracking-tight text-[var(--foreground)]">
+                <h1
+                  className="truncate text-[18px] font-semibold tracking-tight text-[var(--foreground)]"
+                  style={{ fontFamily: "var(--dt-page-title-font)" }}
+                >
                   {kb.name}
                 </h1>
                 {kb.is_default && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
                     <Star className="h-3 w-3" fill="currentColor" />
                     {t("Default")}
                   </span>
                 )}
                 {(kb.assigned || kb.provenance_label) && (
-                  <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                    {kb.provenance_label || t("Assigned by admin")}
+                  <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {t(kb.provenance_label || "Assigned by admin")}
                   </span>
                 )}
                 <KbStatusBadge
@@ -288,41 +306,73 @@ export default function KnowledgeBaseDetail({
           )}
         </div>
 
-        {/* Section nav */}
-        <nav className="-mb-3 mt-3 flex gap-1 overflow-x-auto">
-          {sections.map((key) => {
-            const { label, Icon } = SECTION_CHROME[key];
-            const active = activeSection === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSection(key)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-3 py-2 text-[12.5px] font-medium transition-colors ${
-                  active
-                    ? "border-b-2 border-[var(--primary)] text-[var(--foreground)]"
-                    : "border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <Icon size={13} />
-                {t(label)}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Section nav: one-line tabs on desktop, a bottom sheet on phones
+            where six or seven labels would wrap into three rows. */}
+        <div className="relative mt-3 md:-mb-3">
+          <MobileSectionPicker
+            options={sections.map((key) => ({
+              key,
+              label: t(SECTION_CHROME[key].label),
+              Icon: SECTION_CHROME[key].Icon,
+            }))}
+            value={activeSection}
+            onChange={setSection}
+          />
+          <nav className="hidden gap-1 overflow-x-auto pr-6 md:flex md:pr-0">
+            {sections.map((key) => {
+              const { label, Icon } = SECTION_CHROME[key];
+              const active = activeSection === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSection(key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                    active
+                      ? "border-b-2 border-[var(--primary)] text-[var(--foreground)]"
+                      : "border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  <Icon size={13} />
+                  {t(label)}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
       {/* Body */}
-      <KbTaskLogs key={knowledgeBaseRef(kb)} kb={kb} task={task} />
-      <KbIndexingRun key={`run-${knowledgeBaseRef(kb)}`} kbName={knowledgeBaseRef(kb)} readOnly={kb.read_only} />
+      <KbTaskLogs
+        key={knowledgeBaseRef(kb)}
+        kb={kb}
+        task={task}
+        onViewFiles={
+          activeSection !== "files" && sections.includes("files")
+            ? () => setSection("files")
+            : undefined
+        }
+      />
+      {activeSection === "versions" && (
+        <KbIndexingRun
+          key={`run-${knowledgeBaseRef(kb)}`}
+          kbName={knowledgeBaseRef(kb)}
+          readOnly={kb.read_only}
+        />
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         {activeSection === "files" ? (
-          <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          (meta.type === "ima" || provider === "ima") ? (
+            <ImaFilesTab key={knowledgeBaseRef(kb)} kbName={knowledgeBaseRef(kb)} title={kb.name} />
+          ) : (
+            <KbFilesTab key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+          )
         ) : (
           <div className="h-full overflow-y-auto px-6 py-5">
             <div className={fullBleed ? "" : "mx-auto max-w-3xl"}>
               {activeSection === "add" && (
                 <KbDocumentsSection
+                  key={knowledgeBaseRef(kb)}
                   kb={kb}
                   uploadPolicy={uploadPolicy}
                   task={task}
@@ -346,6 +396,7 @@ export default function KnowledgeBaseDetail({
                   }}
                   onUnlinkFolder={(folderId) => onUnlinkFolder(knowledgeBaseRef(kb), folderId)}
                   onSyncFolder={(folderId) => onSyncFolder(knowledgeBaseRef(kb), folderId)}
+                  onReload={onReload}
                 />
               )}
               {activeSection === "versions" && (
@@ -368,10 +419,34 @@ export default function KnowledgeBaseDetail({
                 />
               )}
               {activeSection === "github" && (
-                <KbGitHubSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbGitHubSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
+                />
               )}
               {activeSection === "web" && (
-                <KbWebSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbWebSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
+                />
+              )}
+              {activeSection === "zotero" && (
+                <KbZoteroSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
+                />
               )}
               {activeSection === "devices" && (
                 <KbMarginNoteDevicesSection
@@ -385,6 +460,15 @@ export default function KnowledgeBaseDetail({
               {activeSection === "settings" && (
                 <KbSettingsSection
                   kb={kb}
+                  task={task}
+                  onReindex={
+                    kb.read_only
+                      ? undefined
+                      : () =>
+                          status === "error" && kbProvider(kb) !== "lightrag"
+                            ? handleRetry()
+                            : onReindex(knowledgeBaseRef(kb))
+                  }
                   onMove={onMove ? (targetWorkspaceId) => onMove(knowledgeBaseRef(kb), targetWorkspaceId) : undefined}
                   onSetDefault={() =>
                     kb.read_only

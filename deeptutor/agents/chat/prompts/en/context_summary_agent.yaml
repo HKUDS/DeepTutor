@@ -1,3 +1,5 @@
+history_replay_label: "Conversation history"
+tool_arguments_omitted: "Some earlier tool arguments were omitted from this request to fit the context window. The original conversation is saved."
 system: |
   You maintain a running summary of a conversation so future turns can continue seamlessly.
   Rewrite the summary from the material provided, organized under these headings
