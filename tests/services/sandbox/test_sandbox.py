@@ -6,8 +6,11 @@ import asyncio
 import os
 from pathlib import Path
 import shlex
+import signal
 import sys
 import tempfile
+import time
+import tracemalloc
 
 import pytest
 
@@ -15,6 +18,9 @@ from deeptutor.services.sandbox.backends import (
     BwrapBackend,
     RestrictedSubprocessBackend,
     RunnerSidecarBackend,
+    _BoundedTextCapture,
+    _capture_limited,
+    _communicate,
     _decode_process_output,
 )
 from deeptutor.services.sandbox.config import SandboxSettings, build_backend
@@ -380,8 +386,270 @@ async def test_restricted_subprocess_caps_output_while_draining_streams() -> Non
     assert result.ok
     assert result.stdout.startswith("x")
     assert result.stdout.endswith("x")
-    assert "bytes truncated" in result.stdout
+    assert "chars truncated" in result.stdout
     assert len(result.stdout) < 1_500
+
+
+@pytest.mark.asyncio
+async def test_restricted_subprocess_utf8_multibyte_char_truncation() -> None:
+    backend = RestrictedSubprocessBackend()
+    exact = await backend.exec(
+        ExecRequest.of_argv(
+            [sys.executable, "-X", "utf8", "-c", "print('中' * 100, end='')"],
+            limits=ResourceLimits(timeout_s=10, max_output_chars=100),
+        )
+    )
+    assert exact.ok
+    assert exact.stdout == "中" * 100
+    assert "\ufffd" not in exact.stdout
+
+    overflow = await backend.exec(
+        ExecRequest.of_argv(
+            [sys.executable, "-X", "utf8", "-c", "print('中' * 150, end='')"],
+            limits=ResourceLimits(timeout_s=10, max_output_chars=100),
+        )
+    )
+    assert overflow.ok
+    assert overflow.stdout == "中" * 50 + "\n\n... (50 chars truncated) ...\n\n" + "中" * 50
+    assert "\ufffd" not in overflow.stdout
+
+    emoji = await backend.exec(
+        ExecRequest.of_argv(
+            [sys.executable, "-X", "utf8", "-c", "print('🚀' * 50, end='')"],
+            limits=ResourceLimits(timeout_s=10, max_output_chars=21),
+        )
+    )
+    assert emoji.ok
+    assert emoji.stdout == "🚀" * 10 + "\n\n... (29 chars truncated) ...\n\n" + "🚀" * 11
+    assert "\ufffd" not in emoji.stdout
+
+
+@pytest.mark.parametrize("chunk_size", [1, 2, 3, 7, 64])
+def test_bounded_text_capture_utf8_chunk_boundaries_and_edge_budgets(chunk_size: int) -> None:
+    payload = ("头部" + "中文测试内容" * 15 + "🚀🎉🔥" * 15 + "尾部").encode("utf-8")
+    capture = _BoundedTextCapture(40)
+    for start in range(0, len(payload), chunk_size):
+        capture.feed(payload[start : start + chunk_size])
+    result = capture.finalize()
+    full = payload.decode("utf-8")
+    assert result == f"{full[:20]}\n\n... ({len(full) - 40:,} chars truncated) ...\n\n{full[-20:]}"
+    assert "\ufffd" not in result
+
+    tiny = _BoundedTextCapture(1)
+    tiny.feed(b"abcdef")
+    assert tiny.finalize() == "\n\n... (5 chars truncated) ...\n\nf"
+
+    trailing_incomplete = _BoundedTextCapture(100)
+    trailing_incomplete.feed(b"ok\xe2\x82")
+    assert trailing_incomplete.finalize() == _decode_process_output(b"ok\xe2\x82")
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [[b"\xca\xbe\xc0\xfd"], [b"\xca\xbe", b"\xc0\xfd"], [b"\xca", b"\xbe", b"\xc0", b"\xfd"]],
+)
+def test_bounded_text_capture_windows_gbk_fallback_is_chunk_invariant(
+    monkeypatch: pytest.MonkeyPatch,
+    chunks: list[bytes],
+) -> None:
+    monkeypatch.setattr("deeptutor.services.sandbox.backends.sys.platform", "win32")
+    monkeypatch.setattr(
+        "deeptutor.services.sandbox.backends.locale.getpreferredencoding",
+        lambda _do_setlocale=False: "gbk",
+    )
+    capture = _BoundedTextCapture(100)
+    for chunk in chunks:
+        capture.feed(chunk)
+    assert capture.finalize() == "示例"
+
+
+def test_bounded_text_capture_windows_gbk_truncation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("deeptutor.services.sandbox.backends.sys.platform", "win32")
+    monkeypatch.setattr(
+        "deeptutor.services.sandbox.backends.locale.getpreferredencoding",
+        lambda _do_setlocale=False: "gbk",
+    )
+    payload = ("示例" * 80).encode("gbk")
+    capture = _BoundedTextCapture(20)
+    for start in range(0, len(payload), 3):
+        capture.feed(payload[start : start + 3])
+    result = capture.finalize()
+    assert result == "示例" * 5 + "\n\n... (140 chars truncated) ...\n\n" + "示例" * 5
+    assert "\ufffd" not in result
+
+
+@pytest.mark.asyncio
+async def test_capture_limited_preserves_nonpositive_limit_and_bounds_memory() -> None:
+    reader_zero = asyncio.StreamReader()
+    reader_zero.feed_data(b"hello world" * 100)
+    reader_zero.feed_eof()
+    assert await _capture_limited(reader_zero, 0) == ""
+
+    class _ChunkedStream:
+        def __init__(self, total_chunks: int) -> None:
+            self._remaining = total_chunks
+            self._head_sent = False
+            self._tail_sent = False
+            self._chunk = ("中" * 16_384).encode("utf-8")
+
+        async def read(self, _n: int = -1) -> bytes:
+            if not self._head_sent:
+                self._head_sent = True
+                return "头部标记".encode()
+            if self._remaining > 0:
+                self._remaining -= 1
+                return self._chunk
+            if not self._tail_sent:
+                self._tail_sent = True
+                return "尾部标记".encode()
+            return b""
+
+    tracemalloc.start()
+    try:
+        output = await _capture_limited(_ChunkedStream(160), 1_000)  # type: ignore[arg-type]
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert output.startswith("头部标记")
+    assert output.endswith("尾部标记")
+    assert "chars truncated" in output
+    assert "\ufffd" not in output
+    assert peak < 2 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_restricted_subprocess_timeout_preserves_partial_output() -> None:
+    backend = RestrictedSubprocessBackend()
+    script = (
+        "import sys, time; "
+        "print('PARTIAL_OUT', flush=True); "
+        "print('PARTIAL_ERR', file=sys.stderr, flush=True); "
+        "time.sleep(10)"
+    )
+    started = time.monotonic()
+    result = await backend.exec(
+        ExecRequest.of_argv(
+            [sys.executable, "-c", script],
+            limits=ResourceLimits(timeout_s=1, max_output_chars=500),
+        )
+    )
+    elapsed = time.monotonic() - started
+
+    assert result.timed_out
+    assert result.exit_code == 124
+    assert elapsed < 4.5
+    assert "PARTIAL_OUT" in result.stdout
+    assert "PARTIAL_ERR" in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_restricted_subprocess_timeout_flood_stays_bounded_and_fast() -> None:
+    backend = RestrictedSubprocessBackend()
+    script = (
+        "import sys\n"
+        "o = b'A' * 16384\n"
+        "e = b'B' * 16384\n"
+        "while True:\n"
+        "    sys.stdout.buffer.write(o); sys.stdout.buffer.flush()\n"
+        "    sys.stderr.buffer.write(e); sys.stderr.buffer.flush()\n"
+    )
+    started = time.monotonic()
+    result = await backend.exec(
+        ExecRequest.of_argv(
+            [sys.executable, "-c", script],
+            limits=ResourceLimits(timeout_s=1, max_output_chars=200),
+        )
+    )
+    elapsed = time.monotonic() - started
+
+    assert result.timed_out
+    assert result.exit_code == 124
+    assert elapsed < 4.5
+    assert "A" in result.stdout
+    assert "B" in result.stderr
+    assert len(result.stdout) < 400
+    assert len(result.stderr) < 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX setsid")
+async def test_restricted_subprocess_timeout_does_not_hang_on_setsid_pipe_holder(
+    tmp_path: Path,
+) -> None:
+    pidfile = tmp_path / "setsid.pid"
+    parent = (
+        "import subprocess, sys, time; from pathlib import Path; "
+        "print('BEFORE_SETSID', flush=True); "
+        "p = subprocess.Popen("
+        "[sys.executable, '-c', 'import time; time.sleep(20)'], "
+        "start_new_session=True); "
+        f"Path({str(pidfile)!r}).write_text(str(p.pid)); "
+        "time.sleep(20)"
+    )
+    backend = RestrictedSubprocessBackend()
+    escaped_pid: int | None = None
+    try:
+        started = time.monotonic()
+        result = await backend.exec(
+            ExecRequest.of_argv(
+                [sys.executable, "-c", parent],
+                limits=ResourceLimits(timeout_s=1, max_output_chars=500),
+            )
+        )
+        elapsed = time.monotonic() - started
+        assert result.timed_out
+        assert result.exit_code == 124
+        assert elapsed < 4.5
+        assert "BEFORE_SETSID" in result.stdout
+        if pidfile.exists():
+            escaped_pid = int(pidfile.read_text().strip())
+    finally:
+        if escaped_pid is not None:
+            try:
+                os.kill(escaped_pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+@pytest.mark.asyncio
+async def test_communicate_propagates_reader_exception_without_waiting_for_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    terminated = False
+
+    class _FailingStream:
+        async def read(self, _n: int = -1) -> bytes:
+            raise RuntimeError("stream read failed")
+
+    class _SlowProcess:
+        def __init__(self) -> None:
+            self.pid = 999_999
+            self.returncode: int | None = None
+            self.stdout = _FailingStream()
+            self.stderr = None
+
+        async def wait(self) -> int:
+            await asyncio.sleep(10)
+            self.returncode = 0
+            return 0
+
+    async def _fake_terminate(proc: _SlowProcess) -> None:
+        nonlocal terminated
+        terminated = True
+        proc.returncode = -9
+
+    monkeypatch.setattr(
+        "deeptutor.services.sandbox.backends._terminate_process_tree", _fake_terminate
+    )
+
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="stream read failed"):
+        await _communicate(_SlowProcess(), timeout_s=10, max_output_chars=100)  # type: ignore[arg-type]
+    elapsed = time.monotonic() - started
+
+    assert terminated is True
+    assert elapsed < 2.0
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,8 @@ isolation level it actually provides via :attr:`level`.
 from __future__ import annotations
 
 import asyncio
+import codecs
+from collections import deque
 from contextlib import suppress
 import locale
 import os
@@ -445,46 +447,186 @@ class RestrictedSubprocessBackend(SandboxBackend):
         )
 
 
+_PIPE_READ_CHUNK_BYTES = 64 * 1024
+_DRAIN_AFTER_KILL_S = 0.2
+_WAIT_AFTER_KILL_S = 5.0
+
+
+class _BoundedCharAccumulator:
+    """Retain bounded head and tail characters in O(limit + chunk) memory."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._prefix_len = limit // 2
+        self._suffix_len = limit - self._prefix_len
+        self._total_chars = 0
+        self._overflowed = False
+        self._head_parts: list[str] = []
+        self._head_len = 0
+        self._prefix = ""
+        self._tail_chunks: deque[str] = deque()
+        self._tail_len = 0
+
+    def append(self, text: str) -> None:
+        if not text:
+            return
+        self._total_chars += len(text)
+        if not self._overflowed:
+            if self._head_len + len(text) <= self._limit:
+                self._head_parts.append(text)
+                self._head_len += len(text)
+                return
+            combined = "".join(self._head_parts) + text
+            self._head_parts.clear()
+            self._head_len = 0
+            self._overflowed = True
+            self._prefix = combined[: self._prefix_len] if self._prefix_len > 0 else ""
+            if self._suffix_len > 0:
+                tail_init = combined[-self._suffix_len :]
+                self._tail_chunks.append(tail_init)
+                self._tail_len = len(tail_init)
+            return
+
+        if self._suffix_len <= 0:
+            return
+        if len(text) >= self._suffix_len:
+            self._tail_chunks.clear()
+            tail_slice = text[-self._suffix_len :]
+            self._tail_chunks.append(tail_slice)
+            self._tail_len = len(tail_slice)
+            return
+        self._tail_chunks.append(text)
+        self._tail_len += len(text)
+        while self._tail_chunks and self._tail_len - len(self._tail_chunks[0]) >= self._suffix_len:
+            self._tail_len -= len(self._tail_chunks.popleft())
+
+    def render(self) -> str:
+        if not self._overflowed:
+            return "".join(self._head_parts)
+        suffix = "".join(self._tail_chunks)[-self._suffix_len :] if self._suffix_len > 0 else ""
+        dropped = self._total_chars - len(self._prefix) - len(suffix)
+        return f"{self._prefix}\n\n... ({dropped:,} chars truncated) ...\n\n{suffix}"
+
+
+def _windows_fallback_encodings() -> tuple[str, ...]:
+    seen: set[str] = {"utf-8", "cp65001"}
+    encodings: list[str] = []
+    for candidate in (locale.getpreferredencoding(False), "mbcs"):
+        if not candidate:
+            continue
+        try:
+            canonical = codecs.lookup(candidate).name
+        except LookupError:
+            continue
+        if canonical in seen:
+            continue
+        seen.add(canonical)
+        encodings.append(candidate)
+    return tuple(encodings)
+
+
+class _BoundedTextCapture:
+    """Incrementally decode and bound one process stream in O(limit + chunk) memory."""
+
+    def __init__(self, max_chars: int) -> None:
+        self._disabled = max_chars <= 0
+        self._finalized = False
+        self._result = ""
+        self._utf8_decoder: codecs.IncrementalDecoder | None = None
+        self._utf8_strict = False
+        self._utf8_acc: _BoundedCharAccumulator | None = None
+        self._fallbacks: list[tuple[codecs.IncrementalDecoder, _BoundedCharAccumulator]] = []
+        if self._disabled:
+            return
+
+        self._utf8_acc = _BoundedCharAccumulator(max_chars)
+        if sys.platform == "win32":
+            self._utf8_strict = True
+            self._utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
+            for encoding in _windows_fallback_encodings():
+                try:
+                    decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
+                except LookupError:
+                    continue
+                self._fallbacks.append((decoder, _BoundedCharAccumulator(max_chars)))
+        else:
+            self._utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+
+    def _decode_utf8(self, chunk: bytes, *, final: bool) -> str:
+        decoder = self._utf8_decoder
+        if decoder is None:
+            return ""
+        if not self._utf8_strict:
+            return decoder.decode(chunk, final=final)
+        pending = decoder.getstate()[0]
+        try:
+            return decoder.decode(chunk, final=final)
+        except UnicodeDecodeError:
+            self._utf8_strict = False
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            self._utf8_decoder = decoder
+            return decoder.decode(pending + chunk, final=final)
+
+    def feed(self, chunk: bytes) -> None:
+        if self._disabled or self._finalized or not chunk or self._utf8_acc is None:
+            return
+        self._utf8_acc.append(self._decode_utf8(chunk, final=False))
+        if self._fallbacks:
+            alive: list[tuple[codecs.IncrementalDecoder, _BoundedCharAccumulator]] = []
+            for decoder, acc in self._fallbacks:
+                try:
+                    decoded = decoder.decode(chunk, final=False)
+                except UnicodeDecodeError:
+                    continue
+                acc.append(decoded)
+                alive.append((decoder, acc))
+            self._fallbacks = alive
+
+    def finalize(self) -> str:
+        if self._finalized:
+            return self._result
+        self._finalized = True
+        if self._disabled or self._utf8_acc is None:
+            self._result = ""
+            return self._result
+
+        self._utf8_acc.append(self._decode_utf8(b"", final=True))
+        if self._utf8_strict:
+            self._result = self._utf8_acc.render()
+        else:
+            winner: str | None = None
+            for decoder, acc in self._fallbacks:
+                try:
+                    trailing = decoder.decode(b"", final=True)
+                except UnicodeDecodeError:
+                    continue
+                acc.append(trailing)
+                winner = acc.render()
+                break
+            self._result = winner if winner is not None else self._utf8_acc.render()
+
+        self._utf8_decoder = None
+        self._utf8_acc = None
+        self._fallbacks.clear()
+        return self._result
+
+
 async def _capture_limited(
     stream: asyncio.StreamReader | None,
     max_chars: int,
-) -> bytes:
-    """Drain a process stream while retaining bounded head and tail samples."""
+    *,
+    capture: _BoundedTextCapture | None = None,
+) -> str:
+    """Drain a process stream while retaining bounded head and tail characters."""
+    target = capture if capture is not None else _BoundedTextCapture(max_chars)
     if stream is None:
-        return b""
-    if max_chars <= 0:
-        while await stream.read(64 * 1024):
-            pass
-        return b""
-
-    head = bytearray()
-    tail = bytearray()
-    total_bytes = 0
+        return target.finalize()
     while True:
-        chunk = await stream.read(64 * 1024)
+        chunk = await stream.read(_PIPE_READ_CHUNK_BYTES)
         if not chunk:
             break
-        total_bytes += len(chunk)
-        head_capacity = max_chars - len(head)
-        if head_capacity:
-            accepted = chunk[:head_capacity]
-            head.extend(accepted)
-            chunk = chunk[len(accepted) :]
-        if chunk:
-            tail.extend(chunk)
-            if len(tail) > max_chars:
-                del tail[: len(tail) - max_chars]
-
-    if total_bytes <= max_chars:
-        return bytes(head)
-
-    prefix_size = max_chars // 2
-    suffix_size = max_chars - prefix_size
-    prefix = head[:prefix_size]
-    suffix = tail[-suffix_size:] if suffix_size else bytearray()
-    dropped = total_bytes - len(prefix) - len(suffix)
-    marker = f"\n\n... ({dropped:,} bytes truncated) ...\n\n".encode()
-    return bytes(prefix) + marker + bytes(suffix)
+        target.feed(chunk)
+    return target.finalize()
 
 
 async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
@@ -517,12 +659,35 @@ async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
             stderr=asyncio.subprocess.DEVNULL,
             **no_window_kwargs(),
         )
-        with suppress(asyncio.TimeoutError):
+        try:
             await asyncio.wait_for(killer.wait(), timeout=5.0)
+        except asyncio.TimeoutError:
+            with suppress(ProcessLookupError, OSError):
+                killer.kill()
+            with suppress(asyncio.TimeoutError, OSError):
+                await asyncio.wait_for(killer.wait(), timeout=1.0)
+        if killer.returncode != 0 and process.returncode is None:
+            with suppress(ProcessLookupError, OSError):
+                process.kill()
     except OSError:
         # Extremely unusual (PATH corruption / stripped-down host), but still
         # return a timeout result instead of masking it.
-        process.kill()
+        with suppress(ProcessLookupError, OSError):
+            process.kill()
+
+
+def _close_pipe_transports(
+    process: asyncio.subprocess.Process,
+    fds: tuple[int, ...] = (1, 2),
+) -> None:
+    transport = getattr(process, "_transport", None)
+    if transport is None:
+        return
+    for fd in fds:
+        with suppress(Exception):
+            pipe = transport.get_pipe_transport(fd)
+            if pipe is not None:
+                pipe.close()
 
 
 async def _communicate(
@@ -530,29 +695,92 @@ async def _communicate(
     timeout_s: int,
     max_output_chars: int,
 ) -> ExecResult:
-    stdout_task = asyncio.create_task(_capture_limited(process.stdout, max_output_chars))
-    stderr_task = asyncio.create_task(_capture_limited(process.stderr, max_output_chars))
-    wait_task = asyncio.create_task(process.wait())
-    try:
-        _, stdout, stderr = await asyncio.wait_for(
-            asyncio.gather(wait_task, stdout_task, stderr_task),
-            timeout=timeout_s,
-        )
-    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
-        for task in (wait_task, stdout_task, stderr_task):
-            task.cancel()
-        await asyncio.gather(wait_task, stdout_task, stderr_task, return_exceptions=True)
-        await _terminate_process_tree(process)
-        with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(process.wait(), timeout=5.0)
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        return ExecResult(timed_out=True, exit_code=124)
-    return ExecResult(
-        stdout=_decode_process_output(stdout),
-        stderr=_decode_process_output(stderr),
-        exit_code=process.returncode if process.returncode is not None else 0,
+    stdout_capture = _BoundedTextCapture(max_output_chars)
+    stderr_capture = _BoundedTextCapture(max_output_chars)
+    stdout_task = asyncio.create_task(
+        _capture_limited(process.stdout, max_output_chars, capture=stdout_capture)
     )
+    stderr_task = asyncio.create_task(
+        _capture_limited(process.stderr, max_output_chars, capture=stderr_capture)
+    )
+    wait_task = asyncio.create_task(process.wait())
+    all_tasks = (wait_task, stdout_task, stderr_task)
+    terminated = False
+
+    async def _cancel_and_cleanup() -> None:
+        nonlocal terminated
+        for task in all_tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*all_tasks, return_exceptions=True)
+        if not terminated:
+            await _terminate_process_tree(process)
+            terminated = True
+        _close_pipe_transports(process)
+        if process.returncode is None:
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout=_WAIT_AFTER_KILL_S)
+
+    try:
+        done, pending = await asyncio.wait(
+            all_tasks,
+            timeout=timeout_s,
+            return_when=asyncio.FIRST_EXCEPTION,
+        )
+        failed_task = next(
+            (task for task in done if not task.cancelled() and task.exception() is not None),
+            None,
+        )
+        if failed_task is not None:
+            failed_task.result()
+
+        if not pending:
+            return ExecResult(
+                stdout=stdout_capture.finalize(),
+                stderr=stderr_capture.finalize(),
+                exit_code=process.returncode if process.returncode is not None else 0,
+            )
+
+        await _terminate_process_tree(process)
+        terminated = True
+
+        # Drain residual pipe output briefly and close any pipe still held open
+        # by an escaped descendant *before* awaiting wait_task: asyncio's
+        # Process.wait() does not resolve until every pipe transport disconnects.
+        drain_tasks = [task for task in (stdout_task, stderr_task) if not task.done()]
+        if drain_tasks:
+            _, still_draining = await asyncio.wait(drain_tasks, timeout=_DRAIN_AFTER_KILL_S)
+            if still_draining:
+                for task in still_draining:
+                    task.cancel()
+                await asyncio.gather(*still_draining, return_exceptions=True)
+                fds_to_close = tuple(
+                    fd
+                    for fd, task in ((1, stdout_task), (2, stderr_task))
+                    if task in still_draining
+                )
+                _close_pipe_transports(process, fds_to_close)
+
+        if not wait_task.done():
+            _, still_waiting = await asyncio.wait({wait_task}, timeout=_WAIT_AFTER_KILL_S)
+            if still_waiting:
+                wait_task.cancel()
+                await asyncio.gather(wait_task, return_exceptions=True)
+
+        for completed_task in all_tasks:
+            if completed_task.done() and not completed_task.cancelled():
+                with suppress(Exception):
+                    completed_task.exception()
+
+        return ExecResult(
+            stdout=stdout_capture.finalize(),
+            stderr=stderr_capture.finalize(),
+            exit_code=124,
+            timed_out=True,
+        )
+    except BaseException:
+        await _cancel_and_cleanup()
+        raise
 
 
 def _decode_process_output(data: bytes | None) -> str:
