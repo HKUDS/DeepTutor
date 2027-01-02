@@ -247,3 +247,14 @@ async def test_a_fact_at_the_end_of_a_note_reaches_block_generation(
 
     assert "Carnot efficiency depends on temperatures." in found.text
     assert found.anchors[0].ref == "r1"
+
+
+def test_book_evidence_overrides_change_the_rendered_spine(monkeypatch) -> None:
+    from deeptutor.book.agents.spine_synthesizer import SpineSynthesizer
+    from deeptutor.config.settings import LimitsSettings, limits
+
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_EVIDENCE__SPINE_CHUNKS", "1")
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_EVIDENCE__SPINE_CHUNK_CHARS", "6")
+    monkeypatch.setattr(limits, "book_evidence", LimitsSettings().book_evidence)
+    report = ExplorationReport(chunks=_kb_chunks(3))
+    assert SpineSynthesizer._render_chunks(report) == "- [kb] kb pas…"

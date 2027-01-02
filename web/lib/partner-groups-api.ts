@@ -1,6 +1,7 @@
 /** Typed client for first-class Partner Groups. */
 
 import { apiFetch, apiUrl } from "@/lib/api";
+import { requestJson } from "@/shared/api/client";
 import { browserStorage } from "@/shared/storage";
 import type { PartnerInfo } from "@/lib/partners-api";
 import type { StreamEvent } from "@/features/chat/model/protocol";
@@ -99,9 +100,7 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export async function listPartnerGroups(): Promise<PartnerGroup[]> {
-  return json(
-    await apiFetch(apiUrl("/api/partner-groups"), { cache: "no-store" }),
-  );
+  return requestJson("/api/partner-groups", { cache: "no-store" });
 }
 
 export async function getPartnerGroup(groupId: string): Promise<PartnerGroup> {

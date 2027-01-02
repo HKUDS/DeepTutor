@@ -192,3 +192,80 @@ async def test_review_agent_sanitizes_repaired_mindmap(
     assert "class root" not in review.optimized_code
     assert ":::accent" not in review.optimized_code
     assert "nodeA[Branch]" in review.optimized_code
+    assert review.changed is True
+
+
+@pytest.mark.asyncio
+async def test_review_agent_marks_changed_when_sanitizing_unchanged_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repaired_payload = json.dumps(
+        {
+            "optimized_code": (
+                "mindmap\n  root((Topic))\n    nodeA[Branch]:::accent\nclassDef accent fill:#09f\n"
+            ),
+            "changed": False,
+            "review_notes": "No structural edits.",
+        }
+    )
+
+    async def _stream_llm(self: BaseAgent, **kwargs: Any):
+        yield repaired_payload
+
+    monkeypatch.setattr(BaseAgent, "stream_llm", _stream_llm)
+    analysis = VisualizationAnalysis(
+        render_type="mermaid",
+        description="mindmap",
+        data_description="hierarchy",
+        chart_type="mindmap",
+        visual_elements=["nodes"],
+        rationale="hierarchical concepts",
+    )
+
+    review = await ReviewAgent().process(
+        user_input="make a mindmap",
+        analysis=analysis,
+        code="mindmap\n  root((Topic))\n    nodeA[Branch]:::accent\n",
+        error="Mermaid mindmap does not support flowchart styling directives.",
+    )
+
+    assert review.changed is True
+    assert review.optimized_code == "mindmap\n  root((Topic))\n    nodeA[Branch]\n"
+
+
+@pytest.mark.asyncio
+async def test_code_generator_preserves_educational_css_labels_in_mindmap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    educational_mindmap = (
+        "```mermaid\n"
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other\n"
+        "```"
+    )
+    _record_call_llm(monkeypatch, educational_mindmap)
+    analysis = VisualizationAnalysis(
+        render_type="mermaid",
+        description="mindmap",
+        data_description="hierarchy",
+        chart_type="mindmap",
+        visual_elements=["nodes"],
+        rationale="hierarchical concepts",
+    )
+
+    result = await CodeGeneratorAgent().process(
+        user_input="make a CSS vocabulary mindmap",
+        history_context="",
+        analysis=analysis,
+    )
+
+    assert result == (
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other"
+    )

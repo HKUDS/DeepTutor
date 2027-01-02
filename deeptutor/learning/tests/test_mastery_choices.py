@@ -7,6 +7,8 @@ tool/engine wiring that :mod:`test_mastery_tools` drives end to end."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from deeptutor.capabilities.mastery.choices import (
@@ -393,3 +395,25 @@ def test_public_pending_question_decodes_unicode_escapes() -> None:
     public = public_pending_question(pending)
     assert public.prompt == "「数制转换」"
     assert public.to_dict()["prompt"] == "「数制转换」"
+
+
+def test_public_pending_question_decodes_one_extra_fenced_code_layer() -> None:
+    from deeptutor.learning.models import PendingQuestion
+    from deeptutor.learning.pending import public_pending_question
+
+    code = r'    print("a\nb", r"\d+", r"C:\new\test")'
+    prompt = f"下面的代码会输出什么？\n\n```python\nif True:\n{code}\n```\n\n请选择。"
+    escaped = json.dumps(prompt, ensure_ascii=False)[1:-1]
+    pending = PendingQuestion(
+        question_id="q2",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt=escaped,
+        question_type="choice",
+        expected_answer="A",
+        options=["A: first", "B: second"],
+    )
+    public = public_pending_question(pending).to_dict()
+    assert public["prompt"] == prompt
+    assert pending.prompt == escaped
+    assert "expected_answer" not in public

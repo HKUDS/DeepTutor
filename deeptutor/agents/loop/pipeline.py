@@ -28,7 +28,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from deeptutor.agents._shared.tool_composition import (
     ToolMountFlags,
@@ -89,6 +89,10 @@ from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
+from deeptutor.services.config.loader import (
+    MIN_CHAT_RESPONSE_TOKENS,
+    resolve_chat_response_max_tokens,
+)
 from deeptutor.services.llm import (
     get_llm_config,
     get_token_limit_kwargs,  # noqa: F401  (re-exported for tests)
@@ -99,6 +103,9 @@ from deeptutor.services.llm.capabilities import catalog_capability_override
 from deeptutor.services.prompt import get_prompt_manager, normalize_language
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 from deeptutor.tools.builtin import PARTNER_BUILTIN_TOOL_NAMES
+
+if TYPE_CHECKING:
+    from deeptutor.services.llm.failover import Candidate
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +315,8 @@ class AgenticLoopPipeline:
         self._deferred_loader: DeferredToolLoader | None = None
         self._deferred_pool: list[Any] = []
         self._exec_enabled = False
+        self._rag_kb_snapshot: tuple[list[str], list[str]] | None = None
+        self._client_candidates: list[Candidate] | None = None
         self._kb_manifests: list[KbManifest] = []
         # A selected capability may require one specific tool on the first
         # internal loop round. Later rounds return to model-directed selection.
@@ -336,9 +345,7 @@ class AgenticLoopPipeline:
         self._exploring_max_tokens = _read_int(
             chat_cfg.get("exploring"), key="max_tokens", default=1600
         )
-        self._respond_max_tokens = _read_int(
-            chat_cfg.get("responding"), key="max_tokens", default=8000
-        )
+        self._respond_max_tokens = resolve_chat_response_max_tokens(chat_cfg.get("responding"))
         # Per-capability overrides (e.g. deep solve forwards its own round
         # budget / temperature / answer-token cap, read from the solve
         # settings). Chat itself passes none and keeps the chat_cfg values.
@@ -347,7 +354,7 @@ class AgenticLoopPipeline:
         if temperature is not None:
             self._chat_temperature = float(temperature)
         if max_tokens is not None:
-            self._respond_max_tokens = max(256, int(max_tokens))
+            self._respond_max_tokens = max(MIN_CHAT_RESPONSE_TOKENS, int(max_tokens))
 
         from .reasoning_recovery import ReasoningBudgetRecovery
 
@@ -441,7 +448,7 @@ class AgenticLoopPipeline:
 
     @property
     def respond_max_tokens(self) -> int:
-        return max(256, self._respond_max_tokens)
+        return self._respond_max_tokens
 
     @property
     def loop_max_tokens(self) -> int:
@@ -464,6 +471,13 @@ class AgenticLoopPipeline:
                 session_id=context.session_id or "direct",
                 turn_id=context.runtime.turn_id or self._workspace_key(context),
             )
+        selected_kbs = self._selected_kbs(context)
+        # Resolve membership once before composing tools, seeding, or building
+        # the prompt. Resolving a mounted KB can wait on the model catalog lock.
+        rag_kbs = (
+            await asyncio.to_thread(self._classify_rag_kbs, selected_kbs) if selected_kbs else []
+        )
+        self._rag_kb_snapshot = (selected_kbs, rag_kbs)
         await self._prepare_deferred_tools(context)
         await self._prepare_kb_manifests(context)
         self._exec_enabled = await self._exec_allowed(context)
@@ -483,12 +497,22 @@ class AgenticLoopPipeline:
             return self.last_result
 
         from deeptutor.agents.loop.agent_loop import AgentLoop
+        from deeptutor.runtime.agentic.chain_client import resolve_chain_candidates
 
+        # Catalog reads may wait for a settings writer. Client construction
+        # itself stays on this loop so it can reuse the loop-local pool.
+        self._client_candidates = await asyncio.to_thread(
+            resolve_chain_candidates, self._client_config, self._current_user_id()
+        )
+        try:
+            client = self._build_openai_client()
+        finally:
+            self._client_candidates = None
         loop = AgentLoop(
             pipeline=self,
             context=context,
             stream=stream,
-            client=self._build_openai_client(),
+            client=client,
             enabled_tools=enabled_tools if use_native_tools else [],
             tool_schemas=tool_schemas,
         )
@@ -973,12 +997,15 @@ class AgenticLoopPipeline:
         from deeptutor.services.rag.pipelines.pageindex.tools import build_sdk_tool_bundle
         from deeptutor.services.rag.provider_binding import resolve_bound_provider
 
+        def resolve_provider(kb: str) -> tuple[str, str, str]:
+            resource = resolve_kb(kb, require_write=False)
+            base_dir = str(resource.base_dir)
+            return resource.name, base_dir, resolve_bound_provider(base_dir, resource.name)
+
         bundles = []
         seen_providers: set[str] = set()
         for kb in self._selected_kbs(context):
-            resource = resolve_kb(kb, require_write=False)
-            base_dir = str(resource.base_dir)
-            provider = resolve_bound_provider(base_dir, resource.name)
+            name, base_dir, provider = await asyncio.to_thread(resolve_provider, kb)
             if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
                 continue
             # Cloud tools are account-wide and OSS selection already permits at
@@ -989,7 +1016,7 @@ class AgenticLoopPipeline:
                 (
                     kb,
                     await build_sdk_tool_bundle(
-                        resource.name,
+                        name,
                         base_dir,
                         provider=provider,
                     ),
@@ -1112,6 +1139,9 @@ class AgenticLoopPipeline:
                 # Keep it off the answer surface even when sources are present.
                 has_sources=False,
                 has_book_authoring=has_book_authoring(),
+                has_calendar_plan=bool(context.session_id)
+                and callable(context.runtime.wait_for_user_reply)
+                and module_enabled("calendar"),
                 # A partner keeps its own skills, chosen in its settings, and a
                 # learning account cannot manage skills at all.
                 has_skill_attachment=not is_partner
@@ -1862,12 +1892,20 @@ class AgenticLoopPipeline:
         if context.interaction.end_loop or context.metadata.get(END_LOOP):
             return False
 
-        workspace_export_message = await self._resolve_workspace_export(
-            context=context,
-            dispatch=dispatch,
-            reply_text=reply_text,
-            answers=answers,
-        )
+        if (dispatch.pause_payload or {}).get("tool_name") == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope, resolve_calendar_plan
+
+            resolution = await asyncio.to_thread(
+                resolve_calendar_plan,
+                plan_scope(context),
+                dispatch.tool_metadata_by_id.get(dispatch.pause_tool_call_id or "", {}),
+                reply_text,
+                answers,
+            )
+        else:
+            resolution = await self._resolve_workspace_export(
+                context=context, dispatch=dispatch, reply_text=reply_text, answers=answers
+            )
 
         body_text = _format_user_reply_body(
             reply_text,
@@ -1883,8 +1921,8 @@ class AgenticLoopPipeline:
             ),
         )
         directive = f"{body_text}\n\n{continue_directive}"
-        if workspace_export_message:
-            directive = f"{workspace_export_message}\n\n{directive}"
+        if resolution:
+            directive = f"{resolution}\n\n{directive}"
         for tm in dispatch.tool_messages:
             if tm.get("tool_call_id") == dispatch.pause_tool_call_id:
                 tm["content"] = directive
@@ -1951,6 +1989,14 @@ class AgenticLoopPipeline:
         args: dict[str, Any],
         context: UnifiedContext,
     ) -> dict[str, Any]:
+        if tool_name == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope
+
+            return {
+                **args,
+                "_plan_scope": plan_scope(context),
+                "_language": context.language or "en",
+            }
         if tool_name == "propose_book_edit":
             from deeptutor.book.authoring_tool import authoring_scope
 
@@ -2345,6 +2391,13 @@ class AgenticLoopPipeline:
             max_tokens=getattr(self.llm_config, "max_tokens", None),
             loaded_deferred_names=loaded,
             deferred_tool_count=self._unloaded_deferred_tool_count(loaded),
+            binding=getattr(self.llm_config, "binding", None),
+            base_url=str(
+                getattr(self.llm_config, "base_url", "")
+                or getattr(self.llm_config, "effective_url", "")
+                or ""
+            )
+            or None,
         )
         if budget is not None and request.plan is not None:
             budget.update(request.plan.readout())
@@ -2405,7 +2458,12 @@ class AgenticLoopPipeline:
         # the loop advances on a pre-output failure (issue #2693 P1).
         from deeptutor.runtime.agentic.chain_client import build_chain_client
 
-        return build_chain_client(self._client_config, owner_id=self._current_user_id())
+        return build_chain_client(
+            self._client_config,
+            owner_id=self._current_user_id(),
+            candidates=self._client_candidates,
+            temperature=getattr(self, "_chat_temperature", None),
+        )
 
     def _completion_kwargs(self, max_tokens: int) -> dict[str, Any]:
         return build_completion_kwargs(
@@ -2480,11 +2538,19 @@ class AgenticLoopPipeline:
 
     def _rag_kbs(self, context: UnifiedContext) -> list[str]:
         """Attached KBs served by rag; PageIndex KBs use their SDK tools."""
-        if not self._selected_kbs(context):
+        selected_kbs = self._selected_kbs(context)
+        snapshot = getattr(self, "_rag_kb_snapshot", None)
+        if snapshot is not None and snapshot[0] == selected_kbs:
+            return snapshot[1]
+        return self._classify_rag_kbs(selected_kbs)
+
+    @staticmethod
+    def _classify_rag_kbs(selected_kbs: list[str]) -> list[str]:
+        if not selected_kbs:
             return []
         from deeptutor.services.rag.pipelines.pageindex import is_pageindex_kb
 
-        return [kb for kb in self._selected_kbs(context) if not is_pageindex_kb(kb)]
+        return [kb for kb in selected_kbs if not is_pageindex_kb(kb)]
 
     def _capability_owned_kbs(self, context: UnifiedContext) -> set[str]:
         """Selected KBs consumed by an active capability's own tools (not rag).

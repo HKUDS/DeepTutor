@@ -57,6 +57,44 @@ def _module_payload(module_id: str = "m1", kp_id: str = "kp1") -> dict:
     }
 
 
+def test_review_advice_is_a_read_only_projection(client, tmp_path):
+    store = LearningStore(root=tmp_path)
+    progress = LearningProgress(
+        book_id="advice",
+        name="Review advice",
+        modules=[
+            LearningModule(
+                id="m",
+                name="Module",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(
+                        id="point", name="Point", type=KnowledgeType.MEMORY, module_id="m"
+                    )
+                ],
+            )
+        ],
+        mastery_levels={"point": 1.0},
+        quiz_attempts=[
+            QuizAttempt(question_id="first", knowledge_point_id="point", is_correct=False),
+            QuizAttempt(question_id="second", knowledge_point_id="point", is_correct=False),
+        ],
+    )
+    state = SpacedRepetitionScheduler().get_initial_state(
+        KnowledgeType.MEMORY, now=time.time() - 86400 * 10
+    )
+    progress.repetition_states["point"] = state
+    progress.knowledge_types["point"] = KnowledgeType.MEMORY
+    store.save(progress)
+    before = store.load("advice").model_dump()
+    reviews = client.get("/api/mastery-paths/topics/advice").json()["reviews"]
+    assert reviews[0]["repeated_independent_failures"] == 2
+    assert reviews[0]["recommended_rank"] == 0
+    report = client.get("/api/mastery-paths/progress/advice/objectives/point").json()["objective"]
+    assert report["repeated_failure_candidate"] == {"count": 2, "question_ids": ["first", "second"]}
+    assert store.load("advice").model_dump() == before
+
+
 def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path):
     store = LearningStore(root=tmp_path)
     progress = LearningProgress(book_id="srs-path", name="SRS path")

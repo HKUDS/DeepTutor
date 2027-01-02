@@ -40,7 +40,7 @@ jobs:
       contains(fromJSON('["needs-triage","needs-info","ready","awaiting-release","needs-pancake"]'), github.event.label.name)
     steps:
       - name: Checkout trusted scripts from the default branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false

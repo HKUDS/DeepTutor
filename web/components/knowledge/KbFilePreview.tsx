@@ -58,12 +58,20 @@ const VideoPreview = dynamic(
   () => import("@/components/chat/preview/previewers/VideoPreview"),
   { loading: PreviewLoading, ssr: false },
 );
+const AudioPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/AudioPreview"),
+  { loading: PreviewLoading, ssr: false },
+);
 const SvgPreview = dynamic(
   () => import("@/components/chat/preview/previewers/SvgPreview"),
   { loading: PreviewLoading, ssr: false },
 );
 const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
+  { loading: PreviewLoading, ssr: false },
+);
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
   { loading: PreviewLoading, ssr: false },
 );
 const TextPreview = dynamic(
@@ -348,8 +356,12 @@ export default function KbFilePreview({
           <ImagePreview url={previewUrl} filename={source.filename} />
         ) : kind === "video" ? (
           <VideoPreview url={previewUrl} filename={source.filename} />
+        ) : kind === "audio" ? (
+          <AudioPreview url={previewUrl} filename={source.filename} />
         ) : kind === "svg" ? (
           <SvgPreview url={previewUrl} filename={source.filename} />
+        ) : kind === "html" ? (
+          <HtmlPreview url={previewUrl} filename={source.filename} />
         ) : kind === "markdown" ? (
           <div className="h-full overflow-y-auto">
             <MarkdownPreview url={previewUrl} />

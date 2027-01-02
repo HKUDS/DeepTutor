@@ -1,6 +1,9 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 import { compareFolders } from "./mastery-folders";
+import { scopedUrl } from "./workspace-scope";
 
 export interface ModuleInit {
   id: string;
@@ -251,6 +254,9 @@ export interface ObjectiveAttempt {
   is_correct: boolean;
   error_type: string;
   at: number;
+  /** Kept for the audit trail but excluded from every effective count. */
+  voided?: boolean;
+  void_reason?: string;
 }
 
 export interface ObjectiveReview {
@@ -310,6 +316,8 @@ export interface ObjectiveReport {
   threshold: number;
   attempts: ObjectiveAttempt[];
   correct_count: number;
+  /** Attempts still carrying live evidence (voided ones excluded). */
+  attempt_count?: number;
   explanation: string;
   review: ObjectiveReview | null;
   // These fields were added after the initial objective report contract.
@@ -321,6 +329,7 @@ export interface ObjectiveReport {
   /** Identifies the current deferral; send it back unchanged to resume. */
   deferred_at?: number | null;
   errors: ObjectiveErrorRecord[];
+  repeated_failure_candidate?: { count: number; question_ids: string[] } | null;
 }
 
 export async function fetchObjectiveReport(
@@ -365,6 +374,9 @@ export async function deleteProgress(bookId: string) {
     { method: "DELETE" },
   );
   if (!res.ok) throw new Error(`Failed to delete progress: ${res.status}`);
+  invalidateClientCache("sessions:");
+  invalidateClientCache("navigation:learning-index");
+  notifySessionsChanged();
   return res.json();
 }
 
@@ -473,6 +485,7 @@ export interface TopicMetadata {
   status: "active" | "archived";
   created_at: number;
   updated_at: number;
+  pinned?: boolean;
   /** The folder the path is filed in; "" (or absent) means Uncategorized. */
   folder_id?: string;
 }
@@ -502,6 +515,8 @@ export interface TopicReview {
   desired_retention: number;
   lapse_count: number;
   recent_failure: boolean;
+  repeated_independent_failures?: number;
+  recommended_rank?: number | null;
   evidence_source?: string;
   evidence_id?: string;
 }
@@ -991,6 +1006,22 @@ export async function fetchMasteryTopicSessions(
     );
   }
   return result.sessions;
+}
+
+export function setMasteryTopicPinned(
+  pathId: string,
+  pinned: boolean,
+  workspaceId?: string,
+): Promise<{ pinned: boolean }> {
+  return masteryJson(
+    scopedUrl(`/api/mastery-paths/topics/${encodeURIComponent(pathId)}/pin`, workspaceId),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned }),
+    },
+    "update topic pin",
+  );
 }
 
 export async function fetchMasteryFolders(

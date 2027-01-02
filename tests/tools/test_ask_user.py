@@ -623,3 +623,26 @@ async def test_ask_user_can_finish_a_preview_with_choices_and_free_text() -> Non
     choices, free_text = result.pause_for_user["questions"]
     assert [option["label"] for option in choices["options"]] == ["F = ma", "p = mv"]
     assert free_text["allow_free_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "下面三道题，哪些属于第 6 章（点的合成运动）？",
+        "下面四个式子，哪几个你现在能不看书画出来？（可多选）",
+        "Which of the following three examples applies?",
+    ],
+)
+async def test_implicit_choice_count_is_checked_on_completed_cards(prompt):
+    from deeptutor.tools.builtin import AskUserTool
+
+    tool = AskUserTool()
+    for options in ([], ["A", "B", "a"]):
+        result = await tool.execute(questions=[{"prompt": prompt, "options": options}])
+        assert not result.success and result.pause_for_user is None
+        assert "options" in result.content
+    complete = await tool.execute(questions=[{"prompt": prompt, "options": ["A", "B", "C", "D"]}])
+    assert complete.pause_for_user
+    free = await tool.execute(question="你如何比较这三个方法？")
+    assert free.pause_for_user

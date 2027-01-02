@@ -39,6 +39,7 @@ import re
 from typing import Any
 
 from deeptutor.core.trace import merge_trace_metadata
+from deeptutor.runtime.agentic.chain_client import reasoning_effort_retry_kwargs
 from deeptutor.runtime.agentic.labels import (
     LABEL_PROBE_MAX_CHARS,
     LABEL_UNKNOWN,
@@ -57,7 +58,6 @@ from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm import LLMProviderTransportError, clean_thinking_tags
 from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
 from deeptutor.services.llm.request_compat import (
-    apply_reasoning_effort_tools_retry,
     is_image_input_unsupported,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
@@ -476,7 +476,7 @@ async def run_labeled_step(
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
             if tool_schemas and (mode := reasoning_effort_tools_retry_mode(exc)):
-                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode)
+                retry_kwargs = reasoning_effort_retry_kwargs(client, kwargs, mode)
                 if retry_kwargs is not None:
                     return await client.chat.completions.create(**retry_kwargs)
                 raise

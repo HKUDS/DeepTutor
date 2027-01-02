@@ -4155,3 +4155,64 @@ def test_reasoning_retry_does_not_turn_thinking_back_on(configured, expected) ->
         pipeline._completion_kwargs(256, RETRY_REASONING_EFFORT)
 
     assert seen == [expected]
+
+
+@pytest.mark.parametrize(
+    "template,question,key,solved",
+    [
+        (_choice_template(), "What is 2 + 3?", "A", "B"),
+        (_fill_in_blank_template(), "1 + 1 = ____", "99", "2"),
+    ],
+)
+@pytest.mark.parametrize("fixed", [True, False])
+def test_optional_blind_answer_check_repairs_then_rechecks(template, question, key, solved, fixed):
+    from deeptutor.agents.question.request_config import build_question_runtime_config
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    pipeline.runtime_config = build_question_runtime_config(
+        base_config={"capabilities": {"deep_question": {"verify_answer_keys": True}}}
+    )
+    item = {"question": question, "correct_answer": key, "explanation": "private rationale"}
+    if key == "A":
+        item["options"] = dict(zip("ABCD", "4567"))
+    loop = AsyncMock(
+        return_value=LoopOutcome(final_label="FINISH", final_text=json.dumps(item), iterations=1)
+    )
+    check = {"correct_answer": solved}
+    steps = AsyncMock(
+        side_effect=[
+            LabeledStepResult(label="FINISH", text=json.dumps(value))
+            for value in (check, {**item, "correct_answer": solved if fixed else key}, check)
+        ]
+    )
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(pipeline, "_run_labeled_step", steps),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+    assert steps.await_count == 3
+    for call in (steps.await_args_list[0], steps.await_args_list[2]):
+        assert call.kwargs["tool_schemas"] is None
+        assert "private rationale" not in str(call.kwargs["messages"])
+        request = json.loads(call.kwargs["messages"][-1]["content"])
+        assert set(request) <= {"question", "question_type", "options"}
+        assert request["question"] == question
+    if fixed:
+        assert not qa.metadata.get("issues")
+        assert qa.correct_answer == solved
+    else:
+        assert qa.metadata["issues"] == ["answer_key_unconfirmed"]

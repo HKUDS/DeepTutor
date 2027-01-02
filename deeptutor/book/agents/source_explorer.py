@@ -35,6 +35,7 @@ import logging
 from typing import Any
 
 from deeptutor.book.generation_context import BookAgent, with_workspace_instructions
+from deeptutor.config.settings import limits
 from deeptutor.core.context import UnifiedContext
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
@@ -56,9 +57,9 @@ RETRIEVAL_CONCURRENCY = 6
 MAX_RETRIEVAL_CALLS = 48
 
 # Notes and chat messages are split into pieces of this size, not cut at it.
-RECORD_CHUNK_CHARS = 3000
+RECORD_CHUNK_CHARS = limits.book_evidence.record_chunk_chars
 # Most chunks one report keeps, shared fairly between its sources.
-MAX_REPORT_CHUNKS = 96
+MAX_REPORT_CHUNKS = limits.book_evidence.max_report_chunks
 
 
 def _balanced_slice(chunks: list[SourceChunk], *, limit: int) -> list[SourceChunk]:
@@ -518,7 +519,7 @@ class SourceExplorer(BookAgent):
                         kb_name=kb,
                         source="kb",
                         ref=str(ref)[:200],
-                        text=_clip(str(text), 1200),
+                        text=_clip(str(text), limits.book_evidence.kb_chunk_chars),
                         score=score_f,
                         query=query,
                     )
@@ -532,7 +533,7 @@ class SourceExplorer(BookAgent):
                         kb_name=kb,
                         source="kb",
                         ref=f"synthesised::{kb}",
-                        text=_clip(answer, 1200),
+                        text=_clip(answer, limits.book_evidence.kb_chunk_chars),
                         score=0.0,
                         query=query,
                         metadata={"synthesised": True},
@@ -636,13 +637,13 @@ class SourceExplorer(BookAgent):
         # The captured text remains available when later stages run in the
         # destination workspace; references never move the original material.
         if inputs.source_context:
-            for index, start in enumerate(range(0, len(inputs.source_context), 3000)):
+            for index, start in enumerate(range(0, len(inputs.source_context), RECORD_CHUNK_CHARS)):
                 chunks.append(
                     SourceChunk(
                         chunk_id=f"selected::{index}",
                         source="notebook",
                         ref="Selected materials",
-                        text=inputs.source_context[start : start + 3000],
+                        text=inputs.source_context[start : start + RECORD_CHUNK_CHARS],
                     )
                 )
 
@@ -752,9 +753,10 @@ class SourceExplorer(BookAgent):
         # per source, not by a global sort. Scores come from different engines
         # (cosine, BM25, a remote service's own scale) and are not comparable,
         # so ranking them together let one KB's numbers crowd out every other.
-        slice_chunks = _balanced_slice(chunks, limit=24)
+        budget = limits.book_evidence
+        slice_chunks = _balanced_slice(chunks, limit=budget.summary_chunks)
         chunks_block = "\n".join(
-            f"- [{c.source}/{c.kb_name or 'n/a'}] (q={c.query!r}) {_clip(c.text, 320)}"
+            f"- [{c.source}/{c.kb_name or 'n/a'}] (q={c.query!r}) {_clip(c.text, budget.summary_chunk_chars)}"
             for c in slice_chunks
         )
         coverage_block = ", ".join(f"{k}={v}" for k, v in coverage.items()) or "(none)"

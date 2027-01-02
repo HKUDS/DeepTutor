@@ -139,7 +139,7 @@ export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
 }
 export const commitPracticeImport = (token: string) =>
   request<{ created: number; duplicates: number; skipped_invalid?: number }>('/import/commit', json({ token }))
-export type BankExportFormat = 'csv' | 'json' | 'anki'
+export type BankExportFormat = 'csv' | 'xlsx' | 'json' | 'md' | 'anki'
 
 export async function downloadBankExport(
   format: BankExportFormat,

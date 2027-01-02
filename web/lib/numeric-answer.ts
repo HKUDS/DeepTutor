@@ -29,9 +29,11 @@ export interface NumericPart {
 }
 
 export interface NumericResult {
-  /** False when either side is not a plain numeric answer. */
+  /** False when numeric comparison cannot be made. */
   comparable: boolean
   correct: boolean
+  /** Numeric parts parsed, but their labels could not be paired. */
+  unresolvedLabels?: true
   /** Matches under another reading only; neither a final "right" nor "wrong". */
   ambiguous: boolean
   parts: NumericPart[]
@@ -324,7 +326,7 @@ export function numericEquivalent(userAnswer: string, expectedAnswer: string): N
       givenLabelSet.size !== keys.length ||
       !keyLabels.every(l => givenLabelSet.has(l)))
   ) {
-    return none
+    return { ...none, unresolvedLabels: true }
   }
   const byLabel = new Map(givenLabels.map((label, i) => [label, given[i][2]] as const))
   const pairs = keys.map(([label, , key], i) => ({

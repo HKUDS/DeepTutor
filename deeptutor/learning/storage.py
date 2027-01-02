@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
+import re
 import sqlite3
 import threading
 import time
@@ -357,6 +358,33 @@ class LearningTransaction:
         ).fetchone()
         return self._interaction_from_row(row)
 
+    def reviewed_clarification(self, interaction: MasteryInteraction) -> bool:
+        """Check that the current reply, not a superseded one, was left ungraded."""
+        result = interaction.result
+        if not (
+            interaction.question.question_type in {"open", "short"}
+            and not interaction.question.visual_context
+            and result.get("final") is False
+            and result.get("needs_clarification") is True
+            and result.get("result") == "ungraded"
+        ):
+            return False
+        # A revised answer may still carry the previous non-final receipt.
+        # Match the last durable event for this card before allowing archival.
+        row = self._conn.execute(
+            """
+            SELECT event_type FROM mastery_events
+            WHERE path_id = ?
+              AND event_type IN ('interaction.answered', 'assessment.revised',
+                                 'practice.ungraded', 'attempt.recorded')
+              AND coalesce(json_extract(payload_json, '$.interaction_id'),
+                           json_extract(payload_json, '$.question_id')) = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (self.progress.book_id, interaction.interaction_id),
+        ).fetchone()
+        return row is not None and row[0] == "practice.ungraded"
+
     def withdrawal_history(self) -> list[dict]:
         """Card history outlives an outline edit or a progress reset."""
         return [
@@ -625,6 +653,11 @@ class LearningStore:
                         owner_session_id TEXT NOT NULL DEFAULT ''
                     );
 
+                    CREATE TABLE IF NOT EXISTS mastery_detached_sessions (
+                        session_id TEXT PRIMARY KEY,
+                        path_id TEXT NOT NULL
+                    );
+
                     -- Membership, not history: at most one row per session.
                     -- The unique index below is what makes a conversation
                     -- claimed by two paths structurally impossible.
@@ -706,6 +739,7 @@ class LearningStore:
                         map_seed INTEGER NOT NULL DEFAULT 0,
                         status TEXT NOT NULL DEFAULT 'active',
                         folder_id TEXT NOT NULL DEFAULT '',
+                        pinned INTEGER NOT NULL DEFAULT 0,
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
@@ -772,7 +806,7 @@ class LearningStore:
                     """
                 )
                 self._converge_single_membership(conn)
-                self._ensure_topic_folder_column(conn)
+                self._ensure_topic_organization_columns(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
                 # deterministic metadata during schema initialization; their
@@ -826,16 +860,16 @@ class LearningStore:
             _initialized_db_paths.add(db_path)
 
     @staticmethod
-    def _ensure_topic_folder_column(conn: sqlite3.Connection) -> None:
-        """Give databases created before topic folders their filing column.
-
-        Every existing path lands in Uncategorized (``''``); nothing else about
-        it changes.
-        """
+    def _ensure_topic_organization_columns(conn: sqlite3.Connection) -> None:
+        """Older paths start uncategorized and unpinned, preserving existing folders."""
 
         columns = {
             str(row["name"]) for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")
         }
+        if "pinned" not in columns:
+            conn.execute(
+                "ALTER TABLE mastery_topic_meta ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+            )
         if "folder_id" not in columns:
             conn.execute(
                 "ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
@@ -1478,6 +1512,13 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO mastery_detached_sessions (session_id, path_id)
+                    SELECT session_id, path_id FROM mastery_path_sessions WHERE path_id = ?
+                    """,
+                    (path_id,),
+                )
                 conn.execute("DELETE FROM mastery_paths WHERE path_id = ?", (path_id,))
                 conn.commit()
             except Exception:
@@ -1508,6 +1549,27 @@ class LearningStore:
             if conn.execute("SELECT 1 FROM mastery_paths WHERE path_id = ?", (path_id,)).fetchone():
                 return True
         return self._path(path_id).exists()
+
+    def conversation_paths(self, session_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """Read current and former bindings from one database snapshot."""
+        if not session_ids:
+            return {}, {}
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                WITH requested(session_id) AS (SELECT value FROM json_each(?))
+                SELECT session_id, path_id, 1 AS active FROM mastery_path_sessions
+                WHERE session_id IN (SELECT session_id FROM requested)
+                UNION ALL
+                SELECT session_id, path_id, 0 AS active FROM mastery_detached_sessions
+                WHERE session_id IN (SELECT session_id FROM requested)
+                """,
+                (json.dumps(session_ids),),
+            ).fetchall()
+        return (
+            {row["session_id"]: row["path_id"] for row in rows if row["active"]},
+            {row["session_id"]: row["path_id"] for row in rows if not row["active"]},
+        )
 
     def list_all(self) -> list[str]:
         with self._connect() as conn:
@@ -1714,6 +1776,16 @@ class LearningStore:
             except Exception:
                 conn.rollback()
                 raise
+        return cursor.rowcount == 1
+
+    def set_topic_pinned(self, path_id: str, pinned: bool) -> bool:
+        """Change atlas ordering without advancing the path revision or either timestamp."""
+        path_id = self._validate_id(path_id)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE mastery_topic_meta SET pinned = ? WHERE path_id = ?",
+                (pinned, path_id),
+            )
         return cursor.rowcount == 1
 
     def move_topic_to_folder(self, path_id: str, folder_id: str) -> bool:
@@ -1997,6 +2069,7 @@ class LearningStore:
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
                 folder_id=meta_row["folder_id"] or "",
+                pinned=bool(meta_row["pinned"]),
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )
@@ -2134,7 +2207,14 @@ class LearningStore:
 
     # ---- explicit path/session ownership ---------------------------------
 
-    def bind_session(self, path_id: str, session_id: str, *, owns_path: bool = False) -> None:
+    def bind_session(
+        self,
+        path_id: str,
+        session_id: str,
+        *,
+        owns_path: bool = False,
+        lease_turn_id: str | None = None,
+    ) -> None:
         """Make ``path_id`` the one path this conversation is on.
 
         Membership is exclusive and always current: a conversation that moves
@@ -2156,6 +2236,16 @@ class LearningStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                lease = self._lease_from_row(
+                    conn.execute(
+                        "SELECT * FROM mastery_path_leases WHERE path_id = ? AND session_id = '__path_api__'",
+                        (path_id,),
+                    ).fetchone()
+                )
+                # An API operation may bind its own module-check session, but
+                # another caller must not race a path mutation or deletion.
+                if lease is not None and lease.turn_id != lease_turn_id:
+                    raise PathLeaseConflictError(lease)
                 previous = conn.execute(
                     "SELECT path_id FROM mastery_path_sessions WHERE session_id = ?",
                     (session_id,),
@@ -2175,6 +2265,10 @@ class LearningStore:
                     "SELECT 1 FROM mastery_paths WHERE path_id = ?", (path_id,)
                 ).fetchone()
                 if row is None:
+                    # Named topics are provisioned by the topic API. A stale
+                    # tab must not turn a deleted topic into a fresh scratchpad.
+                    if re.fullmatch(r"topic_[0-9a-f]{32}", path_id):
+                        raise ValueError("Mastery topic not found")
                     progress = LearningProgress(book_id=path_id)
                     progress.version = 1
                     progress.updated_at = now

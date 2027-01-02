@@ -83,10 +83,15 @@ def _timestamp(value: str) -> datetime:
 
 
 def load_cases(path: Path) -> tuple[EvalCase, ...]:
-    """Load/validate JSONL, including chronology and pre-question gold visibility."""
+    """Load and validate JSONL from a file."""
+    return parse_cases(path.read_text(encoding="utf-8"), filename=path.name)
+
+
+def parse_cases(text: str, *, filename: str) -> tuple[EvalCase, ...]:
+    """Validate JSONL, including chronology and pre-question gold visibility."""
     cases: list[EvalCase] = []
     seen: set[str] = set()
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
         try:
@@ -158,7 +163,7 @@ def load_cases(path: Path) -> tuple[EvalCase, ...]:
             )
             seen.add(case_id)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise ValueError(f"{path.name}:{number}: {exc}") from exc
+            raise ValueError(f"{filename}:{number}: {exc}") from exc
     if not cases:
         raise ValueError("Dataset must contain at least one case")
     return tuple(cases)

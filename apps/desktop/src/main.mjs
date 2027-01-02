@@ -4,12 +4,12 @@ import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, cp, appendFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
+import { fileURLToPath } from 'node:url';
+import { installBundle, bundleConfig, startupRuntime, verifiedInstalledManifest } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
-import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
+import { WINDOWS, LINUX, agentMarker, edition, frameFileURL, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { createWindowTray } from './window-tray.mjs';
@@ -20,7 +20,7 @@ if (WINDOWS) app.setAppUserModelId('org.deeptutor.open-desktop');
 const EDITION = edition();
 const desktopFileKey = WINDOWS ? randomBytes(32).toString('hex') : '';
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
-const shellURL = pathToFileURL(path.join(sourceDirectory, 'index.html')).href;
+const shellURL = frameFileURL(path.join(sourceDirectory, 'index.html'));
 // Runtimes are large and machine-specific, so Windows keeps them out of the roaming profile.
 const userRoot = process.env.OPEN_DEEPTUTOR_TEST_HOME
   || path.join(WINDOWS ? process.env.LOCALAPPDATA ?? app.getPath('appData') : app.getPath('appData'), 'Open DeepTutor');
@@ -693,12 +693,17 @@ async function openContent(ready, installed) {
     content.on('did-finish-load', () => scheduleChromeColorSync(120));
     content.on('did-navigate-in-page', () => scheduleChromeColorSync(120));
     const { pythonPath } = bundleConfig(installed.destination, runtimeHome, installed.manifest.runtimeId);
-    mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath);
+    mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath, runtimeHome);
   }
   content.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith(origin + '/') || target.startsWith(`blob:${origin}/`)) {
       return { action: 'allow', overrideBrowserWindowOptions: {
-        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+        // Same partition as the main view so a popup keeps the session cookies
+        // and stays inside the permission handler's origin check.
+        webPreferences: {
+          contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
+          partition: 'persist:deeptutor',
+        },
       } };
     }
     if (externalURL(target)) void shell.openExternal(target);
@@ -834,7 +839,14 @@ async function startupManifest() {
   if (replaceUntrusted) return { manifestFile: seed, replaceUntrusted: true };
   if (seedError) console.error(seedError);
   const installed = path.join(userRoot, 'runtimes', current.runtimeId, 'installed.json');
-  return upgrade ? { manifestFile: seed, previous: current, installed } : { manifestFile: installed };
+  const verified = await verifiedInstalledManifest(installed, publicKey);
+  if (!verified || verified.signature !== current.signature) {
+    // A fallback seed may be older than the manually installed runtime.
+    // Preserve the workspace before it opens the data, just like an upgrade.
+    return { manifestFile: seed, replaceUntrusted: true };
+  }
+  if (upgrade) return { manifestFile: seed, previous: current, installed };
+  return { manifestFile: installed };
 }
 
 async function boot() {
@@ -1157,9 +1169,20 @@ else {
   const coreSession = session.fromPartition('persist:deeptutor');
   // The web UI reads this marker to name the client, e.g. "Open DeepTutor for MacOS with Apple Silicon".
   coreSession.setUserAgent(`${coreSession.getUserAgent()} ${agentMarker(app.getVersion())}`);
-  coreSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write');
+  // Clipboard writes belong to the app's own page. A popup or any other page in
+  // the same session must not inherit the permission.
+  coreSession.setPermissionCheckHandler((contents, permission) => (
+    permission === 'clipboard-sanitized-write'
+    && Boolean(state.url)
+    && contents === view?.webContents
+    && contents?.getURL().startsWith(`${state.url}/`)
+  ));
   coreSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
-    if (permission === 'clipboard-sanitized-write') return callback(true);
+    if (permission === 'clipboard-sanitized-write') {
+      return callback(Boolean(state.url && contents === view?.webContents &&
+        contents?.getURL().startsWith(state.url + '/') &&
+        (!details.requestingUrl || details.requestingUrl.startsWith(state.url + '/'))));
+    }
     if (permission !== 'media' || contents !== view?.webContents || details.requestingUrl && !details.requestingUrl.startsWith(state.url + '/')) return callback(false);
     const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
     callback(result.response === 1);
