@@ -52,7 +52,14 @@ class VolcengineEmbeddingAdapter(BaseEmbeddingAdapter):
                 rows = [rows]
             if not isinstance(rows, list) or len(rows) != len(inputs):
                 raise EmbeddingProviderError("Ark returned an unexpected number of vectors.")
-            if all(isinstance(row, dict) and isinstance(row.get("index"), int) for row in rows):
+            if any(isinstance(row, dict) and "index" in row for row in rows):
+                indices = [row.get("index") if isinstance(row, dict) else None for row in rows]
+                if any(type(index) is not int for index in indices) or set(indices) != set(
+                    range(len(inputs))
+                ):
+                    raise EmbeddingProviderError(
+                        "Ark embedding response indices must identify each input exactly once."
+                    )
                 rows = sorted(rows, key=lambda row: row["index"])
             for row in rows:
                 vector = row.get("embedding") if isinstance(row, dict) else None
